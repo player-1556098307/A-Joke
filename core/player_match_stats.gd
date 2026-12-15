@@ -2,6 +2,7 @@
 class_name PlayerMatchStats
 extends RefCounted
 
+var team_id := 0
 var player_id: int                       ## 玩家ID
 var player_name: String                  ## 玩家名称
 var character: CharacterData             ## 使用的角色数据
@@ -28,8 +29,9 @@ var unlocked_skills: Array[String] = []  ## 本局解锁的技能名列表
 func to_dict() -> Dictionary:
 	return {
 		"player_id": player_id,
+		"team_id": team_id,
 		"player_name": player_name,
-		"character_path": character.resource_path,
+		"character_path": character.source_path(),
 		"is_human": is_human,
 		"final_hp": final_hp,
 		"max_hp": max_hp,

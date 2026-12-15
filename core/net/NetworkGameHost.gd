@@ -18,39 +18,47 @@ var _player_to_peer: Dictionary = {}
 ## key = token, value = player_id（断线重连用）
 var _tokens: Dictionary = {}
 
-var _game_manager: GameManager
+var _game_manager: BattleSession
+var turns := RoomTurns.new()
+var _synced_peers := {}
 var _spectator_peers: Array[int] = []
+var _last_cheer := {}
 
 const RECONNECT_TIMEOUT := 60.0  # 断线后保留槽位的秒数
 
 func _ready() -> void:
-	_game_manager = GameManager
+	_game_manager = BattleSession.new()
+	_game_manager.name = "Battle"
 	_game_manager._is_network_game = true
+	add_child(_game_manager)
+	add_child(turns)
+	turns.bind_session(_game_manager)
+	turns.prompt_changed.connect(_send_prompt)
+	turns.control_changed.connect(_send_control)
+	_game_manager.odd_even_resolved.connect(_on_odd_even_resolved)
 	_connect_signals()
-	_hook_decision_failsafes()
 
 func _connect_signals() -> void:
 	_game_manager.phase_changed.connect(_on_phase_changed)
 	_game_manager.gesture_submitted.connect(_on_gesture_submitted)
 	_game_manager.round_resolved.connect(_on_round_resolved)
-	_game_manager.action_required.connect(_on_action_required)
 	_game_manager.skill_applied.connect(_on_skill_applied)
 	_game_manager.player_paralyzed.connect(_on_player_paralyzed_broadcast)
 	_game_manager.player_knocked_down.connect(_on_player_knocked_down_broadcast)
 	_game_manager.player_charged.connect(_on_player_charged)
+	_game_manager.energy_gathered.connect(func(pid: int, amount: int):
+		_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,{"type":"gather","player_id":pid,"amount":amount},_spectator_peers))
 	_game_manager.player_eliminated.connect(_on_player_eliminated)
 	_game_manager.game_over.connect(_on_game_over)
 	_game_manager.skill_unlocked.connect(_on_skill_unlocked)
 	_game_manager.delayed_damage_triggered.connect(_on_delayed_damage)
 	_game_manager.distance_changed.connect(_on_distance_changed)
-	_game_manager.tiebreak_started.connect(_on_tiebreak_started)
 	_game_manager.tiebreak_resolved.connect(_on_tiebreak_resolved)
 	_game_manager.bell_gained.connect(_on_bell_gained)
 	_game_manager.counter_stance_entered.connect(_on_counter_stance_entered)
 	_game_manager.counter_stance_triggered.connect(_on_counter_stance_triggered)
 	_game_manager.counter_stance_ended.connect(_on_counter_stance_ended)
 	_game_manager.skill_disabled.connect(_on_skill_disabled_broadcast)
-	_game_manager.end_phase_bell_decision_required.connect(_on_end_phase_bell_decision_required)
 	_game_manager.player_invincible.connect(_on_player_invincible)
 	_game_manager.player_burning.connect(_on_player_burning)
 	_game_manager.player_berserker.connect(_on_player_berserker)
@@ -68,27 +76,19 @@ func _connect_signals() -> void:
 	_game_manager.nine_tails_invincible_started.connect(_on_nine_tails_invincible_started)
 	_game_manager.nine_tails_invincible_ended.connect(_on_nine_tails_invincible_ended)
 	_game_manager.nine_tails_attack.connect(_on_nine_tails_attack)
-	_game_manager.ftg_intercept_required.connect(_on_ftg_intercept_required)
-	_game_manager.rasengan_counter_required.connect(_on_rasengan_counter_required)
 	# ── 卫宫信号 ──
-	_game_manager.project_skill_required.connect(_on_project_skill_required)
 	_game_manager.project_skill_made.connect(_on_project_skill_made)
 	_game_manager.binding_field_started.connect(_on_binding_field_started)
 	_game_manager.binding_field_ended.connect(_on_binding_field_ended)
 	_game_manager.projected_skill_gained.connect(_on_projected_skill_gained)
 	_game_manager.projected_skill_lost.connect(_on_projected_skill_lost)
 	# ── 新止水（天劫）信号 ──
-	_game_manager.phantom_dodge_required.connect(_on_phantom_dodge_required)
-	_game_manager.backtrack_required.connect(_on_backtrack_required)
-	_game_manager.hiroari_targets_required.connect(_on_hiroari_targets_required)
 	_game_manager.phantom_changed.connect(_on_phantom_changed)
 	_game_manager.hiroari_used.connect(_on_hiroari_used)
 	_game_manager.backtrack_performed.connect(_on_backtrack_performed)
 	# ── 奥伯龙 / 卡斯特 决策弹窗信号 ──
-	_game_manager.dream_end_required.connect(_on_dream_end_required)
-	_game_manager.lake_blessing_required.connect(_on_lake_blessing_required)
-	_game_manager.sword_forge_required.connect(_on_sword_forge_required)
 	# ── 卡斯特 完成/回退事件广播（客户端日志显示） ──
+	_game_manager.night_curtain_activated.connect(_on_night_curtain)
 	_game_manager.dream_end_used.connect(_on_dream_end_used)
 	_game_manager.lake_blessing_used.connect(_on_lake_blessing_used)
 	_game_manager.sword_forge_used.connect(_on_sword_forge_used)
@@ -103,62 +103,38 @@ func _connect_signals() -> void:
 
 @rpc("any_peer", "reliable")
 func on_player_join(peer_id: int, token: String) -> void:
-	# 尝试断线重连
-	if _tokens.has(token):
-		var player_id: int = _tokens[token]
-		_player_to_peer[player_id] = peer_id
-		_peer_to_player[peer_id] = player_id
-		# 恢复人类控制
-		var player = _game_manager.get_player(player_id)
-		if player:
-			player.is_ai_controlled = false
-			player.is_human = true
-		_send_full_sync(peer_id)
-		_broadcast(NetworkProtocol.SrvOp.PLAYER_RECONNECTED,
-			{"player_id": player_id}, _spectator_peers)
-		player_rejoined.emit(peer_id, player_id)
+	if peer_id != multiplayer.get_remote_sender_id() or not _tokens.has(token):
 		return
-	# 如果游戏已通过 room 配置初始化，仅同步状态
-	if not room_config.is_empty() and room_config.has("players"):
-		_send_full_sync(peer_id)
+	var pid: int = _tokens[token]
+	if _player_to_peer.get(pid, -1) > 0 or _peer_to_player.has(peer_id):
 		return
-	# 新玩家
-	var player_id = _peer_to_player.size()  # 简单递增ID
-	_peer_to_player[peer_id] = player_id
-	_player_to_peer[player_id] = peer_id
-	var new_token = _make_token(peer_id)
-	_tokens[new_token] = player_id
-	# 返回给客户端
-	rpc_id(peer_id, "receive_join_ack",
-		{"player_id": player_id, "token": new_token, "room_id": room_id})
-	_maybe_start_game()
+	_player_to_peer[pid] = peer_id
+	_peer_to_player[peer_id] = pid
+	_synced_peers[peer_id] = true
+	turns.reclaim(pid)
+	player_rejoined.emit(peer_id, pid)
+	_send_full_sync(peer_id)
+	_broadcast(NetworkProtocol.SrvOp.PLAYER_RECONNECTED, {"player_id": pid}, _spectator_peers)
 
 func on_player_disconnect(peer_id: int) -> void:
 	if not _peer_to_player.has(peer_id):
 		return
 	var player_id: int = _peer_to_player[peer_id]
 	_player_to_peer[player_id] = -1
-	# 切换为 AI 托管
-	var player = _game_manager.get_player(player_id)
-	if player and player.is_alive:
-		player.is_human = false
-		player.is_ai_controlled = true
+	_peer_to_player.erase(peer_id)
+	_synced_peers.erase(peer_id)
+	if _game_manager._current_phase == BattleSession.GamePhase.GAME_OVER and tower_host == null:
+		return
+	turns.hand_off(player_id)
 	_broadcast(NetworkProtocol.SrvOp.PLAYER_DISCONNECTED,
 		{"player_id": player_id}, [])
 	# 60秒后若未重连，保持AI（不删除槽位）
 	_schedule_empty_check()
 
-func _maybe_start_game() -> void:
-	var expected: int = room_config.get("max_players", 2)
-	if _peer_to_player.size() >= expected:
-		_start_game()
-
-func _start_game() -> void:
-	_game_manager.setup_game(room_config)
-
 ## 从预构建的 player config 直接初始化（跳过 runtime join 流程）
 func initialize_from_config(config: Dictionary) -> void:
 	room_config = config
+	turns.limits = RoomTurns.normalize(config.get("limits", {}))
 	_game_manager._is_network_game = true
 	if config.get("tower_mode", false):
 		# 塔模式：GameManager 由 TowerMatchHost 逐层 setup_game 驱动，这里只建立映射
@@ -185,56 +161,29 @@ func initialize_from_config(config: Dictionary) -> void:
 # ─────────────────────────────────────────────────────────────
 
 @rpc("any_peer", "reliable")
-func client_submit_gesture(gesture: int) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var player_id: int = _peer_to_player.get(peer_id, -1)
-	print("[DEBUG][NetHost] client_submit_gesture peer=%d player=%d gesture=%d phase=%d" % [peer_id, player_id, gesture, _game_manager._current_phase])
-	if player_id < 0:
+func client_input(ticket: int, kind: String, data: Array) -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if not _synced_peers.has(peer) or not _peer_to_player.has(peer):
 		return
-	if gesture < 0 or gesture > 4:
-		return
-	var phase := _game_manager._current_phase
-	if phase == GameManager.GamePhase.TIEBREAK_INPUT:
-		if not _game_manager._tiebreak_candidates.has(player_id):
-			return
-		_game_manager.submit_tiebreak_gesture(player_id, gesture as PlayerState.Gesture)
-	elif phase == GameManager.GamePhase.GESTURE_INPUT:
-		_game_manager.submit_gesture(player_id, gesture as PlayerState.Gesture)
+	var pid: int = _peer_to_player[peer]
+	if not turns.submit(pid, ticket, kind, data):
+		_send_full_sync(peer)
 
 @rpc("any_peer", "reliable")
-func client_submit_action(action: int, skill_index: int, target_id: int, hp_paid: int = 0) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var player_id: int = _peer_to_player.get(peer_id, -1)
-	print("[NetHost] client_submit_action peer_id=%d player_id=%d action=%d skill_index=%d target_id=%d hp_paid=%d" % [peer_id, player_id, action, skill_index, target_id, hp_paid])
-	if player_id < 0:
-		print("[NetHost] client_submit_action REJECT: unknown peer")
+func client_control(mode: int) -> void:
+	var peer := multiplayer.get_remote_sender_id()
+	if not _synced_peers.has(peer) or not _peer_to_player.has(peer):
 		return
-	if player_id != _game_manager._sole_winner_id:
-		print("[NetHost] client_submit_action REJECT: player_id=%d != _sole_winner_id=%d" % [player_id, _game_manager._sole_winner_id])
-		return
-	if _game_manager._current_phase != GameManager.GamePhase.ACTION_INPUT:
-		print("[NetHost] client_submit_action REJECT: phase=%d != ACTION_INPUT" % _game_manager._current_phase)
-		return
-	if action < 0 or action > PlayerState.ActionType.USE_SKILL:
-		print("[NetHost] client_submit_action REJECT: invalid action=%d" % action)
-		return
-	if action == PlayerState.ActionType.USE_SKILL:
-		var winner := _game_manager.get_player(player_id)
-		if winner == null:
-			print("[NetHost] client_submit_action REJECT: winner not found")
-			return
-		var all_skills := winner.get_all_skills()
-		if skill_index < 0 or skill_index >= all_skills.size():
-			print("[NetHost] client_submit_action REJECT: skill_index=%d out of range [0, %d)" % [skill_index, all_skills.size()])
-			return
-		if target_id >= 0:
-			var tgt := _game_manager.get_player(target_id)
-			if tgt == null or not tgt.is_alive:
-				print("[NetHost] client_submit_action REJECT: target_id=%d invalid or dead" % target_id)
-				return
-	print("[NetHost] client_submit_action ACCEPT: calling GameManager.submit_action")
-	_game_manager.submit_action(player_id,
-		action as PlayerState.ActionType, skill_index, target_id, hp_paid)
+	var pid: int = _peer_to_player[peer]
+	if mode == PlayerState.ControlMode.MANUAL:
+		turns.reclaim(pid)
+	elif _game_manager.set_control_mode(pid, mode):
+		_send_control(pid)
+
+func _send_control(pid: int) -> void:
+	var p := _game_manager.get_player(pid)
+	if p:
+		_broadcast(NetworkProtocol.SrvOp.CONTROL, {"pid":pid, "mode":p.control_mode, "delegated":p.is_ai_controlled}, _spectator_peers)
 
 @rpc("any_peer", "unreliable")
 func client_ping(ts: float) -> void:
@@ -250,17 +199,18 @@ func client_ping(ts: float) -> void:
 
 @rpc("any_peer", "reliable")
 func client_send_chat(message: String) -> void:
-	if message.length() > 200:
-		message = message.left(200)
-	var peer_id = multiplayer.get_remote_sender_id()
-	var player_id: int = _peer_to_player.get(peer_id, -1)
-	var sender_name := "Unknown"
-	if player_id >= 0:
-		var player = _game_manager.get_player(player_id)
-		if player:
-			sender_name = player.player_name
-	_broadcast(NetworkProtocol.SrvOp.CHAT_MESSAGE,
-		{"sender_id": player_id, "sender_name": sender_name, "message": message}, _spectator_peers)
+	var peer := multiplayer.get_remote_sender_id()
+	if not _synced_peers.has(peer) or not _peer_to_player.has(peer):
+		return
+	var pid: int = _peer_to_player[peer]
+	var player := _game_manager.get_player(pid)
+	if not player or player.is_alive or message not in NetworkProtocol.CHEERS:
+		return
+	var now := Time.get_ticks_msec()
+	if now-_last_cheer.get(pid,-3000)<3000:
+		return
+	_last_cheer[pid]=now
+	_broadcast(NetworkProtocol.SrvOp.CHAT_MESSAGE,{"sender_id":pid,"message":message},_spectator_peers)
 
 @rpc("any_peer", "reliable")
 func client_request_spectate() -> void:
@@ -276,6 +226,8 @@ func client_request_spectate() -> void:
 func client_submit_reward_pick(player_index: int, buff: Dictionary) -> void:
 	var peer_id = multiplayer.get_remote_sender_id()
 	var player_id: int = _peer_to_player.get(peer_id, -1)
+	if tower_host == null or tower_host._tm.get_current_floor() != buff.get("floor"):
+		return
 	if player_id != player_index:
 		print("[NetHost] client_submit_reward_pick REJECT: player_id=%d != player_index=%d" % [player_id, player_index])
 		return
@@ -317,201 +269,54 @@ func server_pong(_client_ts: float) -> void:
 # 客户端拉取状态（pull-based 握手，取代 push-based _send_initial_syncs）
 @rpc("any_peer", "reliable")
 func client_request_sync() -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var player_id: int = _peer_to_player.get(peer_id, -1)
-	if player_id < 0:
+	var peer := multiplayer.get_remote_sender_id()
+	var pid: int = _peer_to_player.get(peer, -1)
+	if pid < 0:
 		return
-	var token := ""
-	for t in _tokens:
-		if _tokens[t] == player_id:
-			token = t
-			break
-	rpc_id(peer_id, "receive_join_ack",
-		{"player_id": player_id, "token": token, "room_id": room_id})
-	_send_full_sync(peer_id)
+	var initial := not _synced_peers.has(peer)
+	_synced_peers[peer] = true
+	rpc_id(peer, "receive_join_ack", {"player_id":pid, "token":get_token_for_player(pid), "room_id":room_id})
+	if initial and tower_host != null:
+		tower_host._on_player_rejoined(peer, pid)
+	_send_full_sync(peer)
 
-@rpc("any_peer", "reliable")
-func client_submit_bell_decision(player_id: int, use_bell: bool) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != player_id:
-		return
-	if _game_manager._current_phase != GameManager.GamePhase.END_PHASE:
-		return
-	GameManager.submit_bell_decision(player_id, use_bell)
+func _snapshot() -> Dictionary:
+	var state := []
+	for p in _game_manager._players:
+		state.append(NetworkProtocol.serialize_player_state(p))
+	var seats := _game_manager._distance_system
+	return {"players": state, "seats": seats._seat_order, "offsets": seats._distance_offsets}
 
-@rpc("any_peer", "reliable")
-func client_submit_ftg_intercept(player_id: int, choice: int, swap_target_id: int) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != player_id:
-		return
-	GameManager.submit_ftg_intercept(player_id, choice, swap_target_id)
+func _frame() -> Dictionary:
+	var decided: Array[int] = []
+	var palms := _game_manager._current_phase==BattleSession.GamePhase.ODD_EVEN_INPUT
+	for player in _game_manager.get_alive_players():
+		var submitted := _game_manager._odd_even_choices.has(player.player_id) if palms else player.current_gesture!=PlayerState.Gesture.NONE
+		if submitted:
+			decided.append(player.player_id)
+	return {
+		"phase":_game_manager._current_phase, "round":_game_manager._current_round_number,
+		"ticket":turns.ticket, "kind":turns.kind, "remaining":turns.remaining(),
+		"winner_id":_game_manager._sole_winner_id, "decided":decided,
+		"candidates":_game_manager._tiebreak_candidates, "participants":_game_manager._odd_even_participants if palms else _game_manager._rps_participants
+	}
 
-@rpc("any_peer", "reliable")
-func client_submit_rasengan_counter(player_id: int, use_counter: bool) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != player_id:
-		return
-	GameManager.submit_rasengan_counter(player_id, use_counter)
+func _on_phase_changed(phase: BattleSession.GamePhase) -> void:
+	var frame := _frame()
+	if phase in [BattleSession.GamePhase.ODD_EVEN_INPUT,BattleSession.GamePhase.GESTURE_INPUT,BattleSession.GamePhase.ACTION_INPUT,BattleSession.GamePhase.ROUND_END]:
+		frame.merge(_snapshot())
+	_broadcast(NetworkProtocol.SrvOp.PHASE_ENTER, frame, _spectator_peers)
+	if phase == BattleSession.GamePhase.ROUND_END:
+		_broadcast(NetworkProtocol.SrvOp.STATE_HASH, {"hash": _compute_state_hash()}, _spectator_peers)
 
-@rpc("any_peer", "reliable")
-func client_submit_project_skill(player_id: int, target_id: int, skill_path: String) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != player_id:
-		return
-	GameManager.submit_project_skill(player_id, target_id, skill_path)
+func _send_prompt() -> void:
+	var peer: int = _player_to_peer.get(turns.owner_id, -1)
+	if peer > 0 and _synced_peers.has(peer):
+		rpc_id(peer, "server_broadcast", NetworkProtocol.SrvOp.DECISION,
+			{"kind": turns.kind, "ticket":turns.ticket, "remaining":turns.remaining(), "args":turns.args, "actor":turns.owner_id})
 
-@rpc("any_peer", "reliable")
-func client_submit_phantom_dodge(player_id: int, dodge: bool) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != player_id:
-		return
-	GameManager.submit_phantom_dodge(player_id, dodge)
-
-@rpc("any_peer", "reliable")
-func client_submit_backtrack_decision(player_id: int, use_backtrack: bool) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != player_id:
-		return
-	GameManager.submit_backtrack_decision(player_id, use_backtrack)
-
-@rpc("any_peer", "reliable")
-func client_submit_hiroari_targets(player_id: int, targets: Array[int]) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != player_id:
-		return
-	GameManager.submit_hiroari_targets(player_id, targets)
-
-@rpc("any_peer", "reliable")
-func client_submit_dream_end(caster_id: int, target_id: int) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != caster_id:
-		return
-	GameManager.submit_dream_end(caster_id, target_id)
-
-@rpc("any_peer", "reliable")
-func client_submit_lake_blessing(caster_id: int, target_id: int) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != caster_id:
-		return
-	GameManager.submit_lake_blessing(caster_id, target_id)
-
-@rpc("any_peer", "reliable")
-func client_submit_sword_forge(target_id: int, skill_index: int, attack_target_id: int) -> void:
-	var peer_id = multiplayer.get_remote_sender_id()
-	var sender_player_id: int = _peer_to_player.get(peer_id, -1)
-	if sender_player_id < 0 or sender_player_id != target_id:
-		return
-	GameManager.submit_sword_forge(target_id, skill_index, attack_target_id)
-
-# ─────────────────────────────────────────────────────────────
-# GameManager 信号 → RPC 广播
-# ─────────────────────────────────────────────────────────────
-
-func _on_phase_changed(phase: GameManager.GamePhase) -> void:
-	_broadcast(NetworkProtocol.SrvOp.PHASE_ENTER, {"phase": phase}, _spectator_peers)
-	if phase == GameManager.GamePhase.ROUND_END:
-		_broadcast(NetworkProtocol.SrvOp.STATE_HASH,
-			{"hash": _compute_state_hash()}, _spectator_peers)
-	_arm_turn_failsafe(phase)
-
-# ── 塔模式决策兜底 ────────────────────────────────────────────
-# 准备阶段投影/结束阶段钟/闪避类决策若玩家 20 秒未响应，自动按"跳过/拒绝"处理，
-# 防止服务器停在等待决策的阶段造成整局永久卡死
-
-const DECISION_FAILSAFE := 20.0
-var _decision_pending: Dictionary = {}
-
-func _arm_decision_failsafe(key: String, player_id: int, decline: Callable) -> void:
-	if not room_config.get("tower_mode", false):
-		return
-	var k := "%s_%d" % [key, player_id]
-	if _decision_pending.has(k):
-		return
-	_decision_pending[k] = true
-	var t := get_tree().create_timer(DECISION_FAILSAFE)
-	t.timeout.connect(func():
-		if _decision_pending.erase(k) == false:
-			return
-		decline.call()
-	)
-
-func _hook_decision_failsafes() -> void:
-	_game_manager.end_phase_bell_decision_required.connect(func(player_id: int, _bell: int):
-		_arm_decision_failsafe("bell", player_id,
-			func(): _game_manager.submit_bell_decision(player_id, false)))
-	_game_manager.project_skill_required.connect(func(player_id: int, _targets: Array):
-		_arm_decision_failsafe("project", player_id,
-			func(): _game_manager.submit_project_skill(player_id, -1, "")))
-	_game_manager.phantom_dodge_required.connect(func(player_id: int, _attacker: int):
-		_arm_decision_failsafe("dodge", player_id,
-			func(): _game_manager.submit_phantom_dodge(player_id, false)))
-	_game_manager.backtrack_required.connect(func(player_id: int):
-		_arm_decision_failsafe("backtrack", player_id,
-			func(): _game_manager.submit_backtrack_decision(player_id, false)))
-	# 梦之终结（奥伯龙）/湖之加护（卡斯特）：END_PHASE 人类决策，
-	# 无响应时按"标记自己/给施法者自己+1气"兜底，防止服务器停在 END_PHASE 卡死整局
-	_game_manager.dream_end_required.connect(func(player_id: int, _targets: Array):
-		_arm_decision_failsafe("dream_end", player_id,
-			func(): _game_manager.submit_dream_end(player_id, player_id)))
-	_game_manager.lake_blessing_required.connect(func(caster_id: int, _targets: Array):
-		_arm_decision_failsafe("lake_blessing", caster_id,
-			func(): _game_manager.submit_lake_blessing(caster_id, caster_id)))
-
-# ── 塔模式回合推进保险 ────────────────────────────────────────
-# 客户端相位漂移或真人卡住时，服务器兜底提交（SKIP/蓄力），保证整局推进不卡死
-
-const TURN_FAILSAFE_GESTURE := 20.0
-const TURN_FAILSAFE_ACTION := 25.0
-
-var _failsafe_timer: Timer
-
-func _arm_turn_failsafe(phase: GameManager.GamePhase) -> void:
-	if not room_config.get("tower_mode", false):
-		return
-	if _failsafe_timer != null and is_instance_valid(_failsafe_timer):
-		_failsafe_timer.queue_free()
-	_failsafe_timer = null
-	var timeout := 0.0
-	if phase == GameManager.GamePhase.GESTURE_INPUT \
-			or phase == GameManager.GamePhase.TIEBREAK_INPUT:
-		timeout = TURN_FAILSAFE_GESTURE
-	elif phase == GameManager.GamePhase.ACTION_INPUT:
-		timeout = TURN_FAILSAFE_ACTION
-	if timeout <= 0.0:
-		return
-	var t := Timer.new()
-	t.one_shot = true
-	t.wait_time = timeout
-	t.timeout.connect(_on_turn_failsafe.bind(phase))
-	add_child(t)
-	t.start()
-	_failsafe_timer = t
-
-func _on_turn_failsafe(phase: GameManager.GamePhase) -> void:
-	_failsafe_timer = null
-	if _game_manager._current_phase != phase:
-		return
-	for p in _game_manager.get_alive_players():
-		if not p.is_human or p.is_ai_controlled:
-			continue
-		if (phase == GameManager.GamePhase.GESTURE_INPUT
-				or phase == GameManager.GamePhase.TIEBREAK_INPUT):
-			if p.current_gesture == PlayerState.Gesture.NONE:
-				_game_manager.submit_gesture(p.player_id, PlayerState.Gesture.SKIP)
-		elif phase == GameManager.GamePhase.ACTION_INPUT:
-			if _game_manager._sole_winner_id == p.player_id \
-					and p.pending_action == PlayerState.ActionType.NONE:
-				_game_manager.submit_action(p.player_id,
-					PlayerState.ActionType.CHARGE, -1, -1, 0)
+func _on_odd_even_resolved(choices: Dictionary, winners: Array[int], draw: bool) -> void:
+	_broadcast(NetworkProtocol.SrvOp.ODD_EVEN, {"choices":choices,"winners":winners,"draw":draw}, _spectator_peers)
 
 func _on_gesture_submitted(player_id: int, gesture: int) -> void:
 		_broadcast(NetworkProtocol.SrvOp.GESTURE_DECIDED,
@@ -524,18 +329,6 @@ func _on_round_resolved(result: Dictionary) -> void:
 			gestures[p.player_id] = p.current_gesture
 	_broadcast(NetworkProtocol.SrvOp.GESTURES_REVEALED,
 		{"gestures": gestures, "result": result}, _spectator_peers)
-
-func _on_action_required(player_id: int) -> void:
-	# 仅通知胜者
-	var peer_id: int = _player_to_peer.get(player_id, -1)
-	print("[NetHost] _on_action_required player_id=%d peer_id=%d my_id=%d" % [player_id, peer_id, multiplayer.get_unique_id()])
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		print("[NetHost] _on_action_required SENDING targeted ACTION_INPUT to peer %d" % peer_id)
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.PHASE_ENTER,
-			{"phase": GameManager.GamePhase.ACTION_INPUT, "winner_id": player_id})
-	else:
-		print("[NetHost] _on_action_required SKIP: peer_id <= 0 or is self")
 
 func _on_skill_applied(logs: Array[Dictionary]) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
@@ -557,8 +350,8 @@ func _on_player_charged(player_id: int, new_energy: int) -> void:
 		_spectator_peers)
 
 func _on_player_eliminated(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.PHASE_ENTER,
-		{"phase": GameManager.GamePhase.ELIMINATION, "player_id": player_id},
+	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
+		{"type": "eliminated", "player_id": player_id},
 		_spectator_peers)
 
 func _on_game_over(winner_id: int, _record) -> void:
@@ -583,11 +376,6 @@ func _on_delayed_damage(player_id: int, damage: float, remaining_hp: float) -> v
 func _on_distance_changed(from_id: int, to_id: int, new_distance: int) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
 		{"type": "distance", "from": from_id, "to": to_id, "dist": new_distance},
-		_spectator_peers)
-
-func _on_tiebreak_started(candidates: Array[int]) -> void:
-	_broadcast(NetworkProtocol.SrvOp.PHASE_ENTER,
-		{"phase": GameManager.GamePhase.TIEBREAK_INPUT, "candidates": candidates},
 		_spectator_peers)
 
 func _on_tiebreak_resolved(winner_id: int) -> void:
@@ -616,14 +404,6 @@ func _on_skill_disabled_broadcast(player_id: int, turns: int) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
 		{"type": "skill_disabled", "player_id": player_id, "turns": turns},
 		_spectator_peers)
-
-func _on_end_phase_bell_decision_required(player_id: int, bell_count: int) -> void:
-	# 仅通知有钟机制的玩家（人类玩家才需要弹UI）
-	var peer_id: int = _player_to_peer.get(player_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.END_PHASE_BELL,
-			{"player_id": player_id, "bell_count": bell_count})
 
 func _on_player_invincible(player_id: int, turns: int) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
@@ -706,59 +486,6 @@ func _on_nine_tails_attack(player_id: int, stage: int, damage: float, target_ids
 		{"type": "nine_tails_attack", "player_id": player_id, "stage": stage,
 			 "damage": damage, "target_ids": target_ids, "hp_updates": hp_updates}, _spectator_peers)
 
-## 飞雷神拦截决策请求：仅发给被拦截的水门玩家
-func _on_ftg_intercept_required(target_id: int, attacker_id: int, marked_player_ids: Array[int], attacker_is_marked: bool) -> void:
-	var peer_id: int = _player_to_peer.get(target_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.FTG_INTERCEPT,
-			{"target_id": target_id, "attacker_id": attacker_id,
-			 "marked_player_ids": marked_player_ids, "attacker_is_marked": attacker_is_marked})
-
-## 闪避后反击确认请求：仅发给闪避的水门玩家
-func _on_rasengan_counter_required(target_id: int, attacker_id: int, minato_energy: int) -> void:
-	var peer_id: int = _player_to_peer.get(target_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.FTG_COUNTER_CONFIRM,
-			{"target_id": target_id, "attacker_id": attacker_id, "minato_energy": minato_energy})
-
-# ── 卫宫信号广播 ──
-
-## 投影决策请求：仅发给被投影的人类玩家（AI 由 GameManager 自动决策）
-func _on_project_skill_required(player_id: int, target_ids: Array[int]) -> void:
-	var peer_id: int = _player_to_peer.get(player_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.PROJECT_SKILL_REQUIRED,
-			{"player_id": player_id, "target_ids": target_ids})
-
-# ── 新止水（天劫）信号广播 ──
-
-## 幻影闪避决策请求：仅发给被攻击的新止水人类玩家
-func _on_phantom_dodge_required(player_id: int, attacker_id: int) -> void:
-	var peer_id: int = _player_to_peer.get(player_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.PHANTOM_DODGE_REQUIRED,
-			{"player_id": player_id, "attacker_id": attacker_id})
-
-## 别天神回溯决策请求：仅发给新止水人类玩家（准备阶段）
-func _on_backtrack_required(player_id: int) -> void:
-	var peer_id: int = _player_to_peer.get(player_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.BACKTRACK_REQUIRED,
-			{"player_id": player_id})
-
-## 日影舞目标选择请求：仅发给新止水人类玩家（行动阶段）
-func _on_hiroari_targets_required(player_id: int, target_ids: Array[int]) -> void:
-	var peer_id: int = _player_to_peer.get(player_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.HIROARI_REQUIRED,
-			{"player_id": player_id, "target_ids": target_ids})
-
 ## 幻影数量变化：广播给所有客户端（徽章刷新）
 func _on_phantom_changed(player_id: int, count: int) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
@@ -775,12 +502,9 @@ func _on_backtrack_performed(player_id: int, round: int) -> void:
 	# 先发日志通知（UI 显示），再发全量状态同步（恢复客户端状态）
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
 		{"type": "backtrack_performed", "player_id": player_id, "round": round}, _spectator_peers)
-	var state = []
-	for p in _game_manager._players:
-		state.append(NetworkProtocol.serialize_player_state(p))
-	_broadcast(NetworkProtocol.SrvOp.FULL_STATE_SYNC,
-		{"players": state, "phase": _game_manager._current_phase,
-		 "round": _game_manager._current_round_number}, _spectator_peers)
+	var frame := _frame()
+	frame.merge(_snapshot())
+	_broadcast(NetworkProtocol.SrvOp.FULL_STATE_SYNC, frame, _spectator_peers)
 
 func _on_project_skill_made(player_id: int, target_id: int, skill_path: String) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
@@ -809,30 +533,10 @@ func _on_projected_skill_lost(player_id: int, skill_name: String) -> void:
 # ── 奥伯龙 / 卡斯特 决策弹窗信号 ──
 
 ## 梦之终结目标选择请求：仅发给奥伯龙人类玩家（结束阶段）
-func _on_dream_end_required(player_id: int, target_ids: Array[int]) -> void:
-	var peer_id: int = _player_to_peer.get(player_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.DREAM_END_REQUIRED,
-			{"player_id": player_id, "target_ids": target_ids})
-
-## 湖之加护目标选择请求：仅发给卡斯特人类玩家（结束阶段）
-func _on_lake_blessing_required(player_id: int, target_ids: Array[int]) -> void:
-	var peer_id: int = _player_to_peer.get(player_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.LAKE_BLESSING_REQUIRED,
-			{"player_id": player_id, "target_ids": target_ids})
-
-## 圣剑锻造技能+目标选择请求：仅发给被锻造的目标人类玩家
-func _on_sword_forge_required(player_id: int, skill_names: Array[String], attack_target_ids: Array[int]) -> void:
-	var peer_id: int = _player_to_peer.get(player_id, -1)
-	if peer_id > 0 and peer_id != multiplayer.get_unique_id():
-		rpc_id(peer_id, "server_broadcast",
-			NetworkProtocol.SrvOp.SWORD_FORGE_REQUIRED,
-			{"player_id": player_id, "skill_names": skill_names, "attack_target_ids": attack_target_ids})
-
 # ── 卡斯特 完成/回退 事件广播（客户端日志显示） ──
+
+func _on_night_curtain(player_id: int) -> void:
+	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,{"type":"curtain","player_id":player_id},_spectator_peers)
 
 func _on_dream_end_used(caster_id: int, target_id: int) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
@@ -869,23 +573,22 @@ func _on_caliburn_used(caster_id: int, target_id: int) -> void:
 ## 向所有玩家（及可选的观战者）广播
 func _broadcast(op: int, data: Dictionary, extra_peers: Array[int]) -> void:
 	var my_id = multiplayer.get_unique_id()
+	var connected := multiplayer.get_peers()
 	for player_id in _player_to_peer:
 		var peer_id: int = _player_to_peer[player_id]
-		if peer_id > 0 and peer_id != my_id:
+		if peer_id in connected and peer_id != my_id and _synced_peers.has(peer_id):
 			rpc_id(peer_id, "server_broadcast", op, data)
 	for peer_id in extra_peers:
-		if peer_id != my_id:
+		if peer_id != my_id and peer_id in connected:
 			rpc_id(peer_id, "server_broadcast", op, data)
 
 ## 向单个 peer 发送当前完整状态（用于重连）
 func _send_full_sync(peer_id: int) -> void:
-	var state = []
-	for p in _game_manager._players:
-		state.append(NetworkProtocol.serialize_player_state(p))
-	rpc_id(peer_id, "server_broadcast",
-		NetworkProtocol.SrvOp.FULL_STATE_SYNC,
-		{"players": state, "phase": _game_manager._current_phase,
-		 "round": _game_manager._current_round_number})
+	var frame := _frame()
+	frame.merge(_snapshot())
+	rpc_id(peer_id, "server_broadcast", NetworkProtocol.SrvOp.FULL_STATE_SYNC, frame)
+	if _peer_to_player.get(peer_id, -1) == turns.owner_id and not turns.kind in ["", "action"]:
+		_send_prompt()
 
 func _compute_state_hash() -> int:
 	var parts: Array[String] = []

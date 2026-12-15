@@ -76,7 +76,7 @@ func _run() -> void:
 
 
 func _role_create() -> void:
-	_rm.create_room.rpc_id(1, {"mode": "ffa", "max_players": 4, "player_name": "C1"})
+	_rm.create_room.rpc_id(1, {"protocol": NetworkProtocol.PROTOCOL_VERSION, "mode": "ffa", "max_players": 4, "player_name": "C1"})
 	var waited := 0.0
 	while _code == "" and waited < 8.0:
 		await process_frame
@@ -136,7 +136,7 @@ func _role_join() -> void:
 		print("SMOKE_FAIL: 未读到房间号")
 		quit(1)
 		return
-	_rm.join_room.rpc_id(1, _code, "C2")
+	_rm.join_room.rpc_id(1, _code, "C2", NetworkProtocol.PROTOCOL_VERSION)
 	await _wait(0.5)
 	_rm.select_character.rpc_id(1, PVP_CHAR_ID)
 	await _wait(0.5)

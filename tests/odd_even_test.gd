@@ -234,23 +234,29 @@ func _ready() -> void:
 	_assert(rps_g == [5, 6, 7], "G2: RPS参与方=[5,6,7]（实际=%s）" % str(rps_g))
 
 	# ════════════════════════════════════════════════════════════════
-	# 测试组H：8人 → 4vs4 → 4≤4 → RPS
-	# ════════════════════════════════════════════════════════════════
-	print("--- H组：8人 4vs4 → 少方4人(≤4)进RPS ---")
+	print("--- H组：平分重配，同一回合，只有最后一次少方晋级 ---")
+	for roster in [players_e, players_g]:
+		gm.setup_game({"players": roster})
+		await get_tree().process_frame
+		var count: int = roster.size()
+		_assert(gm._current_round_number == 1, "H1: 黑白配首轮只计一次")
+		var participants := gm._odd_even_participants.duplicate()
+		for attempt in 2:
+			for pid in count:
+				gm.submit_odd_even(pid, (pid + attempt) % 2 == 0)
+			await get_tree().create_timer(0.65).timeout
+			_assert(gm._current_phase == GameManager.GamePhase.ODD_EVEN_INPUT, "H2: %d人平分后重配" % count)
+			_assert(gm._odd_even_participants == participants and gm._odd_even_choices.is_empty(), "H3: 保留参与者并清除上次选择")
+			_assert(gm._current_round_number == 1 and gm._rps_participants.is_empty(), "H4: 重配期间无额外回合或猜拳")
+		var minority: Array = []
+		for pid in count:
+			gm.submit_odd_even(pid, pid < count / 2 + 1)
+			if pid >= count / 2 + 1:
+				minority.append(pid)
+		await get_tree().create_timer(0.65).timeout
+		_assert(gm._current_phase == GameManager.GamePhase.GESTURE_INPUT and gm._rps_participants == minority, "H5: 仅最后一次少方进入猜拳")
+		_assert(gm._current_round_number == 1, "H6: 出拳仍为首回合")
 
-	gm.setup_game({"players": players_g})
-	await get_tree().process_frame
-
-	for pid in [0, 1, 2, 3]:
-		gm.submit_odd_even(pid, true)
-	for pid in [4, 5, 6, 7]:
-		gm.submit_odd_even(pid, false)
-	await get_tree().create_timer(0.7).timeout
-
-	_assert(gm.get("_current_phase") == GameManager.GamePhase.GESTURE_INPUT,
-		"H1: 4人胜出≤4→GESTURE_INPUT（实际=%d）" % gm.get("_current_phase"))
-
-	# ════════════════════════════════════════════════════════════════
 	# 测试组I：8人 → 6vs2 → 少方2人≤4 → RPS，但不能触发继续
 	# ════════════════════════════════════════════════════════════════
 	print("--- I组：8人 6vs2 → 少方2人直接进RPS ---")
@@ -336,7 +342,10 @@ func _ready() -> void:
 		"M1: 自动模式5人初始=ODD_EVEN_INPUT（实际=%d）" % gm.get("_current_phase"))
 
 	# M2: 不手动提交任何选择，等延时（AI延时+结算timer）后系统自动完成黑白配
-	await get_tree().create_timer(1.5).timeout
+	for retry in 12:
+		if gm._current_phase == GameManager.GamePhase.GESTURE_INPUT:
+			break
+		await get_tree().create_timer(0.5).timeout
 
 	# M3: 应已进入 GESTURE_INPUT（系统自动分组完成）
 	_assert(gm.get("_current_phase") == GameManager.GamePhase.GESTURE_INPUT,
@@ -347,7 +356,7 @@ func _ready() -> void:
 	_assert(rps_m.size() > 0 and rps_m.size() <= 4, "M4: 自动分组胜者≤4人（实际=%d）" % rps_m.size())
 
 	# M5: 自动模式为全局默认开启
-	_assert(GameManager.odd_even_auto == true, "M5: odd_even_auto 默认开启")
+	_assert(GameManager.odd_even_auto == true, "M5: 显式开启的全员自动模式保持有效")
 
 	# 清理：恢复手动模式，避免影响后续（如有）
 	GameManager.odd_even_auto = false

@@ -260,6 +260,7 @@ func _test_sword_forge(caster_char: CharacterData, naruto_char: CharacterData, s
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, _find_skill_index(cs, "圣剑锻造"), 1)
 
 	_assert(cs.energy == 2, "6a: 圣剑锻造消耗3气后剩2（实际=%d）" % cs.energy)
+	_assert(gm._current_phase == GameManager.GamePhase.APPLYING and gm._lake_blessing_pending.is_empty(), "6a2: 等待锻造目标，不提前触发回合末加护")
 	# 弹窗发给目标(p1=鸣人)而非卡斯特
 	_assert(sf_req_sig.size() >= 1, "6b: sword_forge_required信号（发给目标）")
 	if sf_req_sig.size() >= 1:
@@ -268,7 +269,10 @@ func _test_sword_forge(caster_char: CharacterData, naruto_char: CharacterData, s
 	# 目标(鸣人)提交选择第0个技能（普攻），攻击p2(佐助)
 	var p2_hp_before: float = p2.hp
 	var saved_p1_energy := p1.energy
+	gm.submit_sword_forge(3, 0, 2)
+	_assert(sf_used_sig.is_empty() and p2.hp == p2_hp_before, "6b3: 无关玩家不能代选")
 	gm.submit_sword_forge(1, 0, 2)
+	_assert(gm._current_phase == GameManager.GamePhase.END_PHASE, "6b4: 锻造完成才进入回合末")
 
 	_assert(sf_used_sig.size() >= 1, "6c: sword_forge_used信号触发")
 	_assert(p1.energy == saved_p1_energy, "6d: 目标能量不消耗（实际=%d）" % p1.energy)

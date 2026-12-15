@@ -1,6 +1,5 @@
-## GameManager（自动加载）— 游戏主循环状态机
-## 管理所有玩家、AI、加赛、行动结算、淘汰判定、延迟伤害、对局数据收集
-## 通过20个信号驱动UI，UI不直接查询GameManager状态
+## 一场对局的状态、阶段和信号。单机用 GameManager，联机每个房间拥有独立实例。
+class_name BattleSession
 extends Node
 
 ## 游戏阶段枚举：驱动整个游戏主循环的状态机
@@ -33,6 +32,7 @@ signal action_required(player_id: int)
 signal skill_applied(logs: Array[Dictionary])
 ## 玩家充能后发射
 signal player_charged(player_id: int, new_energy: int)
+signal energy_gathered(player_id: int, amount: int)
 ## 玩家被淘汰时发射
 signal player_eliminated(player_id: int)
 ## 游戏结束时发射，传递胜者ID和对局记录
@@ -207,6 +207,8 @@ signal open_mind_triggered(herta_id: int)
 signal magic_used(caster_id: int, main_target_id: int)
 
 ## ── 奥伯龙专属信号 ───────────────────────────────────────────────
+## 只有本次行动权拥有者可以在准备阶段选择开启。
+signal night_curtain_required(player_id: int)
 ## 夜之帷幕触发：获得夜幕降临状态 + 1气
 signal night_curtain_activated(player_id: int)
 ## 梦之终结触发：结束夜幕 + 目标下次伤害x2
@@ -250,6 +252,8 @@ var _distance_system: DistanceSystem
 
 ## 结算延时计时器（2秒过渡动画）
 var _resolve_timer: Timer
+## 每次阶段切换或重开都使旧的延迟输入失效。
+var phase_id := 0
 ## 对局数据记录
 var _match_record: MatchRecord
 ## 当前回合编号
@@ -270,17 +274,23 @@ var _odd_even_choices: Dictionary = {}
 var _odd_even_active: bool = false
 ## 本回合黑白配已完成（防止RPS平局重入时再次触发黑白配）
 var _odd_even_done_this_round: bool = false
-## 自动出拳模式（塔模式可用）：true时人类玩家手势由AI随机代理
-var auto_rps_enabled: bool = false
+var controls: BattleControl
+## 兼容塔内跨层的旧开关，联机房间按座位存储控制方式。
+var auto_rps_enabled: bool:
+	get:
+		return controls != null and controls.modes.get(0, 0) != PlayerState.ControlMode.MANUAL
+	set(on):
+		set_control_mode(0, PlayerState.ControlMode.GESTURES if on else PlayerState.ControlMode.MANUAL)
 ## 塔模式对话暂停标记：true时阻止自动出拳（剧情对话弹出时设为true，对话结束恢复）
 var tower_dialogue_paused: bool = false
 ## 黑白配（手心手背）自动模式：true时系统自动为所有参与者（含人类）随机选择，不要求手动点击
-## 保留阶段动画与延时，仅跳过手动输入；测试中可设为 false 以手动控制分组
-var odd_even_auto: bool = true
+## 正常游戏按各自的操作方式选择；独立回归可以强制全员自动。
+var odd_even_auto: bool = false
 ## 当前回合参与石头剪刀布的玩家ID（黑白配筛选后仅胜者参与；无黑白配时为全部存活玩家）
 var _rps_participants: Array[int] = []
 
 ## 联机模式标志（服务器设置为 true，关闭单机"人类死亡即结束"逻辑）
+var allow_watch := false
 var _is_network_game: bool = false
 ## 慈悲尖塔模式标志（PvE组队：人类死亡不结束，队友可继续；敌人全灭=层胜利由外部管理器处理）
 var _is_tower_mode: bool = false
@@ -338,6 +348,7 @@ var _sword_forge_pending: Dictionary = {}
 ## ── 卫宫（射手）阶段状态 ──────────────────────────────────────────
 ## 准备阶段当前进行中的玩家ID（-1=无）
 var _prep_current_player_id: int = -1
+var _curtain_decided := false
 ## 准备阶段当前玩家的待释放技能索引（-1=无）
 var _prep_current_skill_index: int = -1
 ## 投影待定上下文（等待UI/网络选择目标与技能）
@@ -359,6 +370,7 @@ signal zeus_phase_transition_required(zeus_id: int)
 signal zeus_action_points_changed(player_id: int, points: int)
 
 func _ready() -> void:
+	controls = BattleControl.new(self)
 	_ai_controller = AIController.new()
 	_resolve_timer = Timer.new()
 	_resolve_timer.one_shot = true
@@ -394,7 +406,27 @@ func _on_resolve_timer_timeout() -> void:
 		_resolve_odd_even()
 
 ## 初始化游戏：创建玩家状态、距离系统、对局记录，进入首次出拳阶段
+func end_session() -> void:
+	phase_id += 1
+	_resolve_timer.stop()
+	_current_phase = GamePhase.SETUP
+	tower_dialogue_paused = false
+
 func setup_game(config: Dictionary) -> void:
+	phase_id += 1
+	_resolve_timer.stop()
+	_current_snapshot = null
+	_prep_current_player_id = -1
+	_prep_current_skill_index = -1
+	_bell_decision_players.clear()
+	_bell_decision_index = 0
+	_ftg_resume_fn = Callable()
+	_zeus_phase_transition = false
+	_zeus_phase2_pending = false
+	for pending in [_ftg_pending, _hiano_pending, _koto_pending, _backtrack_pending,
+			_hiroari_pending, _phantom_dodge_pending, _lake_blessing_pending,
+			_sword_forge_pending, _project_pending, _dream_end_pending]:
+		pending.clear()
 	_players.clear()
 	_tiebreak_candidates.clear()
 	_sole_winner_id = -1
@@ -405,18 +437,20 @@ func setup_game(config: Dictionary) -> void:
 	_last_round_pre_snapshot = {}
 	_prev_round_pre_snapshot = {}
 	_is_tower_mode = config.get("tower_mode", false)
+	allow_watch = config.get("allow_watch",false) and not _is_tower_mode and not _is_network_game
 	_odd_even_active = false
 	_odd_even_done_this_round = false
 	_odd_even_participants.clear()
 	_odd_even_choices.clear()
 	_rps_participants.clear()
-	# 塔模式跨层/跨对局保留用户开启的自动出拳状态；非塔模式每次对局重置
-	auto_rps_enabled = config.get("auto_rps", _is_tower_mode and auto_rps_enabled)
+	controls.configure(config)
 
 	var player_configs: Array = config["players"]
 	for i in range(player_configs.size()):
 		var pc: Dictionary = player_configs[i]
 		var state := PlayerState.new(i, pc["name"], pc["character"], pc["is_human"])
+		if state.is_human:
+			state.control_mode = controls.modes.get(i, PlayerState.ControlMode.MANUAL)
 		if pc.has("team_id"):
 			state.team_id = pc["team_id"]
 		_players.append(state)
@@ -461,21 +495,33 @@ func setup_game(config: Dictionary) -> void:
 			# 行动权由 _start_action_input 初始化
 			_zeus_next_player_id = max(_zeus_next_player_id, _players.size() + 100)
 	_init_match_record()
-	_enter_phase.call_deferred(GamePhase.GESTURE_INPUT)
+	if not config.get("mirror_only", false):
+		_start_match.call_deferred(phase_id)
+
+func _start_match(expected_id: int) -> void:
+	if expected_id == phase_id:
+		_enter_phase(GamePhase.GESTURE_INPUT)
 
 ## ── 状态机 ─────────────────────────────────────────────────────────────────────
 ## 核心状态机入口：根据新阶段分派相应逻辑
 func _enter_phase(phase: GamePhase) -> void:
+	phase_id += 1
 	_prev_phase = _current_phase
-	_current_phase = phase
-	# 回合计数：ODD_EVEN_INPUT 或 GESTURE_INPUT 从非结算阶段进入时递增
-	if phase == GamePhase.ODD_EVEN_INPUT:
-		if _prev_phase != GamePhase.ODD_EVEN_RESOLVING:
-			_current_round_number += 1
-	elif phase == GamePhase.GESTURE_INPUT:
-		if _prev_phase != GamePhase.RESOLVING and _prev_phase != GamePhase.TIEBREAK_RESOLVING and _prev_phase != GamePhase.ODD_EVEN_RESOLVING:
-			_current_round_number += 1
+	# 先决定本回合第一阶段，避免 UI 先看到一个不存在的出拳阶段。
+	if phase == GamePhase.GESTURE_INPUT and _prev_phase in [GamePhase.SETUP, GamePhase.ROUND_END]:
+		_current_round_number += 1
 		_apply_paralyze()
+		_collect_participants()
+		if _should_start_odd_even():
+			phase = GamePhase.ODD_EVEN_INPUT
+	# UI 与房间快照都在 phase_changed 读取参与者，发信号前先冻结名单。
+	if phase==GamePhase.ODD_EVEN_INPUT:
+		if not _odd_even_active:
+			_odd_even_participants.assign(_rps_participants)
+			_rps_participants.clear()
+			_odd_even_active=true
+		_odd_even_choices.clear()
+	_current_phase = phase
 	phase_changed.emit(phase)
 
 	match phase:
@@ -505,42 +551,16 @@ func _apply_paralyze() -> void:
 const ODD_EVEN_THRESHOLD := 5
 const ODD_EVEN_MAX_SURVIVORS := 4
 
-## 判断本回合是否需要黑白配：存活玩家≥5 且 本回合未走过黑白配
-func _should_start_odd_even() -> bool:
-	if _odd_even_done_this_round:
-		return false
-	var alive_count := 0
+func _collect_participants() -> void:
+	_rps_participants.clear()
 	for p in _players:
-		if p.is_alive:
-			alive_count += 1
-	return alive_count >= ODD_EVEN_THRESHOLD
+		if p.is_alive and p.paralyze_turns <= 0:
+			_rps_participants.append(p.player_id)
 
-## 启动黑白配阶段：收集参与方，AI自动选择，等待人类选择
+func _should_start_odd_even() -> bool:
+	return not _odd_even_done_this_round and _rps_participants.size() >= ODD_EVEN_THRESHOLD
+
 func _start_odd_even() -> void:
-	_odd_even_participants.clear()
-	_odd_even_choices.clear()
-	_odd_even_active = true
-	# 麻痹玩家不参与黑白配（自动出SKIP）
-	for p in _players:
-		if p.is_alive:
-			if p.paralyze_turns > 0:
-				p.current_gesture = PlayerState.Gesture.SKIP
-				player_skipped.emit(p.player_id)
-			else:
-				_odd_even_participants.append(p.player_id)
-	# 如果参与人数 <5（麻痹导致），直接走RPS
-	if _odd_even_participants.size() < ODD_EVEN_THRESHOLD:
-		_odd_even_active = false
-		_odd_even_done_this_round = true
-		_rps_participants.clear()
-		for p in _players:
-			if p.is_alive and p.current_gesture != PlayerState.Gesture.SKIP:
-				_rps_participants.append(p.player_id)
-		for p in _players:
-			if p.is_alive and not _rps_participants.has(p.player_id):
-				p.current_gesture = PlayerState.Gesture.SKIP
-		_enter_phase(GamePhase.GESTURE_INPUT)
-		return
 	odd_even_started.emit(_odd_even_participants.duplicate())
 	# AI 与自动模式（odd_even_auto）下的人类玩家均系统自动随机选择，延时提交以保留过程可见
 	var delay := SettingsManager.get_ai_delay()
@@ -548,11 +568,13 @@ func _start_odd_even() -> void:
 		var p := get_player(pid)
 		if p == null:
 			continue
-		var auto_choose: bool = not p.is_human or odd_even_auto
+		var auto_choose: bool = not p.is_human or p.is_ai_controlled or odd_even_auto
+		if not auto_choose:
+			controls.schedule(p)
 		if auto_choose:
 			var choice := randf() < 0.5  # true=手心(正), false=手背(反)
 			get_tree().create_timer(delay).timeout.connect(
-				_delayed_submit_odd_even.bind(pid, choice), CONNECT_ONE_SHOT)
+				_delayed_submit_odd_even.bind(pid, choice, phase_id), CONNECT_ONE_SHOT)
 	if _all_odd_even_submitted():
 		_enter_phase(GamePhase.ODD_EVEN_RESOLVING)
 
@@ -560,7 +582,7 @@ func _start_odd_even() -> void:
 func submit_odd_even(player_id: int, choice: bool) -> void:
 	if _current_phase != GamePhase.ODD_EVEN_INPUT:
 		return
-	if not _odd_even_participants.has(player_id):
+	if not _odd_even_participants.has(player_id) or _odd_even_choices.has(player_id):
 		return
 	_odd_even_choices[player_id] = choice
 	if _all_odd_even_submitted():
@@ -579,8 +601,8 @@ func _flush_pending_ai_odd_even() -> void:
 	if _all_odd_even_submitted():
 		_enter_phase(GamePhase.ODD_EVEN_RESOLVING)
 
-func _delayed_submit_odd_even(pid: int, choice: bool) -> void:
-	if _current_phase == GamePhase.ODD_EVEN_INPUT:
+func _delayed_submit_odd_even(pid: int, choice: bool, expected: int) -> void:
+	if phase_id == expected and _current_phase == GamePhase.ODD_EVEN_INPUT:
 		submit_odd_even(pid, choice)
 
 func _all_odd_even_submitted() -> bool:
@@ -603,17 +625,17 @@ func _resolve_odd_even() -> void:
 			back_count += 1
 			back_ids.append(pid)
 
-	# 全部相同 → 平局，重新配
-	if palm_count == 0 or back_count == 0:
-		odd_even_resolved.emit(_odd_even_choices.duplicate(), [], true)
+	var winners: Array[int] = []
+	# 两边等分或只有一边有人，都没有少数方。
+	if palm_count == back_count or palm_count == 0 or back_count == 0:
+		odd_even_resolved.emit(_odd_even_choices.duplicate(), winners, true)
 		# 平局：清空选择，重新进入黑白配
 		_odd_even_choices.clear()
 		_enter_phase(GamePhase.ODD_EVEN_INPUT)
 		return
 
 	# 少方胜出
-	var winners: Array[int] = []
-	if palm_count <= back_count:
+	if palm_count < back_count:
 		winners = palm_ids
 	else:
 		winners = back_ids
@@ -642,98 +664,39 @@ func _resolve_odd_even() -> void:
 		_enter_phase(GamePhase.ODD_EVEN_INPUT)
 
 ## ── 石头剪刀布阶段入口 ────────────────────────────────────────
-## 进入GESTURE_INPUT时，先检查是否需要先走黑白配；否则正常处理AI出拳
 func _start_gesture_input() -> void:
-	# 如果存活人数≥5 且 本回合还没走过黑白配 → 先黑白配
-	if _should_start_odd_even() and not _odd_even_active:
-		_enter_phase(GamePhase.ODD_EVEN_INPUT)
-		return
-	# 确定RPS参与方：
-	# - 从ODD_EVEN_RESOLVING进入 → _rps_participants已由 _resolve_odd_even 设置
-	# - 从ROUND_END/SETUP进入 → 全部非麻痹存活玩家参与
-	# - 从RESOLVING/TIEBREAK_RESOLVING进入（平局重入） → 保持原有 _rps_participants
-	if _prev_phase == GamePhase.ROUND_END or _prev_phase == GamePhase.SETUP:
-		_rps_participants.clear()
-		for p in _players:
-			if p.is_alive and p.paralyze_turns <= 0:
-				_rps_participants.append(p.player_id)
 	# 确保非参与方为 SKIP（麻痹或黑白配淘汰的玩家）
 	for p in _players:
 		if p.is_alive and not _rps_participants.has(p.player_id):
 			p.current_gesture = PlayerState.Gesture.SKIP
 	_odd_even_active = false
 	_process_ai_gestures()
-	# 自动出拳模式：人类玩家由AI代理
-	if auto_rps_enabled and _human_player_alive():
-		_auto_submit_human_gesture()
+	resume_auto_rps()
 
-## 判断人类玩家是否存活
-func _human_player_alive() -> bool:
-	for p in _players:
-		if p.is_alive and p.is_human:
-			return true
-	return false
+func set_control_mode(pid: int, mode: int) -> bool:
+	return controls.set_mode(pid, mode)
 
-## 自动为人类玩家提交随机手势（auto_rps_enabled时调用）
-func _auto_submit_human_gesture() -> void:
-	# 对话暂停期间不自动出拳（由 resume_auto_rps 在对话结束后重新触发）
-	if tower_dialogue_paused:
-		return
-	for p in _players:
-		if p.is_alive and p.is_human and p.current_gesture == PlayerState.Gesture.NONE:
-			var pid := p.player_id
-			var g := _ai_controller.decide_gesture(p)
-			# 延迟一小段时间后提交，让UI有时间展示
-			var t := get_tree().create_timer(0.3)
-			t.timeout.connect(func():
-				if _current_phase == GamePhase.GESTURE_INPUT:
-					submit_gesture(pid, g), CONNECT_ONE_SHOT)
-			break
-
-## 恢复自动出拳：对话结束后调用，若当前处于出拳阶段且自动出拳已开启则立即触发
 func resume_auto_rps() -> void:
-	if not auto_rps_enabled or tower_dialogue_paused or not _human_player_alive():
-		return
-	if _current_phase == GamePhase.GESTURE_INPUT:
-		_auto_submit_human_gesture()
-	elif _current_phase == GamePhase.TIEBREAK_INPUT:
-		_auto_submit_human_tiebreak()
-
-## 自动为人类玩家提交加赛手势（auto_rps_enabled + TIEBREAK_INPUT时调用）
-func _auto_submit_human_tiebreak() -> void:
-	if tower_dialogue_paused:
-		return
-	var human_pid := -1
-	for tid in _tiebreak_candidates:
-		var tp := get_player(tid)
-		if tp != null and tp.is_human and tp.is_alive:
-			human_pid = tid
-			break
-	if human_pid < 0:
-		return
-	var hg := _ai_controller.decide_gesture(get_player(human_pid))
-	var t := get_tree().create_timer(0.3)
-	t.timeout.connect(func():
-		if _current_phase == GamePhase.TIEBREAK_INPUT:
-			submit_tiebreak_gesture(human_pid, hg), CONNECT_ONE_SHOT)
+	for p in _players:
+		controls.schedule(p)
 
 ## 处理AI出拳：每个AI延时后提交手势（延时由SettingsManager决定）
 ## 仅处理当前RPS参与方中的AI玩家
 func _process_ai_gestures() -> void:
 	var delay := SettingsManager.get_ai_delay()
 	for player in _players:
-		if player.is_alive and not player.is_human and player.current_gesture == PlayerState.Gesture.NONE:
+		if player.is_alive and (not player.is_human or player.is_ai_controlled) and player.current_gesture == PlayerState.Gesture.NONE:
 			# 非RPS参与方跳过（已设为SKIP）
 			if not _rps_participants.has(player.player_id):
 				continue
 			var gesture := _ai_controller.decide_gesture(player)
 			get_tree().create_timer(delay).timeout.connect(
-				_delayed_submit_gesture.bind(player.player_id, gesture), CONNECT_ONE_SHOT)
+				_delayed_submit_gesture.bind(player.player_id, gesture, phase_id), CONNECT_ONE_SHOT)
 	if _current_phase == GamePhase.GESTURE_INPUT and _all_gestures_submitted():
 		_enter_phase(GamePhase.RESOLVING)
 
-func _delayed_submit_gesture(pid: int, gesture: PlayerState.Gesture) -> void:
-	if _current_phase == GamePhase.GESTURE_INPUT:
+func _delayed_submit_gesture(pid: int, gesture: PlayerState.Gesture, expected: int) -> void:
+	if phase_id == expected and _current_phase == GamePhase.GESTURE_INPUT:
 		submit_gesture(pid, gesture)
 
 func _all_gestures_submitted() -> bool:
@@ -802,6 +765,8 @@ func _resolve_round() -> void:
 					if player.knockdown_turns == 0:
 						player_knocked_down.emit(player.player_id, 0)
 				player.reset_round_data()
+			_apply_paralyze()
+			_collect_participants()
 			_enter_phase(GamePhase.GESTURE_INPUT)
 		else:
 			# 只重置RPS参与方的手势，非参与方保持SKIP
@@ -840,16 +805,14 @@ func _start_tiebreak_input() -> void:
 			break
 	for id in _tiebreak_candidates:
 		var player := get_player(id)
-		if player != null and player.is_alive and not player.is_human:
+		if player != null and player.is_alive and (not player.is_human or player.is_ai_controlled):
 			var gesture := PlayerState.Gesture.SCISSORS if _debug_force_scissors and _has_human_in_tiebreak else _ai_controller.decide_gesture(player)
 			get_tree().create_timer(delay).timeout.connect(
-				_delayed_submit_tiebreak_gesture.bind(id, gesture), CONNECT_ONE_SHOT)
-	# 自动出拳模式：人类玩家由AI代理加赛手势
-	if auto_rps_enabled and _has_human_in_tiebreak:
-		_auto_submit_human_tiebreak()
+				_delayed_submit_tiebreak_gesture.bind(id, gesture, phase_id), CONNECT_ONE_SHOT)
+	resume_auto_rps()
 
-func _delayed_submit_tiebreak_gesture(pid: int, gesture: PlayerState.Gesture) -> void:
-	if _current_phase == GamePhase.TIEBREAK_INPUT:
+func _delayed_submit_tiebreak_gesture(pid: int, gesture: PlayerState.Gesture, expected: int) -> void:
+	if phase_id == expected and _current_phase == GamePhase.TIEBREAK_INPUT:
 		submit_tiebreak_gesture(pid, gesture)
 
 ## 结算加赛手势：单胜者进入行动阶段，平局或仍多胜者继续加赛循环
@@ -866,6 +829,7 @@ func _resolve_tiebreak() -> void:
 	var snap := RoundSnapshot.new()
 	snap.round_number = _current_round_number
 	snap.is_tiebreak = true
+	snap.tiebreak_candidates.assign(_tiebreak_candidates)
 	for id in _tiebreak_candidates:
 		var player := get_player(id)
 		if player != null and player.is_alive:
@@ -876,36 +840,10 @@ func _resolve_tiebreak() -> void:
 		for id in snap.gestures:
 			if not snap.winners.has(int(id)):
 				snap.losers.append(int(id))
-	for player in _players:
-		var ss := PlayerStateSnapshot.new()
-		ss.player_id = player.player_id
-		ss.hp = player.hp
-		ss.energy = player.energy
-		ss.has_shield = (player.shield != 0)
-		ss.paralyze_turns = player.paralyze_turns
-		ss.knockdown_turns = player.knockdown_turns
-		ss.is_alive = player.is_alive
-		ss.bell_count = player.bell_count
-		ss.counter_stance = player.counter_stance
-		ss.skill_disabled_turns = player.skill_disabled_turns
-		ss.gate_count = player.gate_count
-		ss.invincible_turns = player.invincible_turns
-		ss.burning = player.burning
-		ss.berserker = player.berserker
-		ss.consecutive_rounds = player.consecutive_rounds
-		ss.lost_skills = player.lost_skills.duplicate()
-		ss.ftg_marks = player.ftg_marks
-		ss.ftg_marked_by = player.ftg_marked_by.duplicate()
-		ss.nine_tails_stage = player.nine_tails_stage
-		ss.nine_tails_invincible = player.nine_tails_invincible
-		ss.max_energy = player.max_energy
-		ss.stomp_active = player.stomp_active
-		ss.force_win_next_round = player.force_win_next_round
-		ss.glory_unlocked = player.glory_unlocked
-		ss.untargetable_turns = player.untargetable_turns
-		snap.player_states_after.append(ss)
+	_capture_player_states(snap)
 	_match_record.round_snapshots.append(snap)
 	_match_record.tiebreak_count += 1
+	_current_snapshot = snap
 
 	if result["is_draw"]:
 		for id in _tiebreak_candidates:
@@ -937,6 +875,7 @@ func _resolve_tiebreak() -> void:
 ## 所有有准备阶段技能的玩家按"从回合主开始逆时针轮询"依次释放（每技能每回合一次，可跳过）
 ## 无准备技能或全部跳过时自动进入行动阶段
 func _start_preparation_phase() -> void:
+	_curtain_decided = false
 	_prep_current_player_id = -1
 	_prep_current_skill_index = -1
 	# 从回合主（_sole_winner_id）开始逆时针轮询
@@ -996,7 +935,7 @@ func _get_preparation_skill(player: PlayerState) -> SkillData:
 	# 奥伯龙·夜之帷幕：自己回合准备阶段可发动（夜幕未激活时）
 	# 效果：获得夜幕降临状态 + 本回合获1气（准备阶段即时获得）+ 本回合无法造成伤害
 	# 夜幕一旦获得持续到主动用梦之终结取消，因此只在未激活时触发
-	if player.player_id == _sole_winner_id and _is_oberon(player) and not player.night_curtain_active:
+	if player.player_id == _sole_winner_id and not _curtain_decided and _is_oberon(player) and not player.night_curtain_active:
 		var curtain := _get_skill_by_name(player, "夜之帷幕")
 		if curtain != null:
 			return curtain
@@ -1048,7 +987,7 @@ func _begin_prep_player(player: PlayerState) -> void:
 	# ── 泉奈荣耀：在他回合准备阶段触发，目标为回合主 ──
 	if skill != null and skill.skill_name == "宇智波的荣耀":
 		var target := get_player(_sole_winner_id)
-		if player.is_human:
+		if player.chooses_actions():
 			# 人类玩家：弹窗选择是否释放荣耀
 			glory_required.emit(player.player_id, target.player_id)
 			return
@@ -1058,7 +997,7 @@ func _begin_prep_player(player: PlayerState) -> void:
 		return
 	# ── 新止水·别天神（回溯）：自己回合准备阶段触发 ──
 	if skill != null and skill.skill_name == "别天神" and _is_new_shisui(player):
-		if player.is_human:
+		if player.chooses_actions():
 			# 人类玩家：弹窗选择是否回溯
 			_backtrack_pending = { "player_id": player.player_id }
 			backtrack_required.emit(player.player_id)
@@ -1067,10 +1006,11 @@ func _begin_prep_player(player: PlayerState) -> void:
 		_apply_backtrack(player)
 		_process_prep_next()
 		return
-	# ── 奥伯龙·夜之帷幕：自己回合准备阶段触发（被动自动生效） ──
 	if skill != null and skill.skill_name == "夜之帷幕" and _is_oberon(player):
-		_apply_night_curtain(player)
-		_process_prep_next()
+		if player.chooses_actions():
+			night_curtain_required.emit(player.player_id)
+		else:
+			submit_night_curtain(player.player_id,_ai_controller.wants_curtain(player,get_alive_players(),_distance_system))
 		return
 	if skill == null or skill.skill_name != "投影":
 		_process_prep_next()
@@ -1078,7 +1018,8 @@ func _begin_prep_player(player: PlayerState) -> void:
 	if player.energy < skill.energy_cost:
 		_process_prep_next()
 		return
-	if player.is_human:
+	player.projected_used_this_round = true
+	if player.chooses_actions():
 		# 人类玩家：弹窗选择目标玩家与技能
 		var target_ids: Array[int] = []
 		for p in get_alive_players():
@@ -1086,12 +1027,15 @@ func _begin_prep_player(player: PlayerState) -> void:
 				target_ids.append(p.player_id)
 		project_skill_required.emit(player.player_id, target_ids)
 	else:
-		# AI：自动决策
+		# 投影预留实际出手费用，不能每回合把唯一的气耗在准备阶段。
+		if player.energy <= 2 or player.projected_skill or player.is_ai_controlled:
+			_process_prep_next()
+			return
 		var target := _best_ai_projection_target(player)
 		if target == null:
 			_process_prep_next()
 			return
-		var skill_path: String = _pick_ai_projected_skill(target)
+		var skill_path: String = _pick_ai_projected_skill(target,player)
 		if skill_path == "":
 			_process_prep_next()
 			return
@@ -1134,8 +1078,10 @@ func _best_ai_projection_target(player: PlayerState) -> PlayerState:
 	return best
 
 ## AI 投影技能选择：从目标技能库中随机选一个可用的
-func _pick_ai_projected_skill(target: PlayerState) -> String:
+func _pick_ai_projected_skill(target: PlayerState, actor: PlayerState = null) -> String:
 	var all := target.get_all_skills()
+	if actor:
+		all = all.filter(func(s): return ActionRules.projection_issue(actor,s).is_empty() and not s.resource_path.is_empty())
 	if all.is_empty():
 		return ""
 	var chosen: SkillData = all[randi() % all.size()]
@@ -1145,7 +1091,7 @@ func _pick_ai_projected_skill(target: PlayerState) -> String:
 func _apply_projection(player: PlayerState, target: PlayerState, skill_path: String) -> void:
 	if player == null or target == null or skill_path == "":
 		return
-	var skill_res := load(skill_path) as SkillData
+	var skill_res := projection_candidate(target, skill_path)
 	if skill_res == null:
 		return
 	# 消耗投影能量（投影耗气1）
@@ -1228,7 +1174,21 @@ func _on_project_skill_made(player_id: int, target_id: int, skill_path: String) 
 ## 人类玩家投影决策提交入口（由UI/网络主机调用）
 ## target_id < 0 或 skill_path 为空表示跳过投影
 func submit_project_skill(player_id: int, target_id: int, skill_path: String) -> void:
+	if _current_phase != GamePhase.PREPARATION or player_id != _prep_current_player_id:
+		return
+	if target_id >= 0:
+		var skill := projection_candidate(get_player(target_id),skill_path)
+		if target_id == player_id or not skill or not ActionRules.projection_issue(get_player(player_id),skill).is_empty():
+			return
 	project_skill_made.emit(player_id, target_id, skill_path)
+
+func projection_candidate(target: PlayerState, path: String) -> SkillData:
+	if target == null or not target.is_alive or path.is_empty():
+		return null
+	for skill in target.get_all_skills():
+		if skill.resource_path == path:
+			return skill
+	return null
 
 ## 启动行动选择阶段：人类玩家显示UI，AI自动决策
 func _start_action_input() -> void:
@@ -1275,10 +1235,18 @@ func _start_action_input() -> void:
 
 	action_required.emit(_sole_winner_id)
 
-	if not winner.is_human:
-		var decision := _ai_controller.decide_action(winner, get_alive_players(), _distance_system)
-		print("[GameManager] _start_action_input: AI winner auto-decides action=%d skill=%d target=%d" % [decision["action"], decision["skill_index"], decision["target_id"]])
-		submit_action(_sole_winner_id, decision["action"], decision["skill_index"], decision["target_id"])
+	if not winner.is_human or winner.is_ai_controlled:
+		play_ai_action(winner)
+	else:
+		controls.schedule(winner)
+
+func play_ai_action(winner: PlayerState) -> void:
+	winner.pending_hp_payment = 0
+	var decision := controls.cautious_action(winner) if winner.is_ai_controlled else _ai_controller.decide_action(winner, get_alive_players(), _distance_system)
+	var hp_paid := winner.pending_hp_payment
+	winner.pending_hp_payment = 0
+	if not submit_action(winner.player_id, decision.action, decision.skill_index, decision.target_id, hp_paid):
+		submit_action(winner.player_id, PlayerState.ActionType.CHARGE, -1, -1)
 
 ## 慈悲尖塔 buff：回生 — 行动权拥有者自己回合开始时回复 regen_per_round 点 HP
 func _process_tower_regen(player: PlayerState) -> void:
@@ -1318,8 +1286,10 @@ func _apply_actions() -> void:
 					gain += 1
 				# ── 慈悲尖塔 buff：蓄锐每回合额外聚气 ──
 				gain += winner.charge_bonus
+				var before := winner.energy
 				winner.add_energy(gain)
 				player_charged.emit(_sole_winner_id, winner.energy)
+				energy_gathered.emit(winner.player_id, winner.energy-before)
 			var cs: PlayerMatchStats = _match_record.player_stats.get(_sole_winner_id)
 			if cs:
 				cs.charge_count += 1
@@ -1344,7 +1314,7 @@ func _apply_actions() -> void:
 			if skill_idx < 0 or skill_idx >= all_skills.size():
 				_enter_phase(GamePhase.ELIMINATION)
 				return
-			var skill: SkillData = all_skills[skill_idx]
+			var skill := ActionRules.effective(winner,all_skills[skill_idx])
 
 			# 血付机制：可血付技能气不足时，用HP补足气（在能量校验前执行）
 			if skill.can_pay_with_hp and winner.pending_hp_payment > 0 \
@@ -1373,11 +1343,6 @@ func _apply_actions() -> void:
 				player_charged.emit(_sole_winner_id, winner.energy)
 
 			# ── 迈特凯技能特殊处理 ──────────────────────────────────
-			# 夜凯→双龙戏珠：有分身时自动替换为双龙戏珠
-			if skill.skill_name == "夜凯" and winner.clone_count > 0:
-				skill = _get_skill_by_name(winner, "双龙戏珠")
-				if skill == null:
-					skill = all_skills[skill_idx]  # fallback to original
 			# 有分身时不能再放分身
 			if skill.skill_name == "分身" and winner.clone_count > 0:
 				_enter_phase(GamePhase.ELIMINATION)
@@ -1388,16 +1353,6 @@ func _apply_actions() -> void:
 				var bonus := winner.consecutive_rounds - 1
 				if bonus > 0:
 					skill = _copy_skill_with_bonus(skill, bonus)
-
-			# ── 秽土柱间技能升级（气>=4时自动升级）──
-			if skill.skill_name == "仙法·树界降诞" and winner.energy >= 4:
-				var upgraded := _get_skill_by_name(winner, "仙法·花树界降临")
-				if upgraded:
-					skill = upgraded
-			elif skill.skill_name == "木人之术" and winner.energy >= 4:
-				var upgraded := _get_skill_by_name(winner, "木龙之术")
-				if upgraded:
-					skill = upgraded
 
 			# ── 跺脚触发：普攻使用后激活跺脚（本回合+下回合受击触发）──
 			if skill.skill_name == "普攻" and _is_edo_hashirama(winner):
@@ -1460,7 +1415,7 @@ func _apply_actions() -> void:
 				return
 			# ── 新止水·日影舞：拥有3个幻影时消耗3气，分配4段斩击（每段2伤）──
 			elif skill.skill_name == "日影舞":
-				if winner.phantom_count < 3:
+				if winner.phantom_count < skill.phantom_cost:
 					_enter_phase(GamePhase.ELIMINATION)
 					return
 				winner.energy -= skill.energy_cost
@@ -1478,47 +1433,7 @@ func _apply_actions() -> void:
 					return
 				winner.energy -= skill.energy_cost
 				player_charged.emit(winner.player_id, winner.energy)
-				var logs_m: Array[Dictionary] = []
-				# 主目标 2 伤（解读增伤在吸收链内处理）
-				var e_main := SkillEffect.new()
-				e_main.effect_type = SkillEffect.EffectType.DAMAGE
-				e_main.value = 2.0
-				e_main.target = SkillEffect.EffectTarget.ENEMY_SINGLE
-				var res_main := RoundResolver.apply_effect_standalone(e_main, winner, magic_target, _distance_system)
-				logs_m.append({
-					"attacker_id": winner.player_id,
-					"target_id":   magic_target.player_id,
-					"effect_type": SkillEffect.EffectType.DAMAGE,
-					"value":       2.0,
-					"result":      res_main,
-				})
-				# 解读标记处理（主目标受伤后可能刚获得【解】）
-				_process_bigherta_effects(winner, logs_m)
-				# AOE：所有【解】玩家各1伤（含主目标，此时主目标可能刚被标记）
-				var aoe_logs_m: Array[Dictionary] = []
-				for p in get_alive_players():
-					if p.player_id == winner.player_id:
-						continue
-					if p.jiedu_by.is_empty():
-						continue
-					var e_aoe := SkillEffect.new()
-					e_aoe.effect_type = SkillEffect.EffectType.DAMAGE
-					e_aoe.value = 1.0
-					e_aoe.target = SkillEffect.EffectTarget.ENEMY_SINGLE
-					var res_aoe := RoundResolver.apply_effect_standalone(e_aoe, winner, p, _distance_system)
-					aoe_logs_m.append({
-						"attacker_id": winner.player_id,
-						"target_id":   p.player_id,
-						"effect_type": SkillEffect.EffectType.DAMAGE,
-						"value":       1.0,
-						"result":      res_aoe,
-					})
-				# AOE 伤害同样处理解读标记+格局打开（新标记的玩家被AOE打）
-				_process_bigherta_effects(winner, aoe_logs_m)
-				logs_m.append_array(aoe_logs_m)
-				magic_used.emit(winner.player_id, magic_target.player_id)
-				# 通用收尾：标记伤害/信号/记录
-				_finalize_shisui_use(winner, skill, logs_m)
+				_resolve_magic(winner,magic_target,skill)
 				_enter_phase(GamePhase.ELIMINATION)
 				return
 			# ── 蛙组手（仙人鸣人）：必中，2点真实伤害（跳过闪避/拦截）──
@@ -1641,7 +1556,8 @@ func _apply_actions() -> void:
 				player_charged.emit(winner.player_id, winner.energy)
 				_process_pilgrimage(winner, skill.energy_cost)
 				_process_sword_forge(winner, sf_target)
-				_enter_phase(GamePhase.ELIMINATION)
+				if _sword_forge_pending.is_empty() and _current_phase == GamePhase.APPLYING:
+					_enter_phase(GamePhase.ELIMINATION)
 				return
 
 			# ── 阿尔托莉雅·卡斯特·Around Caliburn（3气，给目标圣盾+伤害x2）──
@@ -1654,7 +1570,7 @@ func _apply_actions() -> void:
 				player_charged.emit(winner.player_id, winner.energy)
 				_process_pilgrimage(winner, skill.energy_cost)
 				# 目标获得圣盾（不可叠加）
-				if ac_target.shield == 0:
+				if ac_target.shield != -1:
 					ac_target.shield = -1
 					player_shielded.emit(ac_target.player_id, -1.0)
 				# 目标下次伤害x2（复用奥伯龙的 damage_double_next 字段）
@@ -1666,10 +1582,9 @@ func _apply_actions() -> void:
 					"skill_name": "Around Caliburn",
 					"effect_type": SkillEffect.EffectType.SHIELD,
 					"value": -1.0,
-					"result": {"shield_gained": -1, "damage_double_next": true},
+					"result": {"shield_gained": -1, "shield_value":-1, "damage_double_next": true},
 				}]
 				skill_applied.emit(ac_logs)
-				player_charged.emit(_sole_winner_id, winner.energy)
 				_record_action(winner, skill, ac_logs)
 				_enter_phase(GamePhase.ELIMINATION)
 				return
@@ -1840,29 +1755,18 @@ func _apply_actions() -> void:
 ## 无法选择状态（untargetable_turns>0）的玩家不能被任何技能指定为目标
 ## ALLY_OR_SELF 与 ENEMY_SINGLE 一样取指定目标（attacker.skill_target_id），可指向自己/队友
 func _build_skill_targets(attacker: PlayerState, skill: SkillData) -> Array[PlayerState]:
-	var has_enemy_all    := false
-	var has_enemy_single := false
-	var has_ally_or_self := false
-	for effect in skill.effects:
-		if effect.target == SkillEffect.EffectTarget.ENEMY_ALL:
-			has_enemy_all = true
-		elif effect.target == SkillEffect.EffectTarget.ENEMY_SINGLE:
-			has_enemy_single = true
-		elif effect.target == SkillEffect.EffectTarget.ALLY_OR_SELF:
-			has_ally_or_self = true
-
 	var targets: Array[PlayerState] = []
-	if has_enemy_all:
+	if ActionRules.targets_all(skill):
 		# ENEMY_ALL 默认包含所有其他存活玩家（含队友）
 		# 真数千手用此机制打全场，施法者自身通过技能后效无敌免疫伤害
 		# 注：友伤（队友被AOE波及）是游戏设定，不排除同队
 		for p in _players:
 			if p.is_alive and p.player_id != attacker.player_id:
 				# 无法选择状态：不能被任何技能指定为目标（ENEMY_ALL 同样排除）
-				if p.untargetable_turns > 0:
+				if p.untargetable_turns > 0 or not ActionRules.in_range(attacker, skill, p, _distance_system):
 					continue
 				targets.append(p)
-	elif has_enemy_single or has_ally_or_self:
+	elif ActionRules.needs_target(skill):
 		var tgt := get_player(attacker.skill_target_id)
 		if tgt != null and tgt.is_alive:
 			# 无法选择状态：技能无法指定该玩家为目标
@@ -1873,7 +1777,7 @@ func _build_skill_targets(attacker: PlayerState, skill: SkillData) -> Array[Play
 
 ## 构建溅射目标列表：取主目标周围 splash_range 距离内的其他敌人
 ## 无法选择状态（untargetable_turns>0）的玩家不被溅射波及
-func _build_splash_targets(attacker: PlayerState, skill: SkillData) -> Array[PlayerState]:
+func _build_splash_targets(attacker: PlayerState, skill: SkillData, primary_id := -1) -> Array[PlayerState]:
 	var splash_range := 1
 	var has_splash   := false
 	for effect in skill.effects:
@@ -1884,7 +1788,7 @@ func _build_splash_targets(attacker: PlayerState, skill: SkillData) -> Array[Pla
 	if not has_splash:
 		return []
 
-	var main_target := get_player(attacker.skill_target_id)
+	var main_target := get_player(attacker.skill_target_id if primary_id == -1 else primary_id)
 	if main_target == null:
 		return []
 
@@ -2157,7 +2061,7 @@ func _get_shisui_skill(skill_name: String) -> SkillData:
 func _request_hiano_interrupt(player: PlayerState, target: PlayerState) -> void:
 	if player == null or target == null:
 		return
-	if player.is_human:
+	if player.chooses_actions():
 		hiano_interrupt_required.emit(player.player_id, target.player_id, 2)
 	else:
 		# AI 策略：目标残血时提前中断（1段后），否则不中断
@@ -2171,7 +2075,7 @@ func _request_hiano_interrupt(player: PlayerState, target: PlayerState) -> void:
 ## 日晕舞中断点决策回调（UI/网络回传，或AI自动选择后直接调用）
 ## interrupt_at: 0=不中断 1=1段后中断 2=2段后中断
 func _on_hiano_interrupt_made(player_id: int, interrupt_at: int) -> void:
-	if _hiano_pending.is_empty():
+	if _hiano_pending.get("player_id", -1) != player_id:
 		return
 	if _current_phase != GamePhase.APPLYING:
 		return
@@ -2219,7 +2123,7 @@ func _finalize_skill_use(winner: PlayerState, skill: SkillData, logs: Array[Dict
 	for entry in logs:
 		_emit_effect_signals(entry)
 	skill_applied.emit(logs)
-	player_charged.emit(_sole_winner_id, winner.energy)
+	player_charged.emit(winner.player_id, winner.energy)
 	_record_action(winner, skill, logs)
 
 ## ── 须佐能乎·斩：本回合无敌 + 2点延迟伤害（目标回合结束阶段结算） ──────────────
@@ -2296,7 +2200,7 @@ func _try_trigger_kotoamatsukami(killer: PlayerState, victim: PlayerState) -> vo
 		return
 	# 弹窗确认（人类）或自动夺舍（AI）
 	killer.koto_awaiting_confirm = true
-	if killer.is_human:
+	if killer.chooses_actions():
 		kotoamatsukami_required.emit(killer.player_id, victim.player_id)
 	else:
 		_apply_kotoamatsukami_takeover(killer, victim)
@@ -2412,7 +2316,20 @@ func _apply_backtrack(player: PlayerState) -> void:
 	# 发射信号
 	backtrack_performed.emit(player.player_id, snap.get("round", 0))
 
-## ── 奥伯龙·夜之帷幕：准备阶段自动触发 ──────────────────────────
+## 两个分支都先登记已响应，避免跳过后准备阶段再次轮询到同一玩家。
+func submit_night_curtain(pid: int, enable: bool) -> bool:
+	if _current_phase!=GamePhase.PREPARATION or _curtain_decided or pid!=_prep_current_player_id or pid!=_sole_winner_id:
+		return false
+	var player := get_player(pid)
+	if player==null or not player.is_alive or not _is_oberon(player) or player.night_curtain_active:
+		return false
+	_curtain_decided = true
+	if enable:
+		_apply_night_curtain(player)
+	_process_prep_next()
+	return true
+
+## 奥伯龙选择在本次准备阶段开启夜之帷幕。
 ## 获得夜幕降临状态 + 立即获得1气；本回合无法造成伤害（伤害归零，不取消夜幕）
 ## 夜幕持续到主动用梦之终结取消
 func _apply_night_curtain(player: PlayerState) -> void:
@@ -2446,7 +2363,7 @@ func _distance_system_re_add(player_id: int) -> void:
 
 ## 别天神回溯确认回调（人类玩家 UI/网络回传，use_backtrack=true=回溯 false=跳过）
 func _on_backtrack_made(player_id: int, use_backtrack: bool) -> void:
-	if _backtrack_pending.is_empty():
+	if _backtrack_pending.get("player_id", -1) != player_id:
 		return
 	if _current_phase != GamePhase.PREPARATION:
 		return
@@ -2469,6 +2386,49 @@ func _on_backtrack_made(player_id: int, use_backtrack: bool) -> void:
 func submit_backtrack_decision(player_id: int, use_backtrack: bool) -> void:
 	backtrack_made.emit(player_id, use_backtrack)
 
+func _resolve_magic(winner: PlayerState, magic_target: PlayerState, skill: SkillData) -> void:
+	var logs_m: Array[Dictionary] = []
+	# 主目标 2 伤（解读增伤在吸收链内处理）
+	var e_main := SkillEffect.new()
+	e_main.effect_type = SkillEffect.EffectType.DAMAGE
+	e_main.value = 2.0
+	e_main.target = SkillEffect.EffectTarget.ENEMY_SINGLE
+	var res_main := RoundResolver.apply_effect_standalone(e_main, winner, magic_target, _distance_system)
+	logs_m.append({
+		"attacker_id": winner.player_id,
+		"target_id":   magic_target.player_id,
+		"effect_type": SkillEffect.EffectType.DAMAGE,
+		"value":       2.0,
+		"result":      res_main,
+	})
+	# 解读标记处理（主目标受伤后可能刚获得【解】）
+	_process_bigherta_effects(winner, logs_m)
+	# AOE：所有【解】玩家各1伤（含主目标，此时主目标可能刚被标记）
+	var aoe_logs_m: Array[Dictionary] = []
+	for p in get_alive_players():
+		if p.player_id == winner.player_id:
+			continue
+		if p.jiedu_by.is_empty():
+			continue
+		var e_aoe := SkillEffect.new()
+		e_aoe.effect_type = SkillEffect.EffectType.DAMAGE
+		e_aoe.value = 1.0
+		e_aoe.target = SkillEffect.EffectTarget.ENEMY_SINGLE
+		var res_aoe := RoundResolver.apply_effect_standalone(e_aoe, winner, p, _distance_system)
+		aoe_logs_m.append({
+			"attacker_id": winner.player_id,
+			"target_id":   p.player_id,
+			"effect_type": SkillEffect.EffectType.DAMAGE,
+			"value":       1.0,
+			"result":      res_aoe,
+		})
+	# AOE 伤害同样处理解读标记+格局打开（新标记的玩家被AOE打）
+	_process_bigherta_effects(winner, aoe_logs_m)
+	logs_m.append_array(aoe_logs_m)
+	magic_used.emit(winner.player_id, magic_target.player_id)
+	# 通用收尾：标记伤害/信号/记录
+	_finalize_shisui_use(winner, skill, logs_m)
+
 ## ── 辅助：封装多段伤害日志的最终处理（标记伤害/信号/记录） ───────────────
 func _finalize_shisui_use(winner: PlayerState, skill: SkillData, logs: Array[Dictionary]) -> void:
 	# 补全 skill_name（多段伤害路径可能在构造 logs 时遗漏）
@@ -2487,7 +2447,7 @@ func _finalize_shisui_use(winner: PlayerState, skill: SkillData, logs: Array[Dic
 	for entry in logs:
 		_emit_effect_signals(entry)
 	skill_applied.emit(logs)
-	player_charged.emit(_sole_winner_id, winner.energy)
+	player_charged.emit(winner.player_id, winner.energy)
 	_record_action(winner, skill, logs)
 
 ## ── 新止水·日影舞 ─────────────────────────────────────────────────────────────
@@ -2496,12 +2456,15 @@ func _request_hiroari_targets(player: PlayerState) -> void:
 	if player == null:
 		_enter_phase(GamePhase.ELIMINATION)
 		return
-	# 可指定目标：所有存活玩家（可重复，包含自己？默认其他玩家）
+	# 四段可以重复指定同一名敌人。
 	var target_ids: Array[int] = []
 	for p in get_alive_players():
-		if p.player_id != player.player_id:
+		if p != player and p.untargetable_turns <= 0 and (player.team_id == 0 or p.team_id != player.team_id):
 			target_ids.append(p.player_id)
-	if player.is_human:
+	if target_ids.is_empty():
+		_on_hiroari_targets_made(player.player_id, [])
+		return
+	if player.chooses_actions():
 		# 人类玩家：弹窗逐段选择（4个目标ID，可重复）
 		hiroari_targets_required.emit(player.player_id, target_ids)
 	else:
@@ -2509,7 +2472,7 @@ func _request_hiroari_targets(player: PlayerState) -> void:
 		var ai_targets: Array[int] = []
 		var alive_others: Array[PlayerState] = []
 		for p in get_alive_players():
-			if p.player_id != player.player_id:
+			if p.player_id in target_ids:
 				alive_others.append(p)
 		alive_others.sort_custom(func(a, b): return a.hp < b.hp)
 		for i in range(4):
@@ -2519,7 +2482,7 @@ func _request_hiroari_targets(player: PlayerState) -> void:
 
 ## 日影舞目标选择回调（UI/网络回传，targets 为4个目标ID数组）
 func _on_hiroari_targets_made(player_id: int, targets: Array[int]) -> void:
-	if _hiroari_pending.is_empty():
+	if _hiroari_pending.get("player_id", -1) != player_id:
 		return
 	if _current_phase != GamePhase.APPLYING:
 		return
@@ -2529,22 +2492,25 @@ func _on_hiroari_targets_made(player_id: int, targets: Array[int]) -> void:
 	if player == null:
 		_enter_phase(GamePhase.ELIMINATION)
 		return
-	if player.phantom_count < 3:
+	var skill: SkillData = ctx.skill
+	if player.phantom_count < skill.phantom_cost:
 		_enter_phase(GamePhase.ELIMINATION)
 		return
-	# 消耗3个幻影
-	player.phantom_count = 0
-	phantom_changed.emit(player.player_id, 0)
+	player.phantom_count -= skill.phantom_cost
+	phantom_changed.emit(player.player_id, player.phantom_count)
 	# 逐段结算4段（每段2伤，每段独立指定目标，可重复；目标死亡顺延到下一存活玩家）
 	var logs: Array[Dictionary] = []
+	var resolved: Array[int] = []
 	for i in range(4):
 		var target_id: int = targets[i] if i < targets.size() else -1
-		var target := get_player(target_id) if target_id >= 0 else null
-		# 目标死亡/不存在：按逆时针顺延到下一存活玩家
-		if target == null or not target.is_alive or target.hp <= 0:
-			target = _next_alive_counterclockwise(player.player_id, target_id)
-		if target == null:
+		if target_id == -1:
+			continue
+		var target := get_player(target_id)
+		if not _dance_target(player,target):
+			target = _next_dance_target(player,target_id)
+		if not target:
 			break
+		resolved.append(target.player_id)
 		var e := SkillEffect.new()
 		e.effect_type = SkillEffect.EffectType.DAMAGE
 		e.value = 2.0
@@ -2557,14 +2523,14 @@ func _on_hiroari_targets_made(player_id: int, targets: Array[int]) -> void:
 			"value":       2.0,
 			"result":      res,
 		})
-	hiroari_used.emit(player.player_id, targets)
+	hiroari_used.emit(player.player_id, resolved)
 	# 最终处理（标记伤害/信号/记录）
 	_finalize_shisui_use(player, ctx.get("skill", null) as SkillData, logs)
 	# 进入淘汰检测（日影舞为异步回调，需手动推进阶段）
 	_enter_phase(GamePhase.ELIMINATION)
 
 ## 人类玩家日影舞目标选择提交入口（由UI/网络主机调用）
-## targets 为4个目标ID数组（可重复选择，-1=跳过该段）
+## 每段独立选择，可以重复。
 func submit_hiroari_targets(player_id: int, targets: Array[int]) -> void:
 	hiroari_targets_made.emit(player_id, targets)
 
@@ -2573,32 +2539,20 @@ func submit_hiroari_targets(player_id: int, targets: Array[int]) -> void:
 func submit_hiano_interrupt(player_id: int, interrupt_at: int) -> void:
 	hiano_interrupt_made.emit(player_id, interrupt_at)
 
-## 逆时针取下一个存活玩家（从指定ID开始，用于日影舞死亡顺延）
-func _next_alive_counterclockwise(from_id: int, skip_id: int = -1) -> PlayerState:
-	var alive := get_alive_players()
-	if alive.size() == 0:
-		return null
-	# 按座位顺序找到 from_id 之后的下一存活者
-	var order: Array = _distance_system._seat_order if _distance_system else []
-	if order.size() == 0:
-		# 无座位表时按玩家ID顺序
-		for p in alive:
-			if p.player_id != skip_id:
-				return p
-		return alive[0]
-	var start_idx := order.find(from_id)
-	var n: int = order.size()
-	for i in range(1, n + 1):
-		var pid: int = order[(start_idx + n - i) % n]
-		var p := get_player(pid)
-		if p != null and p.is_alive and p.hp > 0 and p.player_id != skip_id:
-			return p
-	# 回退：任意存活玩家
-	for p in alive:
-		if p.player_id != skip_id:
-			return p
-	return null
+func _dance_target(caster: PlayerState, target: PlayerState) -> bool:
+	return target != null and target != caster and target.is_alive and target.hp > 0 \
+			and target.untargetable_turns <= 0 and (caster.team_id == 0 or caster.team_id != target.team_id)
 
+func _next_dance_target(caster: PlayerState, after_id: int) -> PlayerState:
+	var order := _distance_system._seat_order
+	var start := order.find(after_id)
+	if start < 0:
+		start = order.find(caster.player_id)
+	for i in range(1, order.size()+1):
+		var target := get_player(order[posmod(start-i,order.size())])
+		if _dance_target(caster,target):
+			return target
+	return null
 
 ## ── 燃烧/狂战士结算（END_PHASE中调用）──────────────────────────────────────────
 ## 燃烧：每回合结束失去1血（HP>1保护）
@@ -2693,7 +2647,7 @@ func _check_elimination() -> void:
 			and not killer.takeover_active and not _koto_pending.has("player_id"):
 				# 保存待确认上下文并进入夺舍流程
 				_koto_pending = { "player_id": killer.player_id, "target_id": player.player_id }
-				if killer.is_human:
+				if killer.chooses_actions():
 					# 人类：弹窗确认，等待 _on_kotoamatsukami_made 回调后继续
 					killer.koto_awaiting_confirm = true
 					kotoamatsukami_required.emit(killer.player_id, player.player_id)
@@ -2731,7 +2685,7 @@ func _check_elimination() -> void:
 			_enter_phase(GamePhase.GAME_OVER)
 			return
 	# 保留原有"人类死亡则结束"逻辑（单机模式用；慈悲尖塔模式人类死亡不结束）
-	if _is_human_dead() and not _is_network_game and not _is_tower_mode:
+	if _is_human_dead() and not _is_network_game and not _is_tower_mode and not allow_watch:
 		_enter_phase(GamePhase.GAME_OVER)
 		return
 	_enter_phase(GamePhase.END_PHASE)
@@ -2744,7 +2698,7 @@ func _is_human_dead() -> bool:
 
 ## 别天神夺舍确认回调（人类玩家 UI/网络回传，takeover=true=夺舍 false=放弃）
 func _on_kotoamatsukami_made(player_id: int, takeover: bool) -> void:
-	if _koto_pending.is_empty():
+	if _koto_pending.get("player_id", -1) != player_id:
 		return
 	var ctx: Dictionary = _koto_pending
 	_koto_pending = {}
@@ -2811,7 +2765,7 @@ func _process_dream_end() -> void:
 			break
 	if oberon == null:
 		return
-	if oberon.is_human:
+	if oberon.chooses_actions():
 		# 人类玩家：弹窗选择目标
 		_dream_end_pending = { "player_id": oberon.player_id }
 		var target_ids: Array[int] = []
@@ -2819,7 +2773,7 @@ func _process_dream_end() -> void:
 			target_ids.append(p.player_id)  # 含自己
 		dream_end_required.emit(oberon.player_id, target_ids)
 	else:
-		# AI：自动决策目标（优先标记自己下次高伤，或标记最低血敌人）
+		# AI 只强化自己或队友。
 		var target := _ai_controller.decide_dream_end_target(oberon, get_alive_players())
 		if target == null:
 			target = oberon  # fallback：标记自己
@@ -2838,7 +2792,7 @@ func _apply_dream_end(caster: PlayerState, target: PlayerState) -> void:
 func submit_dream_end(caster_id: int, target_id: int) -> void:
 	if _current_phase != GamePhase.END_PHASE:
 		return
-	if _dream_end_pending.is_empty():
+	if _dream_end_pending.get("player_id", -1) != caster_id:
 		return
 	_dream_end_pending = {}
 	var caster := get_player(caster_id)
@@ -2886,7 +2840,7 @@ func _process_next_bell_decision() -> void:
 		_bell_decision_index += 1
 		_process_next_bell_decision()
 		return
-	if player.is_human:
+	if player.chooses_actions():
 		# 人类玩家：发射信号等待UI确认，提交后由 _on_bell_decision_made 推进
 		end_phase_bell_decision_required.emit(player.player_id, player.bell_count)
 	else:
@@ -2908,7 +2862,9 @@ func _on_bell_decision_made(_player_id: int, _use_bell: bool) -> void:
 
 ## 人类玩家招架决策回调（由UI调用）
 func submit_bell_decision(player_id: int, use_bell: bool) -> void:
-	if _current_phase != GamePhase.END_PHASE:
+	if _current_phase != GamePhase.END_PHASE or _bell_decision_index >= _bell_decision_players.size():
+		return
+	if _bell_decision_players[_bell_decision_index].player_id != player_id:
 		return
 	var player := get_player(player_id)
 	if player == null or not player.is_alive:
@@ -2986,11 +2942,13 @@ func _end_round() -> void:
 				player.reset_round_data()
 			_enter_phase(GamePhase.GAME_OVER)
 			return
-	if _is_human_dead() and not _is_network_game and not _is_tower_mode:
+	if _is_human_dead() and not _is_network_game and not _is_tower_mode and not allow_watch:
 		for player in _players:
 			player.reset_round_data()
 		_enter_phase(GamePhase.GAME_OVER)
 		return
+	if _current_snapshot and _current_snapshot.round_number==_current_round_number:
+		_capture_player_states(_current_snapshot)
 	# 正常进入下一回合
 	for player in _players:
 		if player.paralyze_turns > 0 and player.current_gesture == PlayerState.Gesture.SKIP:
@@ -3134,12 +3092,26 @@ func _apply_delayed_damage(player: PlayerState, damage: float, attacker_id: int 
 		clone_destroyed.emit(player.player_id)
 	delayed_damage_triggered.emit(player.player_id, dmg, player.hp)
 
+func finish_watching(pid: int) -> void:
+	var p := get_player(pid)
+	if not allow_watch or not p or not p.is_human or p.is_alive or _current_phase in [GamePhase.GAME_OVER,GamePhase.SETUP]:
+		return
+	_match_record.stopped_early = true
+	_resolve_timer.stop()
+	_enter_phase(GamePhase.GAME_OVER)
+
 ## 结束游戏：填充 MatchRecord 最终数据，发射 game_over 信号
 func _finish_game() -> void:
 	var alive := get_alive_players()
 	var winner_id := -1
-	if alive.size() == 1:
-		winner_id = alive[0].player_id
+	if not alive.is_empty() and not _match_record.stopped_early:
+		var team := alive[0].team_id
+		if team != 0 and alive.all(func(p): return p.team_id==team):
+			_match_record.winning_team_id = team
+		if alive.size()==1 or _match_record.winning_team_id!=0:
+			winner_id = alive[0].player_id
+	if _current_snapshot and _current_snapshot.round_number==_current_round_number:
+		_capture_player_states(_current_snapshot)
 	_match_record.total_rounds = _current_round_number
 	_match_record.winner_id = winner_id
 	for p in _players:
@@ -3157,6 +3129,7 @@ func _init_match_record() -> void:
 	for p in _players:
 		var stats := PlayerMatchStats.new()
 		stats.player_id = p.player_id
+		stats.team_id = p.team_id
 		stats.player_name = p.player_name
 		stats.character = p.character
 		stats.is_human = p.is_human
@@ -3176,6 +3149,12 @@ func _record_round_snapshot(result: Dictionary) -> void:
 			if not snap.winners.has(int(id)):
 				snap.losers.append(int(id))
 	snap.is_draw = result.get("is_draw", false)
+	_capture_player_states(snap)
+	_match_record.round_snapshots.append(snap)
+	_current_snapshot = snap
+
+func _capture_player_states(snap: RoundSnapshot) -> void:
+	snap.player_states_after.clear()
 	for player in _players:
 		var ss := PlayerStateSnapshot.new()
 		ss.player_id = player.player_id
@@ -3204,8 +3183,6 @@ func _record_round_snapshot(result: Dictionary) -> void:
 		ss.glory_unlocked = player.glory_unlocked
 		ss.untargetable_turns = player.untargetable_turns
 		snap.player_states_after.append(ss)
-	_match_record.round_snapshots.append(snap)
-	_current_snapshot = snap
 
 ## 记录行动：更新玩家统计、构建 ActionLog 和 SkillUseLog
 func _record_action(winner: PlayerState, skill: SkillData, logs: Array[Dictionary]) -> void:
@@ -3294,6 +3271,8 @@ func _record_action(winner: PlayerState, skill: SkillData, logs: Array[Dictionar
 	slog.actor_id = winner.player_id
 	slog.actor_name = winner.player_name
 	slog.skill_name = skill.skill_name
+	slog.art_owner = CharacterRegistry.skill_owner(winner.character,skill)
+	slog.awakened = winner.gate_count >= 8
 	for entry in logs:
 		var tid: int = entry.get("target_id", -1)
 		var tp := get_player(tid)
@@ -3369,7 +3348,7 @@ func _flush_pending_ai_gestures() -> void:
 	if _current_phase != GamePhase.GESTURE_INPUT:
 		return
 	for p in _players:
-		if p.is_alive and not p.is_human and p.current_gesture == PlayerState.Gesture.NONE:
+		if p.is_alive and (not p.is_human or p.is_ai_controlled) and p.current_gesture == PlayerState.Gesture.NONE:
 			# 非RPS参与方跳过
 			if not _rps_participants.has(p.player_id):
 				continue
@@ -3380,10 +3359,12 @@ func _flush_pending_ai_gestures() -> void:
 		_enter_phase(GamePhase.RESOLVING)
 
 func submit_gesture(player_id: int, gesture: PlayerState.Gesture) -> void:
-	if _current_phase != GamePhase.GESTURE_INPUT:
+	if _current_phase != GamePhase.GESTURE_INPUT or not _rps_participants.has(player_id):
 		return
 	var player := get_player(player_id)
-	if player == null or not player.is_alive:
+	if player == null or not player.is_alive or player.current_gesture != PlayerState.Gesture.NONE:
+		return
+	if gesture not in [PlayerState.Gesture.ROCK, PlayerState.Gesture.SCISSORS, PlayerState.Gesture.PAPER]:
 		return
 	player.current_gesture = gesture
 	gesture_submitted.emit(player_id, gesture)
@@ -3398,7 +3379,7 @@ func _flush_pending_ai_tiebreak_gestures() -> void:
 		return
 	for tid in _tiebreak_candidates:
 		var p := get_player(tid)
-		if p != null and p.is_alive and not p.is_human and p.current_gesture == PlayerState.Gesture.NONE:
+		if p != null and p.is_alive and (not p.is_human or p.is_ai_controlled) and p.current_gesture == PlayerState.Gesture.NONE:
 			var g := _ai_controller.decide_gesture(p)
 			p.current_gesture = g
 			gesture_submitted.emit(p.player_id, g)
@@ -3411,7 +3392,9 @@ func submit_tiebreak_gesture(player_id: int, gesture: PlayerState.Gesture) -> vo
 	if not _tiebreak_candidates.has(player_id):
 		return
 	var player := get_player(player_id)
-	if player == null or not player.is_alive:
+	if player == null or not player.is_alive or player.current_gesture != PlayerState.Gesture.NONE:
+		return
+	if gesture not in [PlayerState.Gesture.ROCK, PlayerState.Gesture.SCISSORS, PlayerState.Gesture.PAPER]:
 		return
 	player.current_gesture = gesture
 	gesture_submitted.emit(player_id, gesture)
@@ -3422,7 +3405,7 @@ func submit_tiebreak_gesture(player_id: int, gesture: PlayerState.Gesture) -> vo
 
 ## 提交荣耀释放决策（由UI调用）：人类泉奈在准备阶段选择是否释放荣耀
 func submit_glory_decision(player_id: int, use_glory: bool) -> void:
-	if _current_phase != GamePhase.PREPARATION:
+	if _current_phase != GamePhase.PREPARATION or player_id != _prep_current_player_id:
 		return
 	var player := get_player(player_id)
 	if player == null or not player.is_alive:
@@ -3433,24 +3416,37 @@ func submit_glory_decision(player_id: int, use_glory: bool) -> void:
 			_process_prep_next()
 			return
 		_apply_glory_takeover(player, target)
+	else:
+		player.glory_used_this_round = true
 	_process_prep_next()
 
 ## 提交行动选择（由UI调用）：仅在 ACTION_INPUT 阶段有效，立即进入 APPLYING
-func submit_action(player_id: int, action: PlayerState.ActionType, skill_index: int, target_id: int, hp_paid: int = 0) -> void:
-	print("[GameManager] submit_action player_id=%d action=%d skill=%d target=%d hp_paid=%d phase=%d" % [player_id, action, skill_index, target_id, hp_paid, _current_phase])
-	if _current_phase != GamePhase.ACTION_INPUT:
-		print("[GameManager] submit_action REJECT: not in ACTION_INPUT")
-		return
+func submit_action(player_id: int, action: PlayerState.ActionType, skill_index: int, target_id: int, hp_paid: int = 0) -> bool:
+	if _current_phase != GamePhase.ACTION_INPUT or player_id != _sole_winner_id:
+		return false
 	var player := get_player(player_id)
-	if player == null:
-		print("[GameManager] submit_action REJECT: player not found")
-		return
-	player.pending_action      = action
+	if player == null or not player.is_alive:
+		return false
+	if player.knockdown_turns > 0 and action == PlayerState.ActionType.USE_SKILL:
+		action = PlayerState.ActionType.CHARGE
+		hp_paid = 0
+	if action == PlayerState.ActionType.USE_SKILL:
+		var skills := player.get_all_skills()
+		if skill_index < 0 or skill_index >= skills.size():
+			return false
+		var skill := ActionRules.effective(player,skills[skill_index])
+		if not ActionRules.available(player, skill, get_alive_players(), _distance_system) or hp_paid != ActionRules.hp_cost(player, skill):
+			return false
+		if ActionRules.needs_target(skill) and ActionRules.target_issue(player, skill, get_player(target_id), _distance_system) != "":
+			return false
+	elif action != PlayerState.ActionType.CHARGE or hp_paid != 0:
+		return false
+	player.pending_action = action
 	player.pending_skill_index = skill_index
-	player.skill_target_id     = target_id
-	player.pending_hp_payment  = hp_paid
-	print("[GameManager] submit_action ACCEPT: entering APPLYING")
+	player.skill_target_id = target_id
+	player.pending_hp_payment = hp_paid
 	_enter_phase(GamePhase.APPLYING)
+	return true
 
 ## 获取所有存活玩家的数组
 func get_alive_players() -> Array[PlayerState]:
@@ -3656,7 +3652,9 @@ func _process_sword_forge(caster: PlayerState, target: PlayerState) -> void:
 			continue  # 只选需耗气的技能
 		if s.bell_cost > 0:
 			continue  # 忽略需消耗钟的技能
-		if s.skill_name == "巡礼" or s.skill_name == "湖之加护" or s.skill_name == "乐园妖精":
+		if s.skill_name in ["圣剑锻造","投影"]:
+			continue
+		if ActionRules.needs_target(s) and not get_alive_players().any(func(p): return ActionRules.target_issue(target,s,p,_distance_system,true).is_empty()):
 			continue
 		target_skills.append(s)
 
@@ -3674,102 +3672,86 @@ func _process_sword_forge(caster: PlayerState, target: PlayerState) -> void:
 		"target_id": target.player_id,
 		"target_skills": target_skills,
 	}
-	if target.is_human:
+	if target.chooses_actions():
 		# 目标是人类：弹窗让目标选技能 + 攻击对象
 		var skill_names: Array[String] = []
 		for s in target_skills:
 			skill_names.append(s.skill_name)
-		# 收集可选攻击目标（排除目标自己；组队模式排除队友）
+		# 同一列表中有攻击和支援技，选择技能后再按阵营过滤。
 		var attack_target_ids: Array[int] = []
 		for p in get_alive_players():
-			if p.player_id == target.player_id:
-				continue
-			if target.team_id != 0 and p.team_id == target.team_id:
-				continue
-			attack_target_ids.append(p.player_id)
+			if p.untargetable_turns <= 0:
+				attack_target_ids.append(p.player_id)
 		sword_forge_required.emit(target.player_id, skill_names, attack_target_ids)
 		# 测试中由 submit_sword_forge 直接指定 skill_index + attack_target_id
 	else:
-		# 目标是AI：自动选择技能（伤害最高）+ 攻击对象（最近/最低血）
-		var best_idx := 0
-		var best_dmg: float = 0.0
-		for i in range(target_skills.size()):
-			var s: SkillData = target_skills[i]
-			for e in s.effects:
-				if e.effect_type == SkillEffect.EffectType.DAMAGE \
-				or e.effect_type == SkillEffect.EffectType.TRUE_DAMAGE \
-				or e.effect_type == SkillEffect.EffectType.PIERCE_DAMAGE:
-					if e.value > best_dmg:
-						best_dmg = e.value
-						best_idx = i
-						break
-		# AI选择攻击目标
-		var chosen_skill: SkillData = target_skills[best_idx]
-		var attack_target_id := _ai_sword_forge_pick_target(target, chosen_skill)
-		_execute_sword_forge(caster, target, chosen_skill, attack_target_id)
+		finish_forge_automatically(false)
 
-## 目标为AI时，自动选择圣剑锻造的攻击目标
-## 优先选离自己最近且在技能射程内的最低血敌人
+func finish_forge_automatically(resume := true) -> void:
+	if _sword_forge_pending.is_empty():
+		return
+	var ctx := _sword_forge_pending
+	var target := get_player(ctx.target_id)
+	var skills: Array = ctx.target_skills
+	var best := 0
+	var damage := -1.0
+	for i in skills.size():
+		for effect in skills[i].effects:
+			if effect.effect_type in [SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.TRUE_DAMAGE, SkillEffect.EffectType.PIERCE_DAMAGE] and effect.value > damage:
+				damage = effect.value
+				best = i
+	var attack_id := _ai_sword_forge_pick_target(target, skills[best])
+	_execute_sword_forge(get_player(ctx.caster_id), target, skills[best], attack_id)
+	if resume:
+		_enter_phase(GamePhase.ELIMINATION)
+
 func _ai_sword_forge_pick_target(target: PlayerState, chosen_skill: SkillData) -> int:
-	var best_p: PlayerState = null
-	var best_hp: float = 999.0
+	if not ActionRules.needs_target(chosen_skill):
+		return -1
+	if ActionRules.target_issue(target,chosen_skill,target,_distance_system,true).is_empty():
+		return target.player_id
+	var best: PlayerState
 	for p in get_alive_players():
-		if p.player_id == target.player_id:
-			continue
-		if target.team_id != 0 and p.team_id == target.team_id:
-			continue
-		var d: int = _distance_system.get_distance(target.player_id, p.player_id)
-		if d < chosen_skill.min_range or d > chosen_skill.max_range:
-			continue
-		if p.hp < best_hp:
-			best_hp = p.hp
-			best_p = p
-	# 若射程内无目标，选全局最近
-	if best_p == null:
-		var best_dist: int = 999
-		for p in get_alive_players():
-			if p.player_id == target.player_id:
-				continue
-			if target.team_id != 0 and p.team_id == target.team_id:
-				continue
-			var d: int = _distance_system.get_distance(target.player_id, p.player_id)
-			if d < best_dist:
-				best_dist = d
-				best_p = p
-	return best_p.player_id if best_p != null else -1
+		if ActionRules.target_issue(target,chosen_skill,p,_distance_system,true).is_empty() and (not best or p.hp < best.hp):
+			best = p
+	return best.player_id if best else -1
 
 ## 执行圣剑锻造：让目标无消耗释放选定技能，攻击指定对象
 func _execute_sword_forge(caster: PlayerState, target: PlayerState, chosen_skill: SkillData, attack_target_id: int) -> void:
 	if caster == null or target == null or chosen_skill == null:
 		_sword_forge_pending = {}
 		return
-	# 构建技能目标：根据技能效果类型决定
 	var forge_targets: Array[PlayerState] = []
-	var has_enemy_target := false
-	for e in chosen_skill.effects:
-		if e.target == SkillEffect.EffectTarget.ENEMY_SINGLE or e.target == SkillEffect.EffectTarget.ENEMY_ALL:
-			has_enemy_target = true
-			break
-	if has_enemy_target and attack_target_id >= 0:
-		var at: PlayerState = get_player(attack_target_id)
-		if at != null and at.is_alive:
-			forge_targets.append(at)
-	# 临时保存并清零目标的能量消耗（无消耗释放）
-	var saved_energy := target.energy
-	# 临时设为足够释放
-	target.energy = max(target.energy, chosen_skill.energy_cost)
-	# 构建假的 SkillData（不消耗能量）
+	var victim := get_player(attack_target_id)
+	if ActionRules.targets_all(chosen_skill):
+		for p in get_alive_players():
+			if p != target and p.untargetable_turns <= 0:
+				forge_targets.append(p)
+	elif ActionRules.needs_target(chosen_skill) and victim:
+		forge_targets.append(victim)
 	var free_skill := _copy_skill_zero_cost(chosen_skill)
-	var free_splash: Array[PlayerState] = []
-	# 执行释放（以 target 为 attacker）
-	var forge_logs := RoundResolver.apply_effects(target, free_skill, forge_targets, _distance_system, free_splash)
-	# 恢复目标能量（无消耗）
-	target.energy = saved_energy
-	player_charged.emit(target.player_id, target.energy)
-	# 标准后效处理
-	for entry in forge_logs:
-		_emit_effect_signals(entry)
-	skill_applied.emit(forge_logs)
+	var splash := _build_splash_targets(target,chosen_skill,attack_target_id)
+	var logs: Array[Dictionary] = []
+	match chosen_skill.skill_name:
+		"日影舞","宇智波流·日晕舞":
+			var dance := chosen_skill.skill_name == "日影舞"
+			logs = RoundResolver.apply_multi_hit_damage(target,victim,2 if dance else 1,4 if dance else 3,_distance_system,0,chosen_skill.skill_name)
+		"须佐能乎·斩": _process_susanoo_slash(target,victim)
+		"须佐能乎·螺旋": _process_susanoo_spiral(target,victim)
+		"须佐能乎·九十九": _process_susanoo_ninety_nine(target,victim)
+		"魔法": _resolve_magic(target,victim,free_skill)
+		_:
+			logs = RoundResolver.apply_effects(target,free_skill,forge_targets,_distance_system,splash)
+			match chosen_skill.skill_name:
+				"Around Caliburn":
+					victim.damage_double_next = true
+					caliburn_used.emit(target.player_id,victim.player_id)
+				"无限剑制": _start_binding_field(target)
+				"漂泊九尾": _process_nine_tails_release(target)
+	if not logs.is_empty():
+		for entry in logs:
+			_emit_effect_signals(entry)
+		skill_applied.emit(logs)
 	player_charged.emit(target.player_id, target.energy)
 	# 记录行动
 	var action_log := ActionLog.new()
@@ -3787,16 +3769,19 @@ func _execute_sword_forge(caster: PlayerState, target: PlayerState, chosen_skill
 ## skill_index: 在 target_skills 列表中的索引
 ## attack_target_id: 攻击目标ID（无敌方效果的技能传-1）
 func submit_sword_forge(target_id: int, skill_index: int, attack_target_id: int) -> void:
-	if _sword_forge_pending.is_empty():
+	if _current_phase != GamePhase.APPLYING or _sword_forge_pending.get("target_id", -1) != target_id:
 		return
-	var ctx: Dictionary = _sword_forge_pending
-	var caster := get_player(ctx.get("caster_id", -1))
-	var target := get_player(ctx.get("target_id", -1))
-	var target_skills: Array = ctx.get("target_skills", [])
-	if caster == null or target == null or skill_index < 0 or skill_index >= target_skills.size():
-		_sword_forge_pending = {}
+	var ctx := _sword_forge_pending
+	var caster := get_player(ctx.caster_id)
+	var target := get_player(target_id)
+	var skills: Array = ctx.target_skills
+	if target == null or caster == null or skill_index < 0 or skill_index >= skills.size():
 		return
-	_execute_sword_forge(caster, target, target_skills[skill_index], attack_target_id)
+	var skill: SkillData = skills[skill_index]
+	if ActionRules.needs_target(skill) and not ActionRules.target_issue(target,skill,get_player(attack_target_id),_distance_system,true).is_empty():
+		return
+	_execute_sword_forge(caster, target, skill, attack_target_id)
+	_enter_phase(GamePhase.ELIMINATION)
 
 ## 复制技能但不消耗能量（用于圣剑锻造的无消耗释放）
 func _copy_skill_zero_cost(src: SkillData) -> SkillData:
@@ -3804,8 +3789,8 @@ func _copy_skill_zero_cost(src: SkillData) -> SkillData:
 	copy.skill_name = src.skill_name
 	copy.description = src.description
 	copy.energy_cost = 0
-	copy.min_range = src.min_range
-	copy.max_range = src.max_range
+	copy.min_range = 0
+	copy.max_range = 999
 	copy.effects = src.effects.duplicate()
 	copy.bell_cost = 0
 	copy.is_limited = false  # 不标记为限定技（防止消耗限定次数）
@@ -3825,7 +3810,7 @@ func _process_lake_blessing(caster: PlayerState) -> void:
 	# 仅施法者自己的回合（_sole_winner_id == caster）才触发
 	if _sole_winner_id != caster.player_id:
 		return
-	if caster.is_human:
+	if caster.chooses_actions():
 		_lake_blessing_pending = { "player_id": caster.player_id }
 		var target_ids: Array[int] = []
 		for p in get_alive_players():
@@ -3852,7 +3837,7 @@ func _apply_lake_blessing(caster: PlayerState, target: PlayerState) -> void:
 
 ## 人类玩家湖之加护决策入口（由UI调用）
 func submit_lake_blessing(caster_id: int, target_id: int) -> void:
-	if _lake_blessing_pending.is_empty():
+	if _lake_blessing_pending.get("player_id", -1) != caster_id:
 		return
 	if _current_phase != GamePhase.END_PHASE:
 		return
@@ -4331,7 +4316,7 @@ func _check_ftg_intercept(attacker: PlayerState, skill: SkillData, targets: Arra
 			continue
 
 		# 人类玩家：发射信号等待UI决策
-		if target.is_human:
+		if target.chooses_actions():
 			ftg_intercept_required.emit(target.player_id, attacker.player_id, marked_players, attacker_is_marked)
 			return { "pending": true }
 
@@ -4378,7 +4363,7 @@ func _check_phantom_dodge_intercept(attacker: PlayerState, skill: SkillData, tar
 			continue
 
 		# 人类玩家：发射信号等待UI决策
-		if target.is_human:
+		if target.chooses_actions():
 			phantom_dodge_required.emit(target.player_id, attacker.player_id)
 			return { "pending": true }
 
@@ -4467,7 +4452,7 @@ func _apply_ftg_choice(minato: PlayerState, attacker: PlayerState, choice: int, 
 				_ftg_pending["targets"] = new_targets
 			# 螺旋丸反击（二次确认）：人类玩家需先确认，AI 直接反击
 			if minato.energy >= 2:
-				if minato.is_human:
+				if minato.chooses_actions():
 					_ftg_pending["awaiting_counter"] = true
 					rasengan_counter_required.emit(minato.player_id, attacker.player_id, minato.energy)
 				else:
@@ -4612,7 +4597,7 @@ func _resume_ftg_action() -> void:
 	for entry in logs:
 		_emit_effect_signals(entry)
 	skill_applied.emit(logs)
-	player_charged.emit(_sole_winner_id, winner.energy)
+	player_charged.emit(winner.player_id, winner.energy)
 	_record_action(winner, skill, logs)
 
 	# ── 黑塔被动：genjutsu 距离-1 + 送你砖石 AOE（含连锁）──
@@ -4711,7 +4696,7 @@ func _resume_phantom_dodge_action() -> void:
 	for entry in logs:
 		_emit_effect_signals(entry)
 	skill_applied.emit(logs)
-	player_charged.emit(_sole_winner_id, winner.energy)
+	player_charged.emit(winner.player_id, winner.energy)
 	_record_action(winner, skill, logs)
 
 	# ── 黑塔被动：genjutsu 距离-1 + 送你砖石 AOE（含连锁）──

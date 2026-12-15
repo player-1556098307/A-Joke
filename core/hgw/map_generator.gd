@@ -1,5 +1,6 @@
 ## HGW Map Generator — 8-player shrinking-ring battle map
-## Single continent, dual-field biome model, deterministic fix passes, scale-aware noise
+## 城镇式不规则地形：有机城墙轮廓 + 中心广场 + 放射大街/环路 + 建筑街区团块，
+## 确定性修复与公平性验证沿用既有管线
 class_name HGWMapGenerator
 extends RefCounted
 
@@ -7,20 +8,15 @@ enum Terrain { VOID, PLAIN, FOREST, HIGHLAND, MOUNTAIN, FORTRESS, GRAIL, DESERT,
 
 const PLAYERS_TO_RADIUS := { 3: 8, 4: 10, 5: 12, 6: 14, 7: 16, 8: 18 }
 
-# ── Tweakable parameters ──────────────────────────────────────────────────────
+# ── Tweakable parameters（城镇式生成）─────────────────────────────────────────
 
-var LAND_THRESHOLD    := 0.38
-var EDGE_DETAIL_AMP   := 0.08
-var ELEVATION_FREQ    := 0.10
-var MOISTURE_FREQ     := 0.12
-var ELEVATION_LOW     := 0.22
-var ELEVATION_MID     := 0.38
-var ELEVATION_HIGH    := 0.58
-var MOISTURE_FOREST   := 0.42
+var TOWN_LOBE_AMP     := 0.24   # 城墙轮廓低频起伏（整体不规则度）
+var TOWN_JAG_AMP      := 0.08   # 城墙轮廓高频锯齿（局部毛边）
+var TOWN_RING_FRAC    := 0.58   # 环路半径占地图半径比例
+var TOWN_BLOB_DENSITY := 0.085  # 建筑团块种子密度（占陆地格比例）
 var FORTRESS_COUNT    := 6
-var WARP_STRENGTH     := 0.42
-var WARP_FREQ         := 0.18
-var CA_PASSES         := 2
+var CA_PASSES         := 1
+var LAND_THRESHOLD    := 0.38   # 仅被 _fill_small_void_pockets 引用
 
 # ── Cell ──────────────────────────────────────────────────────────────────────
 
@@ -39,6 +35,12 @@ class Cell:
 	var is_resource: bool = false
 	var is_reward: bool = false
 	var is_choke: bool = false
+	var is_road: bool = false   # 城镇道路（广场/大街/环路/环墙道），渲染为路基色
+	var is_leyline: bool = false   # 龙脉格：驻留回合结束 +1 魔力
+	var is_landmark: bool = false  # 阵地地标（柳洞寺/城馆等），可降结界占领
+	var landmark_name: String = ""
+	var is_church: bool = false    # 冬木教会：中立区
+	var is_bridge: bool = false    # 未远川大桥
 	var res_tier: String = ""
 
 	func _init(pq: int, pr: int) -> void:
@@ -48,6 +50,7 @@ class Cell:
 # ── Generator state ───────────────────────────────────────────────────────────
 
 var game_radius: int
+var church_pos: Vector2i = Vector2i(9999, 9999)  # 冬木教会格（战棋模式用）
 var radius: int
 var base_seed: int
 var num_players: int
@@ -56,13 +59,6 @@ var cells: Dictionary = {}
 var spawns: Array[Vector2i] = []
 var stats: Dictionary = {}
 
-var noise_continent: FastNoiseLite
-var noise_coast: FastNoiseLite
-var noise_elevation: FastNoiseLite
-var noise_moisture: FastNoiseLite
-var noise_warp_x: FastNoiseLite
-var noise_warp_y: FastNoiseLite
-var noise_temperature: FastNoiseLite
 var noise_angle: FastNoiseLite
 
 func _init(p_radius: int, p_seed: int, p_num_players: int = 4) -> void:
@@ -73,67 +69,16 @@ func _init(p_radius: int, p_seed: int, p_num_players: int = 4) -> void:
 	rng = RandomNumberGenerator.new()
 	_init_noise()
 
-# ── Noise init (scale-aware frequencies) ─────────────────────────────────────
+# ── Noise init（仅城墙轮廓噪声）──────────────────────────────────────────────
 
 func _init_noise() -> void:
-	# Reference radius for frequency calibration — all frequencies tuned at R=10
-	var scale: float = 10.0 / float(game_radius)
-
-	noise_continent = FastNoiseLite.new()
-	noise_continent.noise_type = FastNoiseLite.TYPE_PERLIN
-	noise_continent.frequency = 0.075 * scale
-	noise_continent.fractal_octaves = 4
-	noise_continent.fractal_lacunarity = 2.0
-	noise_continent.fractal_gain = 0.5
-
-	noise_coast = FastNoiseLite.new()
-	noise_coast.noise_type = FastNoiseLite.TYPE_PERLIN
-	noise_coast.frequency = 0.09 * scale
-	noise_coast.fractal_octaves = 2
-	noise_coast.fractal_lacunarity = 2.0
-	noise_coast.fractal_gain = 0.5
-
-	noise_elevation = FastNoiseLite.new()
-	noise_elevation.noise_type = FastNoiseLite.TYPE_PERLIN
-	noise_elevation.frequency = ELEVATION_FREQ * scale
-	noise_elevation.fractal_octaves = 4
-	noise_elevation.fractal_lacunarity = 2.0
-	noise_elevation.fractal_gain = 0.5
-
-	noise_moisture = FastNoiseLite.new()
-	noise_moisture.noise_type = FastNoiseLite.TYPE_PERLIN
-	noise_moisture.frequency = MOISTURE_FREQ * scale
-	noise_moisture.fractal_octaves = 3
-	noise_moisture.fractal_lacunarity = 2.0
-	noise_moisture.fractal_gain = 0.5
-
-	noise_warp_x = FastNoiseLite.new()
-	noise_warp_x.noise_type = FastNoiseLite.TYPE_PERLIN
-	noise_warp_x.frequency = 0.20 * scale
-	noise_warp_x.fractal_octaves = 2
-	noise_warp_x.fractal_lacunarity = 2.0
-	noise_warp_x.fractal_gain = 0.5
-
-	noise_warp_y = FastNoiseLite.new()
-	noise_warp_y.noise_type = FastNoiseLite.TYPE_PERLIN
-	noise_warp_y.frequency = 0.20 * scale
-	noise_warp_y.fractal_octaves = 2
-	noise_warp_y.fractal_lacunarity = 2.0
-	noise_warp_y.fractal_gain = 0.5
-
-	noise_temperature = FastNoiseLite.new()
-	noise_temperature.noise_type = FastNoiseLite.TYPE_PERLIN
-	noise_temperature.frequency = 0.08
-	noise_temperature.fractal_octaves = 2
-	noise_temperature.fractal_lacunarity = 2.0
-	noise_temperature.fractal_gain = 0.5
-
 	noise_angle = FastNoiseLite.new()
 	noise_angle.noise_type = FastNoiseLite.TYPE_PERLIN
 	noise_angle.frequency = 0.8
 	noise_angle.fractal_octaves = 2
 	noise_angle.fractal_lacunarity = 2.0
 	noise_angle.fractal_gain = 0.5
+
 # ── Hex grid ──────────────────────────────────────────────────────────────────
 
 static func hex_distance(q1: int, r1: int, q2: int, r2: int) -> int:
@@ -155,24 +100,14 @@ func make_grid() -> void:
 		for r in range(max(-radius, -q - radius), min(radius, -q + radius) + 1):
 			cells[Vector2i(q, r)] = Cell.new(q, r)
 
-# ── Land shape ────────────────────────────────────────────────────────────────
+# ── Land shape（城镇式不规则轮廓）────────────────────────────────────────────
 
-func generate_land_shape(seed_val: int) -> void:
-	noise_continent.seed = seed_val
-	noise_warp_x.seed    = seed_val + 11111
-	noise_warp_y.seed    = seed_val + 22222
-	noise_coast.seed     = seed_val + 33333
-	noise_angle.seed    = seed_val + 44444
-
-	# Warp amplitude scales with map size but with diminishing returns for very large maps
-	var warp_amp: float = float(game_radius) * WARP_STRENGTH * clampf(10.0 / float(game_radius), 0.6, 1.4)
+func _town_land_shape(seed_val: int) -> void:
+	noise_angle.seed = seed_val + 44444
 
 	for pos: Vector2i in cells:
 		var cell: Cell = cells[pos]
-		var fq: float = float(cell.q)
-		var fr: float = float(cell.r)
 		var dist: int = hex_distance(cell.q, cell.r, 0, 0)
-		var dist_norm: float = clampf(float(dist) / float(game_radius), 0.0, 1.0)
 
 		if dist > game_radius + 1:
 			cell.terrain = Terrain.VOID
@@ -180,24 +115,20 @@ func generate_land_shape(seed_val: int) -> void:
 			cell.land_val = 0.0
 			continue
 
-		var wx: float = noise_warp_x.get_noise_2d(fq * WARP_FREQ, fr * WARP_FREQ) * warp_amp
-		var wy: float = noise_warp_y.get_noise_2d(fq * WARP_FREQ + 97.3, fr * WARP_FREQ + 97.3) * warp_amp
-
-		var continent_val: float = (noise_continent.get_noise_2d(fq + wx, fr + wy) + 1.0) / 2.0
-		var detail: float = noise_coast.get_noise_2d(fq * 0.28, fr * 0.28) * EDGE_DETAIL_AMP
-
-		# Angle-driven irregular mask for realistic island shape
-		var angle: float = atan2(fr, fq)
-		var angle_reach: float = 1.0 + noise_angle.get_noise_1d(angle * 2.0) * 0.35
-		var coast_jag: float = noise_angle.get_noise_1d(angle * 8.0 + 17.3) * 0.12
-		var effective_radius: float = dist_norm / (angle_reach + coast_jag)
-		var radial_mask: float = clampf(1.0 - effective_radius * effective_radius, 0.0, 1.0)
-
-		cell.land_val = clampf(continent_val * radial_mask + detail * (1.0 - dist_norm * 0.6), 0.0, 1.0)
-
-		if cell.land_val < LAND_THRESHOLD:
+		# 有机城墙轮廓：低频瓣状起伏 + 高频毛边，不同方向到达半径不同
+		var angle: float = atan2(float(cell.r), float(cell.q))
+		var a := angle
+		if a < 0.0:
+			a += TAU
+		var reach: float = 1.0 \
+			+ noise_angle.get_noise_1d(a * 1.7) * TOWN_LOBE_AMP \
+			+ noise_angle.get_noise_1d(a * 5.3 + 31.7) * TOWN_JAG_AMP
+		if float(dist) > float(game_radius) * reach:
 			cell.terrain = Terrain.VOID
 			cell.is_void = true
+			cell.land_val = 0.0
+		else:
+			cell.land_val = 1.0
 
 	# Force center to land
 	var center_cell: Cell = cells[Vector2i(0, 0)]
@@ -216,7 +147,6 @@ func generate_land_shape(seed_val: int) -> void:
 		if land_nbs == 0:
 			cell.terrain = Terrain.VOID
 			cell.is_void = true
-
 # ── Connectivity repair ───────────────────────────────────────────────────────
 
 func _flood_fill(start: Vector2i) -> Dictionary:
@@ -333,54 +263,7 @@ func _hex_line(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 		result.append(Vector2i(rq, rr))
 	return result
 
-# ── Terrain assignment ────────────────────────────────────────────────────────
-
-func _smooth_field(field_name: String, iterations: int = 2) -> void:
-	for _iter in range(iterations):
-		var new_vals: Dictionary = {}
-		for pos: Vector2i in cells:
-			var cell: Cell = cells[pos]
-			if cell.is_void:
-				continue
-			var s := 0.0
-			var n := 0
-			for nb: Vector2i in hex_neighbors(cell.q, cell.r):
-				if cells.has(nb) and not (cells[nb] as Cell).is_void:
-					s += (cells[nb] as Cell).get(field_name)
-					n += 1
-			if n > 0:
-				new_vals[pos] = cell.get(field_name) * 0.55 + (s / float(n)) * 0.45
-			else:
-				new_vals[pos] = cell.get(field_name)
-		for pos: Vector2i in new_vals:
-			(cells[pos] as Cell).set(field_name, new_vals[pos])
-
-func _classify_biome(elevation: float, moisture: float, temperature: float) -> int:
-	var temp_bias: float = (temperature - 0.5) * 0.12
-	var eff_elev: float = elevation - temp_bias
-
-	if eff_elev >= ELEVATION_HIGH:
-		return Terrain.SNOW if temperature < 0.50 else Terrain.MOUNTAIN
-
-	if eff_elev >= ELEVATION_MID:
-		if temperature < 0.35:
-			return Terrain.SNOW
-		return Terrain.HIGHLAND
-
-	if eff_elev >= ELEVATION_LOW:
-		if temperature > 0.65 and moisture < 0.45:
-			return Terrain.DESERT
-		if moisture > MOISTURE_FOREST:
-			return Terrain.FOREST
-		return Terrain.PLAIN
-
-	if temperature > 0.70 and moisture < 0.38:
-		return Terrain.DESERT
-	if temperature < 0.28:
-		return Terrain.SNOW
-	if moisture > MOISTURE_FOREST:
-		return Terrain.FOREST
-	return Terrain.PLAIN
+# ── Terrain assignment（城镇街区）────────────────────────────────────────────
 
 func _cellular_automaton_cleanup() -> void:
 	var exempt: Array[int] = [Terrain.FORTRESS, Terrain.GRAIL]
@@ -388,7 +271,7 @@ func _cellular_automaton_cleanup() -> void:
 		var changes: Dictionary = {}
 		for pos: Vector2i in cells:
 			var cell: Cell = cells[pos]
-			if cell.is_void or cell.terrain in exempt:
+			if cell.is_void or cell.terrain in exempt or cell.is_road:
 				continue
 			var type_counts: Dictionary = {}
 			for nb: Vector2i in hex_neighbors(cell.q, cell.r):
@@ -408,37 +291,282 @@ func _cellular_automaton_cleanup() -> void:
 		for pos: Vector2i in changes:
 			(cells[pos] as Cell).terrain = changes[pos]
 
-func _place_fortresses() -> void:
-	var candidates: Array[Vector2i] = []
+## 标记道路格：强制定为平原 + 打路基标记
+func _mark_street(pos: Vector2i, street: Dictionary) -> void:
+	if not cells.has(pos):
+		return
+	var c: Cell = cells[pos]
+	if c.is_void or c.terrain == Terrain.GRAIL:
+		return
+	street[pos] = true
+	c.is_road = true
+	c.terrain = Terrain.PLAIN
+
+func _assign_town_terrain(_seed_val: int) -> void:
+	# 1) 陆地全reset为街道平面；elevation 仅作兼容字段（越靠中心越高）
+	var land_cells: Array[Vector2i] = []
 	for pos: Vector2i in cells:
 		var cell: Cell = cells[pos]
-		if cell.is_void:
+		if cell.is_void or cell.terrain == Terrain.VOID:
 			continue
-		# Fortresses appear on highlands/mountains, distributed across the map
-		if cell.elevation > 0.60 and cell.terrain in [Terrain.HIGHLAND, Terrain.MOUNTAIN]:
-			candidates.append(pos)
+		cell.terrain = Terrain.PLAIN
+		var d_norm: float = clampf(float(hex_distance(cell.q, cell.r, 0, 0)) / float(game_radius), 0.0, 1.0)
+		cell.elevation = 0.25 + 0.55 * (1.0 - d_norm)
+		land_cells.append(pos)
 
-	if candidates.is_empty():
-		return
+	var street: Dictionary = {}  # pos -> true
 
-	candidates.sort_custom(func(a: Vector2i, b: Vector2i) -> bool:
-		return (cells[a] as Cell).elevation > (cells[b] as Cell).elevation)
+	# 2) 中心广场（圣杯台座周边）
+	for pos: Vector2i in land_cells:
+		if hex_distance(pos.x, pos.y, 0, 0) <= 2:
+			_mark_street(pos, street)
 
-	# Min spacing scales with map radius so fortresses spread out on larger maps
-	var min_spacing: int = max(3, game_radius / 4)
-	var placed: Array[Vector2i] = []
-	for pos: Vector2i in candidates:
-		if placed.size() >= FORTRESS_COUNT:
-			break
-		var too_close := false
-		for p: Vector2i in placed:
-			if hex_distance(pos.x, pos.y, p.x, p.y) < min_spacing:
-				too_close = true
+	# 3) 环路 + 放射大街（大地图大街加宽到2格）
+	var ring_r: int = clampi(int(round(float(game_radius) * TOWN_RING_FRAC)), 3, game_radius - 2)
+	for pos: Vector2i in land_cells:
+		if hex_distance(pos.x, pos.y, 0, 0) == ring_r:
+			_mark_street(pos, street)
+	var avenue_count: int = 5 + rng.randi_range(0, 2)
+	var wide: bool = game_radius >= 12
+	for i in range(avenue_count):
+		var ang := TAU * float(i) / float(avenue_count) + rng.randf_range(-0.28, 0.28)
+		var target := Vector2i(int(round(cos(ang) * float(ring_r))), int(round(sin(ang) * float(ring_r))))
+		for p: Vector2i in _hex_line(Vector2i(0, 0), target):
+			_mark_street(p, street)
+			if wide:
+				for nb: Vector2i in hex_neighbors(p.x, p.y):
+					_mark_street(nb, street)
+
+	# 4) 街区团块：先划 3~4 个城区，建筑围绕各自城区中心聚集成" quarters"
+	var free: Array[Vector2i] = []
+	for pos: Vector2i in land_cells:
+		if not street.has(pos) and (cells[pos] as Cell).terrain == Terrain.PLAIN:
+			free.append(pos)
+	_shuffle_vec2i(free)
+	var district_count: int = 3 + rng.randi_range(0, 1)
+	var districts: Array[Vector2i] = []
+	for pos: Vector2i in free:
+		var d: int = hex_distance(pos.x, pos.y, 0, 0)
+		var ok := true
+		for c: Vector2i in districts:
+			if hex_distance(pos.x, pos.y, c.x, c.y) < max(3, game_radius / 3):
+				ok = false
 				break
-		if not too_close:
-			placed.append(pos)
-			(cells[pos] as Cell).terrain = Terrain.FORTRESS
+		if ok and d >= int(float(game_radius) * 0.3) and d <= int(float(game_radius) * 0.85):
+			districts.append(pos)
+		if districts.size() >= district_count:
+			break
+	var seed_count: int = int(float(land_cells.size()) * TOWN_BLOB_DENSITY)
+	# 保底配额：至少3个园林团+3个高地团（奖励池/地标依赖），其余多为宅邸(山)
+	var types: Array[int] = []
+	for i in range(seed_count):
+		if i < 3:
+			types.append(Terrain.FOREST)
+		elif i < 6:
+			types.append(Terrain.HIGHLAND)
+		else:
+			var roll := rng.randf()
+			if roll > 0.80:
+				types.append(Terrain.FOREST)
+			elif roll > 0.64:
+				types.append(Terrain.HIGHLAND)
+			else:
+				types.append(Terrain.MOUNTAIN)
+	for i in range(types.size() - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var tmp: int = types[i]
+		types[i] = types[j]
+		types[j] = tmp
+	var taken: Dictionary = {}
+	for i in range(seed_count):
+		if free.is_empty():
+			break
+		var origin: Vector2i
+		if not districts.is_empty() and rng.randf() < 0.75:
+			# 靠近某个城区中心撒种子，形成聚居区
+			var dc: Vector2i = districts[rng.randi_range(0, districts.size() - 1)]
+			origin = _nearest_free_near(dc, 1 + rng.randi_range(0, 3), free)
+			if origin == Vector2i(999, 999):
+				origin = free[rng.randi_range(0, free.size() - 1)]
+		else:
+			origin = free[rng.randi_range(0, free.size() - 1)]
+		if taken.has(origin):
+			continue
+		var grown := _grow_blob(origin, types[i], rng.randi_range(3, 6), street, taken)
+		for p: Vector2i in grown:
+			taken[p] = true
 
+	# 5) 冬木正史地标：未远川+大桥、龙脉、阵地据点、冬木教会
+	_cellular_automaton_cleanup()
+	_wall_street()
+	_carve_river()
+	_fill_small_void_pockets()
+	_place_grail_war_sites()
+
+## 未远川：一条弦向虚空河带（宽度1格，带一处折角），道路跨越处自动成桥
+func _carve_river() -> void:
+	var c: int = rng.randi_range(-int(game_radius * 0.5), int(game_radius * 0.5))
+	if abs(c) <= 1:
+		c = 2 if c >= 0 else -2
+	var jog_r: int = rng.randi_range(-2, 2)  # 折角位置
+	for pos: Vector2i in cells:
+		var cell: Cell = cells[pos]
+		var q_offset: int = c if pos.y <= jog_r else c + (1 if c > 0 else -1)
+		if pos.x != q_offset:
+			continue
+		var dist: int = hex_distance(pos.x, pos.y, 0, 0)
+		if dist <= 2 or cell.is_grail:
+			continue  # 让开中央广场与台座
+		if cell.is_road:
+			cell.is_bridge = true  # 道路跨越处成桥
+			cell.terrain = Terrain.PLAIN
+			cell.is_void = false
+		else:
+			cell.terrain = Terrain.VOID
+			cell.is_void = true
+			cell.is_road = false
+			cell.terrain = Terrain.VOID
+
+## 冬木正史地标：龙脉 ×3、阵地据点 ×4（柳洞寺兼最强龙脉）、冬木教会 ×1
+func _place_grail_war_sites() -> void:
+	var land: Array[Vector2i] = []
+	for pos: Vector2i in cells:
+		var cell: Cell = cells[pos]
+		if not cell.is_void and not cell.is_bridge and cell.terrain != Terrain.GRAIL:
+			land.append(pos)
+	var d_of := func(pos: Vector2i) -> int:
+		return hex_distance(pos.x, pos.y, 0, 0)
+
+	# 龙脉 ×3：0.3R~0.7R 环带 plain/forest 格，两两间距 >= R/3
+	var leylines: Array[Vector2i] = []
+	var ley_candidates: Array[Vector2i] = []
+	for pos: Vector2i in land:
+		var cell: Cell = cells[pos]
+		var d: int = d_of.call(pos)
+		if cell.terrain in [Terrain.PLAIN, Terrain.FOREST] and d >= int(game_radius * 0.3) and d <= int(game_radius * 0.7):
+			ley_candidates.append(pos)
+	_shuffle_vec2i(ley_candidates)
+	for pos: Vector2i in ley_candidates:
+		if leylines.size() >= 3:
+			break
+		var ok := true
+		for p: Vector2i in leylines:
+			if hex_distance(pos.x, pos.y, p.x, p.y) < max(3, game_radius / 3):
+				ok = false
+				break
+		if ok:
+			leylines.append(pos)
+			(cells[pos] as Cell).is_leyline = true
+
+	# 阵地据点 ×4：贴建筑团的 plain 格，间距 >= R/2
+	var names := ["柳洞寺", "爱因兹贝伦城", "卫宫宅", "远坂宅"]
+	var landmarks: Array[Vector2i] = []
+	var lm_candidates: Array[Vector2i] = []
+	for pos: Vector2i in land:
+		var cell: Cell = cells[pos]
+		if cell.terrain != Terrain.PLAIN or cell.is_leyline:
+			continue
+		var adj_building := false
+		for nb: Vector2i in hex_neighbors(pos.x, pos.y):
+			if cells.has(nb) and (cells[nb] as Cell).terrain == Terrain.MOUNTAIN:
+				adj_building = true
+				break
+		if adj_building:
+			lm_candidates.append(pos)
+	_shuffle_vec2i(lm_candidates)
+	for i in range(names.size()):
+		var placed := false
+		for pos: Vector2i in lm_candidates:
+			var d: int = d_of.call(pos)
+			if d < int(game_radius * 0.25) or d > int(game_radius * 0.85):
+				continue
+			var ok := true
+			for p: Vector2i in landmarks:
+				if hex_distance(pos.x, pos.y, p.x, p.y) < max(4, game_radius / 2):
+					ok = false
+					break
+			if not ok:
+				continue
+			var cell: Cell = cells[pos]
+			cell.is_landmark = true
+			cell.landmark_name = names[i]
+			if names[i] == "柳洞寺":
+				cell.is_leyline = true  # 最强龙脉
+			landmarks.append(pos)
+			placed = true
+			break
+		if not placed and not lm_candidates.is_empty():
+			# 兜底：放宽间距要求随便放一个
+			var pos: Vector2i = lm_candidates[0]
+			var cell: Cell = cells[pos]
+			cell.is_landmark = true
+			cell.landmark_name = names[i]
+			if names[i] == "柳洞寺":
+				cell.is_leyline = true
+			landmarks.append(pos)
+			lm_candidates.erase(pos)
+
+	# 冬木教会 ×1：外环道路格（贴城墙），距中心 >= 0.6R
+	var church_candidates: Array[Vector2i] = []
+	for pos: Vector2i in land:
+		var cell: Cell = cells[pos]
+		if cell.is_road and not cell.is_landmark and d_of.call(pos) >= int(game_radius * 0.6):
+			church_candidates.append(pos)
+	if not church_candidates.is_empty():
+		var cc: Vector2i = church_candidates[rng.randi_range(0, church_candidates.size() - 1)]
+		(cells[cc] as Cell).is_church = true
+		church_pos = cc
+
+## 从 origin 生长一个 terrain_type 团块（不侵占街道/圣杯/已占用格）
+func _grow_blob(origin: Vector2i, terrain_type: int, max_size: int, street: Dictionary, taken: Dictionary) -> Array[Vector2i]:
+	var blob: Array[Vector2i] = []
+	if not _blob_can_take(origin, street, taken):
+		return blob
+	blob.append(origin)
+	(cells[origin] as Cell).terrain = terrain_type
+	var frontier: Array[Vector2i] = [origin]
+	while blob.size() < max_size and not frontier.is_empty():
+		var cur: Vector2i = frontier[rng.randi_range(0, frontier.size() - 1)]
+		var options: Array[Vector2i] = []
+		for nb: Vector2i in hex_neighbors(cur.x, cur.y):
+			if _blob_can_take(nb, street, taken) and not blob.has(nb):
+				options.append(nb)
+		if options.is_empty():
+			frontier.erase(cur)
+			continue
+		var pick: Vector2i = options[rng.randi_range(0, options.size() - 1)]
+		(cells[pick] as Cell).terrain = terrain_type
+		blob.append(pick)
+		frontier.append(pick)
+	return blob
+
+func _blob_can_take(pos: Vector2i, street: Dictionary, taken: Dictionary) -> bool:
+	if not cells.has(pos) or street.has(pos) or taken.has(pos):
+		return false
+	var cell: Cell = cells[pos]
+	return not cell.is_void and cell.terrain == Terrain.PLAIN
+
+## 距 center 半径 radius 内的随机空闲格；无则返回 (999,999)
+func _nearest_free_near(center: Vector2i, radius: int, free: Array[Vector2i]) -> Vector2i:
+	var options: Array[Vector2i] = []
+	for pos: Vector2i in free:
+		if hex_distance(pos.x, pos.y, center.x, center.y) <= radius:
+			options.append(pos)
+	if options.is_empty():
+		return Vector2i(999, 999)
+	return options[rng.randi_range(0, options.size() - 1)]
+func _wall_street() -> void:
+	for pos: Vector2i in cells:
+		var cell: Cell = cells[pos]
+		if cell.is_void or cell.terrain == Terrain.GRAIL:
+			continue
+		for nb: Vector2i in hex_neighbors(pos.x, pos.y):
+			if not cells.has(nb) or (cells[nb] as Cell).is_void:
+				cell.terrain = Terrain.PLAIN
+				cell.is_road = true
+				break
+
+## 地标要塞：选建筑团块（山/丘）改造，保持间距分布全图
 func _fill_small_void_pockets() -> void:
 	# Convert tiny isolated void pockets (≤2 cells) surrounded by land into plain
 	var void_set: Array[Vector2i] = []
@@ -469,52 +597,6 @@ func _fill_small_void_pockets() -> void:
 				c.terrain = Terrain.PLAIN
 				c.is_void = false
 				c.land_val = LAND_THRESHOLD + 0.01
-
-
-func _add_beach_fringe() -> void:
-	for pos: Vector2i in cells:
-		var cell: Cell = cells[pos]
-		if cell.is_void or cell.terrain == Terrain.GRAIL:
-			continue
-		var has_void_nb := false
-		for nb: Vector2i in hex_neighbors(cell.q, cell.r):
-			if not cells.has(nb) or (cells[nb] as Cell).is_void:
-				has_void_nb = true
-				break
-		if has_void_nb and cell.terrain in [Terrain.PLAIN, Terrain.HIGHLAND]:
-			cell.terrain = Terrain.DESERT
-
-func assign_terrain(seed_val: int) -> void:
-	noise_elevation.seed   = seed_val + 55555
-	noise_moisture.seed    = seed_val + 77777
-	noise_temperature.seed = seed_val + 99999
-
-	for pos: Vector2i in cells:
-		var cell: Cell = cells[pos]
-		if cell.is_void:
-			continue
-		cell.elevation   = (noise_elevation.get_noise_2d(cell.q, cell.r)   + 1.0) / 2.0
-		# Distance bias: interior higher, coast lower — simulates real island topography
-		var d_norm: float = clampf(float(hex_distance(cell.q, cell.r, 0, 0)) / float(game_radius), 0.0, 1.0)
-		cell.elevation = cell.elevation * (1.0 - d_norm * 0.5)
-		cell.moisture    = (noise_moisture.get_noise_2d(cell.q, cell.r)    + 1.0) / 2.0
-		cell.temperature = (noise_temperature.get_noise_2d(cell.q, cell.r) + 1.0) / 2.0
-
-	# More smoothing passes on larger maps for better biome coherence
-	_smooth_field("elevation", 2)
-	_smooth_field("moisture", 1)
-	_smooth_field("temperature", 1)
-
-	for pos: Vector2i in cells:
-		var cell: Cell = cells[pos]
-		if cell.is_void:
-			continue
-		cell.terrain = _classify_biome(cell.elevation, cell.moisture, cell.temperature)
-
-	_fill_small_void_pockets()
-	_place_fortresses()
-	_add_beach_fringe()
-	_cellular_automaton_cleanup()
 
 # ── Spawn placement ───────────────────────────────────────────────────────────
 
@@ -964,9 +1046,9 @@ func generate() -> Dictionary:
 	rng.seed = seed_val
 
 	make_grid()
-	generate_land_shape(seed_val)
+	_town_land_shape(seed_val)
 	_repair_connectivity()
-	assign_terrain(seed_val)
+	_assign_town_terrain(seed_val)
 
 	# Grail at center
 	var center := Vector2i(0, 0)
@@ -1073,3 +1155,100 @@ class _MinHeap:
 
 	func min_priority() -> float:
 		return _data[0]["p"] if _data.size() > 0 else 1e9
+
+# ═════════════════════════════════════════════════════════════════════════════
+# 固定地图预设（2026-09-01）：手作地标/河桥/出生点覆盖生成肌理，保证每局一致
+
+func apply_preset(id: String) -> void:
+	match id:
+		"fuyuki":
+			_apply_fuyuki()
+
+## 冬木市（正史布局）：未远川南北纵贯偏西（q∈{-2,-1}），三桥咽喉连接两岸；
+## 西岸=深山旧宅区（柳洞寺/远坂宅/卫宫宅），东岸=新都高层+北部港区，
+## 教会位于东岸南部山丘，大圣杯台座居东岸近河处。
+func _apply_fuyuki() -> void:
+	# 1) 清除生成期特殊标记（森林/高地/街区肌理保留，保证固定 seed 下地形一致）
+	for pos: Vector2i in cells:
+		var c: Cell = cells[pos]
+		c.is_leyline = false
+		c.is_landmark = false
+		c.landmark_name = ""
+		c.is_church = false
+		c.is_bridge = false
+		c.is_road = false
+	# 2) 挖未远川（南北纵贯，偏西两列）
+	for pos: Vector2i in cells:
+		if pos.x == -2 or pos.x == -1:
+			var c: Cell = cells[pos]
+			c.terrain = Terrain.VOID
+			c.is_void = true
+	# 3) 三桥（横跨河带，北/中/南）
+	for bp: Vector2i in [
+		Vector2i(-2, -4), Vector2i(-1, -4),
+		Vector2i(-2, 1), Vector2i(-1, 1),
+		Vector2i(-2, 6), Vector2i(-1, 6),
+	]:
+		_force_cell(bp, Terrain.PLAIN, true)
+		(cells[bp] as Cell).is_bridge = true
+	# 4) 大圣杯台座（东岸近河）
+	_force_cell(Vector2i(0, 0), Terrain.GRAIL, true)
+	# 5) 冬木教会（东岸南部山丘，正史位）
+	_force_cell(Vector2i(3, 2), Terrain.HIGHLAND, true)
+	(cells[Vector2i(3, 2)] as Cell).is_church = true
+	church_pos = Vector2i(3, 2)
+	# 6) 阵地地标 ×4：柳洞寺（西岸深山·最强龙脉）/卫宫宅（西北住宅街）/远坂宅（西南）/站前（东岸新都）
+	_place_landmark(Vector2i(-8, 2), "柳洞寺", true)
+	_place_landmark(Vector2i(-7, -2), "卫宫宅", false)
+	_place_landmark(Vector2i(-6, 5), "远坂宅", false)
+	_place_landmark(Vector2i(6, -2), "站前", false)
+	# 7) 龙脉 ×3（含柳洞寺）：河北岸公园 + 东岸北
+	_place_leyline(Vector2i(1, -6))
+	_place_leyline(Vector2i(4, -4))
+	# 8) 高地：教会山 + 台座东西狙击位
+	for hp: Vector2i in [Vector2i(4, 2), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-8, 3)]:
+		_force_cell(hp, Terrain.HIGHLAND, true)
+	# 9) 树丛（西岸深山/郊外 + 东岸零星）
+	for fp: Vector2i in [
+		Vector2i(-7, 1), Vector2i(-8, 0), Vector2i(-6, -6), Vector2i(-7, -5),
+		Vector2i(-6, 7), Vector2i(-5, 8), Vector2i(6, 3), Vector2i(7, 2),
+	]:
+		_force_cell(fp, Terrain.FOREST, true)
+	# 10) 街区建筑：西岸旧宅零星 + 东岸新都群 + 北部港区
+	for mp: Vector2i in [
+		Vector2i(-5, -4), Vector2i(-6, -3),
+		Vector2i(3, -5), Vector2i(4, -5), Vector2i(3, -4), Vector2i(5, -4),
+		Vector2i(4, -3), Vector2i(5, -2),
+		Vector2i(2, -7), Vector2i(3, -7),
+	]:
+		_force_cell(mp, Terrain.MOUNTAIN, true)
+	# 11) 出生点（8 位：西岸 4 / 东岸 4）
+	spawns.clear()
+	for sp: Vector2i in [
+		Vector2i(-8, -4), Vector2i(-9, 3), Vector2i(-7, 6), Vector2i(-4, -7),
+		Vector2i(3, -8), Vector2i(8, -4), Vector2i(8, 1), Vector2i(2, 7),
+	]:
+		_force_cell(sp, Terrain.PLAIN, true)
+		spawns.append(sp)
+	_fix_spawn_count()
+
+func _force_cell(pos: Vector2i, terrain: int, passable: bool) -> void:
+	if not cells.has(pos):
+		cells[pos] = Cell.new(pos.x, pos.y)
+	var c: Cell = cells[pos]
+	c.terrain = terrain
+	c.is_void = (terrain == Terrain.VOID)
+	if passable and (terrain == Terrain.MOUNTAIN):
+		c.is_void = false
+
+func _place_landmark(pos: Vector2i, lname: String, leyline: bool) -> void:
+	_force_cell(pos, Terrain.HIGHLAND, true)
+	var c: Cell = cells[pos]
+	c.is_landmark = true
+	c.landmark_name = lname
+	if leyline:
+		c.is_leyline = true
+
+func _place_leyline(pos: Vector2i) -> void:
+	_force_cell(pos, Terrain.PLAIN, true)
+	(cells[pos] as Cell).is_leyline = true

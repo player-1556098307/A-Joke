@@ -382,7 +382,12 @@ func _test_wrath_on_damage(zeus1_char: CharacterData, naruto_char: CharacterData
 	gm.call("_resolve_round")
 	naruto.energy = 1
 	var zeus_e_before := zeus.energy  # 应为5+1（猜拳时触发的可能）
+	_assert(not gm.submit_action(1, PlayerState.ActionType.USE_SKILL, _find_skill_index(naruto, "普攻"), 2), "10: 队友不能成为普攻目标")
+	_assert(zeus.energy == zeus_e_before and naruto.energy == 1, "10: 拒绝误选不触发神怒")
+	sasuke.team_id = zeus.team_id
+	var hp_before := sasuke.hp
 	gm.submit_action(1, PlayerState.ActionType.USE_SKILL, _find_skill_index(naruto, "普攻"), 2)
+	_assert(sasuke.hp < hp_before, "10: 改为敌方后攻击生效")
 	_assert(zeus.energy == zeus_e_before + 1, "10a: 鸣人伤害佐助→宙斯神怒+1气（之前=%d之后=%d）" % [zeus_e_before, zeus.energy])
 
 

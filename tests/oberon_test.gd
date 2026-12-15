@@ -94,8 +94,7 @@ func _test_night_curtain(ob_char: CharacterData, naruto_char: CharacterData, sas
 	var p2: PlayerState = arr[3]
 	var p3: PlayerState = arr[4]
 
-	# R1：奥伯龙(0)赢 → 准备阶段自动触发夜之帷幕 +1气
-	# 注意：准备阶段在_round_resolve后、行动阶段前自动执行
+	# R1：本人准备阶段选择开启夜之帷幕。
 	ob.current_gesture = PlayerState.Gesture.ROCK
 	p1.current_gesture = PlayerState.Gesture.SCISSORS
 	p2.current_gesture = PlayerState.Gesture.SCISSORS
@@ -103,7 +102,7 @@ func _test_night_curtain(ob_char: CharacterData, naruto_char: CharacterData, sas
 	var nc_sig: Array = []
 	gm.night_curtain_activated.connect(func(pid: int): nc_sig.append(pid))
 	gm.call("_resolve_round")
-	# 准备阶段自动触发：夜幕激活 +1气
+	_assert(gm.submit_night_curtain(0,true),"2: 选择开启夜幕")
 	_assert(ob.night_curtain_active == true, "2a: 夜幕降临状态激活")
 	_assert(ob.energy == 1, "2b: 夜之帷幕获1气（实际=%d）" % ob.energy)
 	_assert(nc_sig.size() == 1 and nc_sig[0] == 0, "2c: night_curtain_activated信号")
@@ -131,6 +130,7 @@ func _test_dream_end(ob_char: CharacterData, naruto_char: CharacterData, sasuke_
 	p2.current_gesture = PlayerState.Gesture.SCISSORS
 	p3.current_gesture = PlayerState.Gesture.SCISSORS
 	gm.call("_resolve_round")
+	gm.submit_night_curtain(0,true)
 	_assert(ob.night_curtain_active == true, "3a: 夜幕激活")
 
 	# 人类奥伯龙行动：充能（不攻击，本回合保持夜幕）
@@ -145,17 +145,13 @@ func _test_dream_end(ob_char: CharacterData, naruto_char: CharacterData, sasuke_
 	_assert(ob.damage_double_next == true, "3c: 自己获得伤害x2标记")
 	_assert(de_sig.size() == 1 and de_sig[0][0] == 0 and de_sig[0][1] == 0, "3d: dream_end_used信号")
 
-	# R2：奥伯龙赢 → 准备阶段夜幕自动重新触发 → 手动取消后验证伤害x2
+	# R2：选择保持进攻，验证上轮赋予的双倍伤害。
 	ob.current_gesture = PlayerState.Gesture.ROCK
 	p1.current_gesture = PlayerState.Gesture.SCISSORS
 	p2.current_gesture = PlayerState.Gesture.SCISSORS
 	p3.current_gesture = PlayerState.Gesture.SCISSORS
 	gm.call("_resolve_round")
-	# R2准备阶段：夜幕自动重新触发（每次准备阶段都会触发）
-	_assert(ob.night_curtain_active == true, "3e: R2夜幕重新激活")
-	# 手动取消夜幕以验证伤害x2效果
-	ob.night_curtain_active = false
-	ob.energy = 1
+	_assert(gm.submit_night_curtain(0,false) and not ob.night_curtain_active and ob.energy==2,"3e: 跳过不获得额外气")
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, _find_skill_index(ob, "普攻"), 2)
 	_assert(p2.hp == 4.0, "3f: 梦之终结后普攻伤害x2（6→4，实际=%.1f）" % p2.hp)
 	# x2标记消耗后清除
@@ -173,6 +169,7 @@ func _test_midsummer_dream(ob_char: CharacterData, naruto_char: CharacterData, s
 	for p in [arr[2], arr[3], arr[4]]:
 		p.current_gesture = PlayerState.Gesture.SCISSORS
 	gm.call("_resolve_round")
+	gm.submit_night_curtain(0,true)
 	_assert(ob.night_curtain_active == true, "4a: 夜幕激活")
 
 	# 使用仲夏夜之梦：消耗1气获得3盾
@@ -193,11 +190,15 @@ func _test_midsummer_dream(ob_char: CharacterData, naruto_char: CharacterData, s
 	_assert(ob.shield == 3, "4d: 仲夏夜之梦不可叠加（仍=3，实际=%d）" % ob.shield)
 
 	# 非夜幕状态不能使用仲夏夜之梦
-	ob.night_curtain_active = false
+	gm.submit_dream_end(0,0)
+	ob.current_gesture=PlayerState.Gesture.ROCK
+	for other in [arr[2],arr[3],arr[4]]: other.current_gesture=PlayerState.Gesture.SCISSORS
+	gm.call("_resolve_round")
+	gm.submit_night_curtain(0,false)
 	ob.shield = 0
 	ob.energy = 1
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, _find_skill_index(ob, "仲夏夜之梦"), 0)
-	# 非夜幕时技能被拒绝，进入ELIMINATION阶段
+	_assert(ob.energy==1 and gm._current_phase==gm.GamePhase.ACTION_INPUT,"4f: 拒绝非法护盾但保留行动")
 	_assert(ob.shield == 0, "4e: 非夜幕时仲夏夜之梦无效（盾仍=0，实际=%d）" % ob.shield)
 
 ## ═════════ 测试5：终极技能（3伤+麻痹） ═════════════════════
@@ -208,14 +209,12 @@ func _test_fairy_tale(ob_char: CharacterData, naruto_char: CharacterData, sasuke
 	var ob: PlayerState = arr[1]
 	var p2: PlayerState = arr[3]
 
-	# 奥伯龙赢 → 准备阶段自动触发夜幕 → 手动取消夜幕后使用终极技能
-	# （夜幕下伤害归零，需先取消夜幕才能造成伤害）
+	# 保持进攻后释放终极技能。
 	ob.current_gesture = PlayerState.Gesture.ROCK
 	for p in [arr[2], arr[3], arr[4]]:
 		p.current_gesture = PlayerState.Gesture.SCISSORS
 	gm.call("_resolve_round")
-	# 手动取消夜幕，使终极技能可以造成伤害
-	ob.night_curtain_active = false
+	gm.submit_night_curtain(0,false)
 	ob.energy = 5  # 手动设5气
 	var p2_hp_before: float = p2.hp
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, _find_skill_index(ob, "于彼方点缀的梦之童话"), 2)
@@ -322,6 +321,10 @@ func _test_ai(ob_char: CharacterData, naruto_char: CharacterData, sasuke_char: C
 		if result["skill_index"] < all.size():
 			skill_name = all[result["skill_index"]].skill_name
 	_assert(skill_name == "仲夏夜之梦", "8c: 夜幕低血选仲夏夜之梦（实际=%s）" % skill_name)
+
+	ob.shield = 3
+	result = ai.decide_action(ob,gm.get_alive_players(),gm.get("_distance_system"))
+	_assert(result.action == PlayerState.ActionType.CHARGE,"8f: 满盾时不重复消耗气补盾")
 
 	# 梦之终结AI目标选择
 	ob.energy = 5

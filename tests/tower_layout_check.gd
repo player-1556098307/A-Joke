@@ -28,11 +28,7 @@ func _ready() -> void:
 	print("返回按钮 global_rect=", back.get_global_rect())
 
 	# 2. 开始按钮应靠右，不与返回按钮重叠
-	var start_btn: Button = null
-	for c in sel.get_children():
-		if c is Button and c.text == "" and c != back:
-			start_btn = c
-			break
+	var start_btn := sel.get_node_or_null("Start") as Button
 	if start_btn:
 		var s_rect: Rect2 = start_btn.get_global_rect()
 		var b_rect: Rect2 = back.get_global_rect()
@@ -46,15 +42,11 @@ func _ready() -> void:
 		print("FAIL: 未找到开始按钮")
 
 	# 3. 滚动区底部应不超出 482（槽位条顶部 488）
-	var scroll: ScrollContainer = null
-	for c in sel.get_children():
-		if c is ScrollContainer:
-			scroll = c
-			break
+	var scroll := sel.find_child("CharacterList",true,false) as ScrollContainer
 	if scroll:
 		var s_rect: Rect2 = scroll.get_global_rect()
 		print("滚动区 global_rect=", s_rect, " 底部=", s_rect.end.y)
-		if s_rect.end.y > 488.0:
+		if s_rect.end.y > sel._slot_buttons[0].get_global_rect().position.y:
 			print("FAIL: 滚动区底部与槽位条重叠")
 		else:
 			print("PASS: 滚动区底部不重叠")
@@ -67,4 +59,22 @@ func _ready() -> void:
 	else:
 		print("FAIL: 返回按钮未置顶")
 
-	get_tree().quit(0)
+	for window in [Vector2(960,540),Vector2(1200,540),Vector2(960,720)]:
+		sel.size = window
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var picked: Control = sel._roster._items[sel._roster._selected]
+		if not scroll.get_global_rect().grow(1).encloses(picked.get_global_rect()):
+			print("FAIL: 调整窗口后选中角色不在视野内 ",window)
+			_fail_count += 1
+		if not start_btn or not scroll or back.z_index<100 or not back.visible or not start_btn.visible:
+			_fail_count += 1
+			continue
+		var bounds: Rect2 = sel.get_global_rect()
+		if not bounds.encloses(start_btn.get_global_rect()) or start_btn.get_global_rect().intersects(back.get_global_rect()):
+			_fail_count += 1
+		for btn in sel._slot_buttons:
+			if not bounds.encloses(btn.get_global_rect()) or scroll.get_global_rect().intersects(btn.get_global_rect()):
+				_fail_count += 1
+	print("SUMMARY toolbar checks failed=",_fail_count)
+	get_tree().quit(1 if _fail_count else 0)

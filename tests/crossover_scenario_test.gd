@@ -218,7 +218,7 @@ func _ready() -> void:
 	gm.call("_end_round")
 	_assert(p1.hp <= 0, "S6b: 延迟3伤击杀（HP=%.1f）" % p1.hp)
 	_assert(p1.is_alive == false, "S6c: 樱被延迟伤害淘汰")
-	_assert(gm.get("_current_phase") == 11, "S6d: 游戏结束")
+	_assert(gm.get("_current_phase") == GameManager.GamePhase.GAME_OVER, "S6d: 游戏结束")
 
 	# ════════════════════════════════════════════════════════════════
 	# 场景7：平局后重新出拳胜出
@@ -233,21 +233,20 @@ func _ready() -> void:
 	await get_tree().process_frame
 	p0 = gm.get_player(0)
 	p1 = gm.get_player(1)
-	# R1: 平局（石头vs石头）—— 直接调用_resolve_round不经过RESOLVING阶段
-	# _enter_phase(GESTURE_INPUT)时_prev_phase非RESOLVING也会+1回合号
+	# 平局重出仍属于同一回合。
 	var rn: int = gm.get("_current_round_number")
 	p0.current_gesture = PlayerState.Gesture.ROCK
 	p1.current_gesture = PlayerState.Gesture.ROCK
 	gm.call("_resolve_round")
-	_assert(gm.get("_current_phase") == 1, "S7a: 平局回GESTURE_INPUT")
-	_assert(gm.get("_current_round_number") == rn + 1, "S7b: 平局后回合号+1（直接调用_resolve_round，实际=%d）" % gm.get("_current_round_number"))
+	_assert(gm.get("_current_phase") == GameManager.GamePhase.GESTURE_INPUT, "S7a: 平局回GESTURE_INPUT")
+	_assert(gm.get("_current_round_number") == rn, "S7b: 平局后回合号不变（实际=%d）" % gm.get("_current_round_number"))
 	# R1重出: 鸣人胜
 	p0.current_gesture = PlayerState.Gesture.PAPER
 	p1.current_gesture = PlayerState.Gesture.ROCK
 	gm.call("_resolve_round")
 	_assert(gm.get("_sole_winner_id") == 0, "S7c: 平局后鸣人胜出")
 	gm.submit_action(0, PlayerState.ActionType.CHARGE, -1, -1)
-	_assert(gm.get("_current_round_number") == rn + 2, "S7d: 下一回合号再+1（实际=%d）" % gm.get("_current_round_number"))
+	_assert(gm.get("_current_round_number") == rn + 1, "S7d: 下一回合号再+1（实际=%d）" % gm.get("_current_round_number"))
 
 	# ════════════════════════════════════════════════════════════════
 	# 场景8：全SKIP平局后麻痹递减
@@ -271,7 +270,7 @@ func _ready() -> void:
 	# 全SKIP平局：reset_round_data清手势后_apply_paralyze重新设SKIP
 	# _all_gestures_submitted为true时自动进入RESOLVING（启动timer）
 	var phase_s8: int = gm.get("_current_phase")
-	_assert(phase_s8 == 1 or phase_s8 == 2, "S8a: 全SKIP后回GESTURE_INPUT或自动进RESOLVING（实际=%d）" % phase_s8)
+	_assert(phase_s8 in [GameManager.GamePhase.GESTURE_INPUT, GameManager.GamePhase.RESOLVING], "S8a: 全SKIP后回GESTURE_INPUT或自动进RESOLVING（实际=%d）" % phase_s8)
 	# all_skipped平局时麻痹直接-1
 	_assert(p0.paralyze_turns == 1, "S8b: 全SKIP平局麻痹递减（2→1，实际=%d）" % p0.paralyze_turns)
 	_assert(p1.paralyze_turns == 1, "S8c: 佐助麻痹递减（2→1，实际=%d）" % p1.paralyze_turns)

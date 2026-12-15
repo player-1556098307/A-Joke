@@ -98,11 +98,10 @@ func _walk_buttons_match(node: Node, txt: String) -> void:
 		_walk_buttons_match(child, txt)
 
 func _find_last_panel_container(root: Node) -> PanelContainer:
-	var found: PanelContainer = null
-	for c in root.get_children():
-		if c is PanelContainer:
-			found = c
-	return found
+	for node in root.find_children("*","PanelContainer",true,false):
+		if node.is_in_group("battle_modal") and not node.is_queued_for_deletion():
+			return node
+	return null
 
 func _find_topmost_at(root: Control, pos: Vector2) -> Control:
 	# 模拟 Godot 输入传递：后 add_child 的兄弟先命中（场景树逆序）

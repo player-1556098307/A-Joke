@@ -14,4 +14,5 @@ extends Resource
 @export var bonus_if_paralyzed: int = 0 ## 目标被禁锢时额外伤害（0=无增伤）
 @export var is_passive: bool = false ## 被动技/锁定技（不在操作阶段技能列表显示）
 @export var can_pay_with_hp: bool = false ## 可用生命值代替气支付
+@export var phantom_cost: int = 0 ## 幻影层数消耗
 @export var ftg_cost: int = 0 ## 飞雷神标记消耗量（0=不需要标记）

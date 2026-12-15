@@ -1,330 +1,239 @@
-## Lobby — 房间列表大厅页（场景树驱动，节点结构见 lobby.tscn）
+## 房间码直连只依赖游戏服务器。公开房间列表由 Nakama 提供。
 extends Control
 
-const PAGE_SIZE := 8
-
+const S = preload("res://ui/sky_theme.gd")
+const MODES := {"ffa":"自由混战","2v2":"2 对 2","tower":"尖塔合作"}
+const PAGE := 5
+var _nickname: LineEdit
+var _code: LineEdit
+var _host: LineEdit
+var _search: LineEdit
+var _mode_btn: Button
+var _refresh: Button
+var _status: Label
+var _count: Label
+var _left: Panel
+var _right: Panel
+var _header := HBoxContainer.new()
+var _list := VBoxContainer.new()
+var _empty: TextureRect
+var _message: Label
+var _page_label: Label
+var _prev: Button
+var _next: Button
+var _max_players := 4
 var _rooms: Array = []
-var _current_page: int = 0
-var _search_text: String = ""
-var _mode_filter: String = "all"
-
-# ── 节点引用 ──
-@onready var _search_input: LineEdit     = $SearchRow/SearchInput
-@onready var _list_vbox: VBoxContainer   = $RoomListScroll/ListVBox
-@onready var _empty_row: Control         = $RoomListScroll/ListVBox/EmptyRow
-@onready var _page_label: Label          = $BottomBar/BtnRow/PaginationRow/PageLabel
-@onready var _btn_prev: Button           = $BottomBar/BtnRow/PaginationRow/BtnPrev
-@onready var _btn_next: Button           = $BottomBar/BtnRow/PaginationRow/BtnNext
-@onready var _status_label: Label        = $BottomBar/BtnRow/StatusLabel
-@onready var _filter_btns: Array[Button] = [
-	$TopBar/FilterRow/BtnAll,
-	$TopBar/FilterRow/BtnFFA,
-	$TopBar/FilterRow/Btn2v2,
-]
-
-# ── 颜色常量（仅供动态创建的行节点使用）──
-const C_TEXT_DARK   := Color("#2a2418")
-const C_TEXT_MID    := Color("#888480")
-const C_BORDER      := Color("#dedad0")
-const C_WHITE       := Color("#ffffff")
-const C_RED_BG      := Color("#fdf0f0")
-const C_RED_BORDER  := Color("#993556")
-const C_RED_TEXT    := Color("#993556")
-const C_GREEN_BG    := Color("#edf8f0")
-const C_GREEN_TEXT  := Color("#3b7a40")
-const C_BLUE_BG     := Color("#eef4fb")
-const C_BLUE_TEXT   := Color("#2a6ab0")
-const C_GOLD        := Color("#c8860a")
-const C_GOLD_BG     := Color("#fdf6e8")
-
-# ─────────────────────────────────────────────────────────────
-# 生命周期
-# ─────────────────────────────────────────────────────────────
+var _filter := 0
+var _page := 0
 
 func _ready() -> void:
-	_connect_ui_signals()
-	_refresh_filter_styles()
-	await _ensure_session()
-	_refresh_rooms()
+	S.backdrop(self,"res://assets/sky/atlas_land.png",Color("#485275"))
+	add_child(_header)
+	_header.add_theme_constant_override("separation",16)
+	var back := S.button(_header,"返回")
+	back.custom_minimum_size.x = 80
+	back.pressed.connect(_back)
+	S.label(_header,"联机对战",22,S.IVORY,700).size_flags_horizontal = SIZE_EXPAND_FILL
+	S.label(_header,"昵称",14,S.GOLD).custom_minimum_size.x = 33
+	_nickname = S.input(_header,"玩家昵称",14)
+	_nickname.custom_minimum_size.x = 190
+	_nickname.text = SceneManager.last_game_config.get("player_name","")
+	if _nickname.text.is_empty():
+		_nickname.text = NetworkManager._session.username if NetworkManager.is_authenticated() else "玩家%d" % randi_range(1000,9999)
+	_left = S.frame(self)
+	S.place(S.rule(_left),139,27,150,8)
+	var title := S.label(_left,"点击模式建房",18,S.GOLD,700)
+	S.place(title,18,14,264,32)
+	var settings := S.label(_left,"混战人数上限",14,S.MIST)
+	S.place(settings,18,53,137,41)
+	var minus := S.button(_left,"−",false,20)
+	S.place(minus,156,52,42,42)
+	_count = S.label(_left,"4",19,S.GOLD,700,HORIZONTAL_ALIGNMENT_CENTER)
+	S.place(_count,203,52,44,42)
+	var plus := S.button(_left,"+",false,19)
+	S.place(plus,251,52,42,42)
+	minus.pressed.connect(_change_limit.bind(-1))
+	plus.pressed.connect(_change_limit.bind(1))
+	for i in 2:
+		var mode := "ffa" if i==0 else "2v2"
+		var b := S.button(_left,MODES[mode],false,15)
+		S.button_surface(b,S.Plate.Kind.SLOT,false,15)
+		b.icon = S.seal(i)
+		b.expand_icon = true
+		b.add_theme_constant_override("icon_max_width",36)
+		b.add_theme_constant_override("h_separation",6)
+		b.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		S.place(b,18+i*142,105,134,47)
+		b.pressed.connect(_launch.bind(mode,""))
+	S.place(S.rule(_left),122,183,169,8)
+	S.place(S.label(_left,"房间码直连",18,S.GOLD,700),18,171,244,30)
+	_code = S.input(_left,"6 位房间码",6)
+	S.place(_code,18,207,173,44)
+	_code.text_submitted.connect(func(_value): _join_code())
+	var join := S.button(_left,"加入",true)
+	S.place(join,198,207,95,44)
+	join.pressed.connect(_join_code)
+	S.place(S.label(_left,"服务器   /   UDP %d" % NetworkProtocol.PORT,14,S.MIST),18,272,260,27)
+	_host = S.input(_left,"留空使用默认服务器",128)
+	S.place(_host,18,306,275,43)
+	_host.text = SettingsManager.server_address
+	_host.text_changed.connect(func(_value):
+		_rooms.clear()
+		_render_rooms())
+	var tip := S.label(_left,"与好友填写相同的服务器地址。房主可在房间内设置每步时限。",13,S.MIST)
+	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	S.place(tip,18,352,272,51)
+	_right = S.frame(self)
+	_search = S.input(_right,"搜索房间名或房间码",40)
+	_search.text_changed.connect(func(_value):
+		_page = 0
+		_render_rooms())
+	_mode_btn = S.button(_right,"全部模式")
+	S.button_surface(_mode_btn,S.Plate.Kind.TAB,true)
+	_mode_btn.pressed.connect(func():
+		_filter = (_filter+1)%4
+		_mode_btn.text = "全部模式" if _filter==0 else MODES.values()[_filter-1]
+		_page = 0
+		_render_rooms())
+	_refresh = S.button(_right,"刷新列表")
+	_refresh.pressed.connect(_refresh_rooms)
+	_empty = S.backdrop(_right,"res://assets/sky/interface/lobby_portal.png")
+	_empty.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_message = S.label(_empty,"",17,S.IVORY,700,HORIZONTAL_ALIGNMENT_CENTER)
+	_message.add_theme_color_override("font_shadow_color",S.NIGHT)
+	_message.add_theme_constant_override("shadow_offset_y",2)
+	_right.add_child(_list)
+	_list.add_theme_constant_override("separation",7)
+	_page_label = S.label(_right,"",14,S.MIST,500,HORIZONTAL_ALIGNMENT_CENTER)
+	_prev = S.button(_right,"上一页")
+	_next = S.button(_right,"下一页")
+	for b in [_prev,_next]:
+		S.button_surface(b,S.Plate.Kind.LINK,false,14)
+	_prev.pressed.connect(_change_page.bind(-1))
+	_next.pressed.connect(_change_page.bind(1))
+	_status = S.caption(self,"公开房间需要连接匹配服务，也可以直接创建房间或输入房间码。")
+	S.reveal(_left)
+	S.reveal(_right,.22,.05)
+	resized.connect(_layout)
+	_layout()
+	_render_rooms()
+	if NetworkManager.is_authenticated() and _host.text.is_empty() and OS.get_environment("GAME_SERVER_IP").is_empty():
+		_refresh_rooms()
 
-func _ensure_session() -> void:
-	if NetworkManager.is_authenticated():
-		return
-	_status_label.text = "正在连接服务器..."
-	await NetworkManager.login_device()
-	if not NetworkManager.is_authenticated():
-		_status_label.text = "连接失败，请检查 Nakama 是否运行"
+func _layout() -> void:
+	var r := S.safe_area(size).grow(-18)
+	var w := r.size.x-325
+	var h := r.size.y-88
+	S.place(_header,r.position.x,r.position.y,r.size.x,42)
+	S.place(_left,r.position.x,r.position.y+53,311,h)
+	S.place(_right,r.position.x+325,r.position.y+53,w,h)
+	S.place(_status,r.position.x+3,r.end.y-29,r.size.x-6,29)
+	S.place(_search,16,15,w-259,42)
+	S.place(_mode_btn,w-234,15,108,42)
+	S.place(_refresh,w-118,15,102,42)
+	S.place(_list,16,70,w-32,h-132)
+	S.place(_empty,16,70,w-32,h-132)
+	S.place(_message,8,_empty.size.y*.79-19,_empty.size.x-16,38)
+	S.place(_prev,16,h-53,98,40)
+	S.place(_next,w-114,h-53,98,40)
+	S.place(_page_label,116,h-53,w-232,40)
 
-func _connect_ui_signals() -> void:
-	$SearchRow/SearchInput.text_changed.connect(_on_search_changed)
-	$SearchRow/BtnSearch.pressed.connect(_on_search_pressed)
-	$SearchRow/BtnCreate.pressed.connect(_on_create_room_pressed)
-	$BottomBar/BtnRow/BtnBack.pressed.connect(_on_back_pressed)
-	$BottomBar/BtnRow/BtnRefresh.pressed.connect(_refresh_rooms)
-	$BottomBar/BtnRow/PaginationRow/BtnPrev.pressed.connect(_on_prev_page)
-	$BottomBar/BtnRow/PaginationRow/BtnNext.pressed.connect(_on_next_page)
-	$TopBar/FilterRow/BtnAll.pressed.connect(func(): _on_mode_filter("all"))
-	$TopBar/FilterRow/BtnFFA.pressed.connect(func(): _on_mode_filter("ffa"))
-	$TopBar/FilterRow/Btn2v2.pressed.connect(func(): _on_mode_filter("2v2"))
+func _change_limit(change: int) -> void:
+	_max_players = clampi(_max_players+change,2,8)
+	_count.text = str(_max_players)
 
-# ─────────────────────────────────────────────────────────────
-# 房间列表渲染
-# ─────────────────────────────────────────────────────────────
+func _change_page(by: int) -> void:
+	_page += by
+	_render_rooms()
 
-func _build_room_rows() -> void:
-	for child in _list_vbox.get_children():
-		if child.name != "EmptyRow":
-			child.queue_free()
-
-	var filtered: Array = _rooms.filter(func(r):
-		var ok_search: bool = _search_text == "" or r.get("name","").to_lower().contains(_search_text.to_lower())
-		var ok_mode: bool   = _mode_filter == "all" or r.get("mode","") == _mode_filter
-		return ok_search and ok_mode
-	)
-
-	var total_pages: int = max(1, ceili(float(filtered.size()) / PAGE_SIZE))
-	_current_page = min(_current_page, total_pages - 1)
-
-	if filtered.is_empty():
-		_empty_row.visible = true
-		_update_pagination(0, 0)
-		return
-
-	_empty_row.visible = false
-	var start := _current_page * PAGE_SIZE
-	for i in range(start, min(start + PAGE_SIZE, filtered.size())):
-		_list_vbox.add_child(_make_room_row(filtered[i]))
-
-	_update_pagination(filtered.size(), total_pages)
-
-func _make_room_row(data: Dictionary) -> Control:
-	var row := PanelContainer.new()
-	row.custom_minimum_size = Vector2(0, 36)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var rs := StyleBoxFlat.new()
-	rs.bg_color = C_WHITE
-	rs.border_color = C_BORDER
-	rs.set_border_width_all(1)
-	rs.set_corner_radius_all(3)
-	row.add_theme_stylebox_override("panel", rs)
-
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 0)
-	hbox.anchor_right = 1.0; hbox.anchor_bottom = 1.0
-	hbox.offset_left = 8; hbox.offset_right = -8
-	row.add_child(hbox)
-
-	_row_label(hbox, data.get("name", data.get("room_code","???")), C_TEXT_DARK, 13, 2.5)
-	_row_label(hbox, _truncate(data.get("host_user_id","---"), 10), C_TEXT_MID, 11, 1.5)
-	var mode_map := {"ffa":"自由对战","2v2":"2v2团队"}
-	_row_label(hbox, mode_map.get(data.get("mode",""), "?"), C_TEXT_MID, 11, 1.0)
-	_row_label(hbox, "%d/%d" % [data.get("player_count",1), data.get("max_players",8)], C_TEXT_MID, 11, 0.8)
-
-	var badge_wrap := Control.new()
-	badge_wrap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	badge_wrap.custom_minimum_size = Vector2(0, 36)
-	hbox.add_child(badge_wrap)
-	var badge := _make_status_badge(data.get("status","waiting"))
-	badge.anchor_top = 0.5; badge.anchor_bottom = 0.5
-	badge.offset_top = -11; badge.offset_bottom = 11
-	badge_wrap.add_child(badge)
-
-	var status: String = data.get("status","waiting")
-	var pc: int = data.get("player_count",1)
-	var mc: int = data.get("max_players",8)
-	var can_join := status == "waiting" and pc < mc
-	var btn := Button.new()
-	btn.text = "加入" if can_join else ("观战" if status == "playing" else "已满")
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	btn.custom_minimum_size = Vector2(60, 26)
-	btn.disabled = (status == "full")
-	var bs := StyleBoxFlat.new()
-	var btn_color := C_GREEN_TEXT if can_join else (C_BLUE_TEXT if status == "playing" else C_TEXT_MID)
-	bs.bg_color = C_WHITE; bs.border_color = btn_color
-	bs.set_border_width_all(1); bs.set_corner_radius_all(3)
-	btn.add_theme_stylebox_override("normal", bs)
-	btn.add_theme_color_override("font_color", btn_color)
-	btn.add_theme_font_size_override("font_size", 11)
-	if can_join:
-		btn.pressed.connect(func(): _on_join_room(data))
-	elif status == "playing":
-		btn.pressed.connect(func(): _on_spectate_room(data))
-	hbox.add_child(btn)
-
-	return row
-
-func _row_label(parent: Control, text: String, color: Color, size: int, ratio: float) -> void:
-	var lbl := Label.new()
-	lbl.text = text
-	lbl.add_theme_color_override("font_color", color)
-	lbl.add_theme_font_size_override("font_size", size)
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lbl.size_flags_stretch_ratio = ratio
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(lbl)
-
-func _make_status_badge(status: String) -> PanelContainer:
-	var c := PanelContainer.new()
-	c.offset_right = 62
-	var s := StyleBoxFlat.new()
-	match status:
-		"waiting": s.bg_color = C_GREEN_BG; s.border_color = C_GREEN_TEXT
-		"full":    s.bg_color = C_RED_BG;   s.border_color = C_RED_BORDER
-		"playing": s.bg_color = C_BLUE_BG;  s.border_color = C_BLUE_TEXT
-		_:         s.bg_color = Color("#f5f2eb"); s.border_color = C_BORDER
-	s.set_border_width_all(1); s.set_corner_radius_all(3)
-	c.add_theme_stylebox_override("panel", s)
-	var lbl := Label.new()
-	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lbl.add_theme_font_size_override("font_size", 10)
-	match status:
-		"waiting": lbl.text = "等待中"; lbl.add_theme_color_override("font_color", C_GREEN_TEXT)
-		"full":    lbl.text = "已满";   lbl.add_theme_color_override("font_color", C_RED_TEXT)
-		"playing": lbl.text = "游戏中"; lbl.add_theme_color_override("font_color", C_BLUE_TEXT)
-	lbl.anchor_right = 1.0; lbl.anchor_bottom = 1.0
-	c.add_child(lbl)
-	return c
-
-func _update_pagination(total: int, pages: int) -> void:
-	_status_label.text = "共 %d 个房间" % total if total > 0 else "暂无房间"
-	_page_label.text = "第 %d / %d 页" % [_current_page + 1, max(1, pages)]
-	_btn_prev.disabled = _current_page <= 0
-	_btn_next.disabled = _current_page >= pages - 1
-
-func _refresh_filter_styles() -> void:
-	var modes := ["all", "ffa", "2v2"]
-	for i in range(_filter_btns.size()):
-		var btn: Button = _filter_btns[i]
-		var active: bool = modes[i] == _mode_filter
-		var s := StyleBoxFlat.new()
-		if active:
-			s.bg_color = Color("#1e1a10"); s.border_color = C_GOLD; s.border_width_left = 3
-		else:
-			s.bg_color = Color(0,0,0,0); s.border_color = C_GOLD; s.set_border_width_all(1)
-		s.set_corner_radius_all(3)
-		btn.add_theme_stylebox_override("normal", s)
-		btn.add_theme_color_override("font_color", Color("#f5c842") if active else C_GOLD)
-
-# ─────────────────────────────────────────────────────────────
-# 数据
-# ─────────────────────────────────────────────────────────────
+func _render_rooms() -> void:
+	for child in _list.get_children():
+		_list.remove_child(child)
+		child.queue_free()
+	var key := _search.text.strip_edges().to_lower()
+	var rows := _rooms.filter(func(r):
+		return (_filter==0 or r.mode==MODES.keys()[_filter-1]) and (key.is_empty() or (str(r.get("name",""))+" "+str(r.room_code)).to_lower().contains(key)))
+	var pages := maxi(1,ceili(rows.size()/float(PAGE)))
+	_page = clampi(_page,0,pages-1)
+	_page_label.text = "%d 间房   ·   第 %d / %d 页" % [rows.size(),_page+1,pages]
+	_prev.disabled = _page<=0
+	_next.disabled = _page>=pages-1
+	_empty.visible = rows.is_empty()
+	_prev.visible = pages>1
+	_next.visible = pages>1
+	if rows.is_empty():
+		_message.text = "没有匹配的房间" if not _rooms.is_empty() else ("使用房间码加入自定义服务器" if not _host.text.is_empty() else "点击刷新，查看公开房间")
+		_page_label.text = "可直接建房，邀请好友加入"
+	for i in range(_page*PAGE,mini(rows.size(),(_page+1)*PAGE)):
+		var data: Dictionary = rows[i]
+		var open: bool = data.status=="waiting" and data.player_count < data.max_players
+		var row := S.button(_list,"")
+		row.custom_minimum_size.y = 49
+		row.disabled = not open
+		S.button_surface(row,S.Plate.Kind.ROW)
+		var cols := HBoxContainer.new()
+		row.add_child(cols)
+		cols.set_anchors_and_offsets_preset(PRESET_FULL_RECT,PRESET_MODE_MINSIZE,6)
+		cols.mouse_filter = MOUSE_FILTER_IGNORE
+		SkillArt.thumbnail(cols,S.seal(MODES.keys().find(data.mode) if data.mode in MODES else 0),37)
+		var room_name := str(data.get("name",""))
+		var label := S.label(cols,room_name if room_name else str(data.room_code),15,S.IVORY,650)
+		label.size_flags_horizontal = SIZE_EXPAND_FILL
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		S.label(cols,MODES.get(data.mode,"对战"),14,S.GOLD).custom_minimum_size.x = 95
+		S.label(cols,"%d / %d" % [data.player_count,data.max_players],14,S.MIST).custom_minimum_size.x = 62
+		var status := "加入" if open else ("已满" if data.status=="waiting" else "对战中")
+		S.label(cols,status,15,S.JADE if open else S.MIST,700).custom_minimum_size.x = 60
+		row.tooltip_text = room_name+"  ·  "+str(data.room_code)
+		row.accessibility_name = row.tooltip_text+" "+status
+		row.pressed.connect(_launch.bind(data.mode,data.room_code))
 
 func _refresh_rooms() -> void:
+	if not _host.text.strip_edges().is_empty() or not OS.get_environment("GAME_SERVER_IP").is_empty():
+		_status.text = "当前使用自定义服务器，请使用房间码直连。"
+		return
+	_refresh.disabled = true
+	_status.text = "正在查询公开房间…"
 	if not NetworkManager.is_authenticated():
-		_status_label.text = "未连接到服务器"; return
-	_status_label.text = "正在刷新..."
-	_rooms = await NetworkManager.list_rooms()
-	_build_room_rows()
+		await NetworkManager.login_device()
+	if not is_inside_tree():
+		return
+	if NetworkManager.is_authenticated():
+		var rows := await NetworkManager.list_rooms()
+		if not is_inside_tree():
+			return
+		_rooms = rows if _host.text.is_empty() else []
+		_status.text = "当前服务没有可见房间，仍可用房间码直连。" if _rooms.is_empty() else "公开房间列表已更新。"
+	else:
+		_status.text = "匹配服务暂时不可用，仍可使用房间码直连。"
+	_refresh.disabled = false
+	_render_rooms()
 
-# ─────────────────────────────────────────────────────────────
-# 回调
-# ─────────────────────────────────────────────────────────────
+func _join_code() -> void:
+	var code := _code.text.strip_edges().to_upper()
+	if code.length()!=6:
+		_status.text = "请输入完整的 6 位房间码。"
+		return
+	_launch("ffa",code)
 
-func _on_search_changed(text: String) -> void:
-	_search_text = text.strip_edges(); _current_page = 0; _build_room_rows()
-
-func _on_search_pressed() -> void:
-	_current_page = 0; _build_room_rows()
-
-func _on_mode_filter(mode: String) -> void:
-	_mode_filter = mode; _current_page = 0; _refresh_filter_styles(); _build_room_rows()
-
-func _on_prev_page() -> void:
-	if _current_page > 0: _current_page -= 1; _build_room_rows()
-
-func _on_next_page() -> void:
-	_current_page += 1; _build_room_rows()
-
-func _on_join_room(data: Dictionary) -> void:
-	var player_name := ""
-	if NetworkManager._session != null:
-		player_name = NetworkManager._session.username
-	SceneManager.last_game_config = {
-		"mode":        data.get("mode", "ffa"),
-		"max_players": data.get("max_players", 8),
-		"is_network":  true,
-		"is_host":     false,
-		"player_name": player_name,
-		"room_code":   data.get("room_code", ""),
-	}
+func _launch(mode: String, code: String) -> void:
+	var host := _host.text.strip_edges()
+	if host.contains("/") or host.contains(" "):
+		_status.text = "请填写服务器 IP 或域名，无需输入网址。"
+		return
+	if SettingsManager.server_address!=host:
+		NetworkManager.disconnect_from_game()
+		SettingsManager.server_address = host
+		SettingsManager.save_settings()
+	var nick := _nickname.text.strip_edges()
+	SceneManager.last_game_config = {"is_network":true,"is_host":code.is_empty(),
+		"mode":mode,"room_code":code,"max_players":4 if mode=="2v2" else _max_players,
+		"player_name":nick if nick else "玩家"}
 	SceneManager.go_to("res://scenes/net/room.tscn")
 
-func _on_spectate_room(data: Dictionary) -> void:
-	_on_join_room(data)
-
-func _on_create_room_pressed() -> void:
-	_show_mode_picker()
-
-func _show_mode_picker() -> void:
-	var screen := get_viewport_rect().size
-	var overlay := ColorRect.new()
-	overlay.color = Color(0,0,0,0.45)
-	overlay.position = Vector2.ZERO; overlay.size = screen
-	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(overlay)
-
-	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(340, 230)
-	panel.position = (screen - Vector2(340,230)) / 2.0
-	var ps := StyleBoxFlat.new()
-	ps.bg_color = Color("#f5f2eb"); ps.border_color = C_GOLD
-	ps.set_border_width_all(1); ps.set_corner_radius_all(6)
-	panel.add_theme_stylebox_override("panel", ps)
-	overlay.add_child(panel)
-
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 10)
-	panel.add_child(vbox)
-
-	var title := Label.new()
-	title.text = "选择游戏模式"
-	title.add_theme_color_override("font_color", Color("#2a2418"))
-	title.add_theme_font_size_override("font_size", 15)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	vbox.add_child(title)
-
-	for m in [["ffa","自由对战","2–4 人混战"],["2v2","2v2 团队","固定 4 人 2 队"]]:
-		var btn := Button.new()
-		btn.text = "%-6s  ·  %s" % [m[1], m[2]]
-		btn.focus_mode = Control.FOCUS_NONE
-		var bs := StyleBoxFlat.new()
-		bs.bg_color = Color("#fdf6e8"); bs.border_color = C_GOLD
-		bs.set_border_width_all(1); bs.set_corner_radius_all(4)
-		btn.add_theme_stylebox_override("normal", bs)
-		btn.add_theme_color_override("font_color", C_GOLD)
-		btn.add_theme_font_size_override("font_size", 13)
-		var mode_id: String = m[0]
-		btn.pressed.connect(func(): overlay.queue_free(); _launch_create_room(mode_id))
-		vbox.add_child(btn)
-
-	var cancel := Button.new()
-	cancel.text = "取消"; cancel.focus_mode = Control.FOCUS_NONE
-	var cs := StyleBoxFlat.new()
-	cs.bg_color = C_WHITE; cs.border_color = C_BORDER
-	cs.set_border_width_all(1); cs.set_corner_radius_all(4)
-	cancel.add_theme_stylebox_override("normal", cs)
-	cancel.add_theme_color_override("font_color", C_TEXT_MID)
-	cancel.add_theme_font_size_override("font_size", 12)
-	cancel.pressed.connect(func(): overlay.queue_free())
-	vbox.add_child(cancel)
-
-func _launch_create_room(selected_mode: String) -> void:
-	var player_name := ""
-	if NetworkManager._session != null:
-		player_name = NetworkManager._session.username
-	SceneManager.last_game_config = {
-		"mode": selected_mode, "max_players": {"ffa":4,"2v2":4}.get(selected_mode,4),
-		"is_network": true, "is_host": true, "player_name": player_name,
-	}
-	SceneManager.go_to("res://scenes/net/room.tscn")
-
-func _on_back_pressed() -> void:
+func _back() -> void:
 	SceneManager.go_to("res://scenes/main_menu.tscn")
 
-func _truncate(s: String, max_len: int) -> String:
-	return s if s.length() <= max_len else s.left(max_len - 1) + "…"
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		_back()

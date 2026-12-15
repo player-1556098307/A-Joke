@@ -5,6 +5,8 @@
 class_name TowerManager
 extends Node
 
+var battle: BattleSession = GameManager
+
 signal floor_changed(floor_num: int, enemy_name: String)
 signal floor_cleared(floor_num: int, enemy_name: String)  ## 层胜利，敌人被击败
 signal tower_victory
@@ -52,15 +54,21 @@ var _auto_advance: bool = true
 var _used_elite_count: int = 0
 ## 随机数生成器
 var _rng := RandomNumberGenerator.new()
+var run_seed: int = randi()
 ## 额外注入 setup_game 的配置（联机时覆盖 auto_rps 等，双端保持一致）
 var config_overrides: Dictionary = {}
 
-func _ready() -> void:
-	_rng.randomize()
-
-## 设置随机种子（测试用）
+## 按楼层独立生成，重连和读档不需要模拟前面的战斗。
 func set_seed(seed_val: int) -> void:
+	run_seed = seed_val
 	_rng.seed = seed_val
+
+static func shuffle_with(values: Array, rng: RandomNumberGenerator) -> void:
+	for i in range(values.size()-1,0,-1):
+		var j := rng.randi_range(0,i)
+		var item = values[i]
+		values[i] = values[j]
+		values[j] = item
 
 # ============================================================
 #  层类型判定
@@ -121,7 +129,7 @@ func _generate_small_enemies(floor_num: int) -> Array[CharacterData]:
 	var count: int = _rng.randi_range(min_count, max_count)
 
 	var pool := _get_pool_indices(cycle)
-	pool.shuffle()
+	shuffle_with(pool,_rng)
 
 	var result: Array[CharacterData] = []
 	for i in range(min(count, pool.size())):
@@ -132,6 +140,7 @@ func _generate_small_enemies(floor_num: int) -> Array[CharacterData]:
 			var hp_bonus := get_small_enemy_hp_bonus(floor_num)
 			if hp_bonus > 0:
 				var boosted := char_data.duplicate(false) as CharacterData
+				boosted.template_path = char_data.resource_path
 				boosted.max_hp = char_data.max_hp + hp_bonus
 				result.append(boosted)
 			else:
@@ -176,7 +185,7 @@ func _arrange_enemy_positions(enemies: Array[CharacterData]) -> Array[CharacterD
 		return enemies
 	# 30%概率完全随机站位
 	if _rng.randf() < 0.3:
-		enemies.shuffle()
+		shuffle_with(enemies,_rng)
 		return enemies
 	# 分为远程组和近战组
 	var ranged: Array[CharacterData] = []
@@ -190,8 +199,8 @@ func _arrange_enemy_positions(enemies: Array[CharacterData]) -> Array[CharacterD
 	if ranged.is_empty() or melee.is_empty():
 		return enemies
 	# 各组随机打乱
-	ranged.shuffle()
-	melee.shuffle()
+	shuffle_with(ranged,_rng)
+	shuffle_with(melee,_rng)
 	# 近战分前后两半：前半放数组头部，后半（逆序）放数组尾部
 	var front_count: int = ceili(float(melee.size()) / 2.0)
 	var front_melee: Array[CharacterData] = melee.slice(0, front_count)
@@ -226,7 +235,7 @@ func _generate_small_enemies_with_indices(indices: Array[int]) -> Array[Characte
 # ============================================================
 
 ## 开始闯关：传入队伍配置（1-3人，每项含角色与控制者类型）
-func start_tower(party: Array) -> void:
+func start_tower(party: Array, initial_floor := 1) -> void:
 	if party.is_empty():
 		return
 	_party.clear()
@@ -235,8 +244,8 @@ func start_tower(party: Array) -> void:
 			_party.append(entry)
 	if _party.is_empty():
 		return
-	_current_floor = 0
-	_used_elite_count = 0
+	_current_floor = clampi(initial_floor,1,MAX_FLOORS)-1
+	_used_elite_count = _current_floor / 4
 	_running = true
 	_dialogue_data = TowerDialogueData.new()
 	_start_first_floor()
@@ -255,6 +264,7 @@ func _start_next_floor_impl() -> void:
 		tower_victory.emit()
 		return
 	_current_floor += 1
+	_rng.seed = run_seed + _current_floor*7919
 
 	# 生成本层敌人
 	var enemies: Array[CharacterData] = []
@@ -317,15 +327,34 @@ func _start_next_floor_impl() -> void:
 
 	var cfg := { "players": players, "tower_mode": true }
 	cfg.merge(config_overrides, true)
-	GameManager.setup_game(cfg)
-	GameManager.game_over.connect(_on_game_over, CONNECT_ONE_SHOT)
+	battle.setup_game(cfg)
+	if not battle.game_over.is_connected(_on_game_over):
+		battle.game_over.connect(_on_game_over)
 	floor_changed.emit(_current_floor, _current_enemy_name)
+
+func accumulate_totals(stats: Dictionary, record: MatchRecord) -> void:
+	if not record:
+		return
+	for pid in _party.size():
+		var ps: PlayerMatchStats = record.player_stats.get(pid)
+		if not ps:
+			continue
+		# 同名角色可在同一队中出现，用初始位置区分。
+		if not stats.has(pid):
+			stats[pid] = {"char_name":_party[pid].character.character_name,"is_human":ps.is_human,
+				"damage_dealt":0.0,"damage_taken":0.0,"damage_blocked":0.0,"healing":0.0,"win_count":0}
+		var row: Dictionary = stats[pid]
+		row.damage_dealt += ps.total_damage_dealt
+		row.damage_taken += ps.total_damage_taken
+		row.damage_blocked += ps.total_damage_blocked
+		row.healing += ps.total_healing
+		row.win_count += ps.win_count
 
 ## 每层对局结束：存活队伍判定胜负
 func _on_game_over(_winner_id: int, _record: MatchRecord) -> void:
 	if not _running:
 		return
-	var alive := GameManager.get_alive_players()
+	var alive := battle.get_alive_players()
 	if alive.size() > 0 and alive[0].team_id == 1:
 		# 玩家队存活 → 层胜利
 		floor_cleared.emit(_current_floor, _current_enemy_name)

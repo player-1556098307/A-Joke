@@ -59,7 +59,7 @@ script = ExtResource("2_skill")
 skill_name = "Around Caliburn"
 description = "消耗3个气，选择任意一名玩家（含自己/队友），使其获得圣盾（全挡护盾）+ 下一次造成的伤害翻倍。"
 energy_cost = 3
-min_range = 1
+min_range = 0
 max_range = 999
 effects = Array[ExtResource("1_effect")]([SubResource("SE_ac")])
 

@@ -17,8 +17,13 @@ const DEFAULT_SFX_ENABLED: bool = true
 var gesture_timeout: int = DEFAULT_GESTURE_TIMEOUT
 ## AI决策速度：fast=0.3s / medium=1.0s / slow=2.0s
 var ai_speed: String = DEFAULT_AI_SPEED
-## 动画播放速度倍率（通过 Engine.time_scale 实现）
+## 只改变演出，回合时钟保持真实秒数。
 var anim_speed: float = DEFAULT_ANIM_SPEED
+var reduced_fx := false
+const DEFAULT_VOLUMES := {"music":0.60, "effects":0.75, "ambience":0.44, "voice":0.45}
+var volumes := DEFAULT_VOLUMES.duplicate()
+var server_address := ""
+var room_limits := RoomTurns.DEFAULTS.duplicate()
 ## 是否全屏
 var fullscreen: bool = DEFAULT_FULLSCREEN
 ## 是否启用音效
@@ -29,7 +34,6 @@ const SAVE_PATH = "user://settings.cfg"
 func _ready() -> void:
 	load_settings()
 	apply_fullscreen()
-	Engine.time_scale = anim_speed
 
 ## 保存当前设置到文件
 func save_settings() -> void:
@@ -39,6 +43,11 @@ func save_settings() -> void:
 	cfg.set_value("gameplay", "anim_speed", anim_speed)
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("audio", "sfx_enabled", sfx_enabled)
+	cfg.set_value("display","reduced_fx",reduced_fx)
+	cfg.set_value("network","server",server_address)
+	cfg.set_value("network","limits",room_limits)
+	for key in volumes:
+		cfg.set_value("audio",key,volumes[key])
 	cfg.save(SAVE_PATH)
 
 ## 从文件加载设置，文件不存在时使用默认值
@@ -51,9 +60,16 @@ func load_settings() -> void:
 	anim_speed      = cfg.get_value("gameplay", "anim_speed",      DEFAULT_ANIM_SPEED)
 	fullscreen      = cfg.get_value("display",  "fullscreen",      DEFAULT_FULLSCREEN)
 	sfx_enabled     = cfg.get_value("audio",    "sfx_enabled",     DEFAULT_SFX_ENABLED)
+	reduced_fx      = cfg.get_value("display","reduced_fx",false)
+	server_address  = cfg.get_value("network","server","")
+	room_limits = RoomTurns.normalize(cfg.get_value("network","limits",{}))
+	for key in volumes:
+		volumes[key] = clampf(cfg.get_value("audio",key,DEFAULT_VOLUMES[key]),0.0,1.0)
 
 ## 根据设置切换全屏/窗口模式
 func apply_fullscreen() -> void:
+	if OS.has_feature("mobile") or DisplayServer.get_name() == "headless":
+		return
 	if fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	else:

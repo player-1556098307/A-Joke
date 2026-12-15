@@ -40,9 +40,10 @@ func _process(delta: float) -> void:
 		var pulse := _glow_base_a + 0.04 * sin(_glow_timer * 2.0)
 		_glow.self_modulate.a = pulse
 	if _phase == "fade_in":
-		_elapsed += delta
+		_elapsed += delta*SettingsManager.anim_speed
 		var alpha := clampf(_elapsed / _fade_duration, 0.0, 1.0)
-		_overlay.color = Color(C_BG, alpha)
+		modulate.a = alpha
+		_overlay.color = Color(C_BG,0.42)
 		if alpha >= 1.0:
 			_phase = "hold"
 			_elapsed = 0.0
@@ -50,7 +51,7 @@ func _process(delta: float) -> void:
 			_enemy_label.visible = true
 			_subtitle_label.visible = not _has_dialogue
 	elif _phase == "hold" and not _has_dialogue:
-		_elapsed += delta
+		_elapsed += delta*SettingsManager.anim_speed
 		if _elapsed >= _hold_duration:
 			_fade_out()
 
@@ -63,7 +64,8 @@ func start(floor_num: int, enemy_name: String, dialogue_data: Dictionary = {}) -
 	visible = true
 	_phase = "fade_in"
 	_elapsed = 0.0
-	_overlay.color = Color(C_BG, 0.0)
+	modulate.a = 0.0
+	_overlay.color = Color(C_BG,0.42)
 	_floor_label.visible = false
 	_enemy_label.visible = false
 	_subtitle_label.visible = false
@@ -88,7 +90,7 @@ func start(floor_num: int, enemy_name: String, dialogue_data: Dictionary = {}) -
 func _fade_out() -> void:
 	_phase = "fade_out"
 	var tween := create_tween()
-	tween.tween_property(_overlay, "color", Color(C_BG, 0.0), 0.5)
+	tween.tween_property(self,"modulate:a",0.0,0.28/SettingsManager.anim_speed)
 	tween.tween_callback(func():
 		visible = false
 		_phase = "done"
@@ -101,6 +103,7 @@ func _wait_for_phase(target: String) -> void:
 
 func _build_ui() -> void:
 	# 全屏黑色遮罩
+	SkyTheme.backdrop(self,"res://assets/sky/tower_entry.png",Color("#a892b7"))
 	_overlay = ColorRect.new()
 	_overlay.color = Color(C_BG, 0.0)
 	_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -108,7 +111,7 @@ func _build_ui() -> void:
 
 	# 神官立绘（全屏背景，半透明，对话时淡入淡出）
 	_portrait = TextureRect.new()
-	var tex: Texture2D = load("res://resources/portraits/metatron_gate.png")
+	var tex: Texture2D = load("res://assets/sky/gatekeeper.png")
 	if tex:
 		_portrait.texture = tex
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -161,7 +164,12 @@ func _build_ui() -> void:
 	_subtitle_label.add_theme_color_override("font_color", C_TEXT_DIM)
 	_subtitle_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_subtitle_label.anchor_left = 0.0; _subtitle_label.anchor_right = 1.0
-	_subtitle_label.offset_top = 490.0; _subtitle_label.offset_bottom = 510.0
+	_subtitle_label.anchor_top = 0.88
+	_subtitle_label.anchor_bottom = 0.94
+	for label in [_floor_label,_enemy_label,_subtitle_label]:
+		label.add_theme_font_override("font",SkyTheme.font(700,true))
+		label.add_theme_color_override("font_outline_color",SkyTheme.NIGHT)
+		label.add_theme_constant_override("outline_size",5)
 	_subtitle_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_subtitle_label.visible = false
 	add_child(_subtitle_label)

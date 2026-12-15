@@ -3,13 +3,7 @@
 extends Control
 
 ## ---- 配色 ----
-const C_BG       := Color("#12100D")
-const C_PANEL_BG := Color("#1C1915")
-const C_BORDER   := Color("#3A342A")
 const C_GOLD     := Color("#FAC775")
-const C_TEXT     := Color("#E8E2D5")
-const C_TEXT_DIM := Color("#9A9182")
-
 var _dialogue_box: DialogueBox
 var _enter_btn: Button
 var _back_btn: Button
@@ -42,17 +36,11 @@ func _ready() -> void:
 	_start_dialogue()
 
 func _build_ui() -> void:
-	# 全屏暗色背景（仅视觉，不拦截鼠标）
-	var bg := ColorRect.new()
-	bg.color = C_BG
-	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	bg.show_behind_parent = true
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
+	SkyTheme.backdrop(self,"res://assets/sky/tower_entry.png",Color("#d4cbe2"))
 
 	# 神官立绘（全屏背景，半透明，对话时淡入淡出）
 	_portrait = TextureRect.new()
-	var tex: Texture2D = load("res://resources/portraits/metatron_gate.png")
+	var tex: Texture2D = load("res://assets/sky/gatekeeper.png")
 	if tex:
 		_portrait.texture = tex
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -72,42 +60,24 @@ func _build_ui() -> void:
 	_glow.z_index = 0
 	add_child(_glow)
 
-	# 返回按钮（左上角）
-	_back_btn = Button.new()
-	_back_btn.text = "← 返回"
-	_back_btn.focus_mode = Control.FOCUS_NONE
-	_back_btn.custom_minimum_size = Vector2(90, 30)
-	_back_btn.anchor_left = 0.0; _back_btn.anchor_top = 0.0
-	_back_btn.offset_left = 16.0; _back_btn.offset_top = 14.0
-	_back_btn.offset_right = 106.0; _back_btn.offset_bottom = 44.0
-	_back_btn.z_index = 100
-	_back_btn.add_theme_stylebox_override("normal", _make_flat(Color("#2A2A28"), Color("#3A342A"), 1, 6))
-	_back_btn.add_theme_stylebox_override("hover", _make_flat(Color("#3A342A"), Color("#5A4E38"), 1, 6))
-	_back_btn.add_theme_color_override("font_color", Color("#C9A84C"))
-	_back_btn.add_theme_font_size_override("font_size", 11)
+	_back_btn = SkyTheme.button(self,"返回")
 	_back_btn.pressed.connect(func(): SceneManager.go_to("res://scenes/tower/tower_select.tscn"))
-	add_child(_back_btn)
-
-	# 进入尖塔按钮（对话结束后显示）
-	_enter_btn = Button.new()
-	_enter_btn.text = "进入尖塔"
-	_enter_btn.visible = false
-	_enter_btn.focus_mode = Control.FOCUS_NONE
-	_enter_btn.custom_minimum_size = Vector2(150, 36)
-	_enter_btn.add_theme_font_size_override("font_size", 14)
-	_enter_btn.anchor_left = 0.5; _enter_btn.anchor_top = 0.0; _enter_btn.anchor_right = 0.5
-	_enter_btn.offset_left = -75.0; _enter_btn.offset_right = 75.0
-	_enter_btn.offset_top = 474.0; _enter_btn.offset_bottom = 510.0
-	_enter_btn.add_theme_stylebox_override("normal", _make_flat(Color("#2A5A3A"), Color("#2C2C2A"), 3, 8))
-	_enter_btn.add_theme_stylebox_override("hover", _make_flat(Color("#3B6D11"), Color("#2C2C2A"), 3, 8))
+	_enter_btn = SkyTheme.button(self,"进入尖塔",true,18)
+	_enter_btn.hide()
 	_enter_btn.pressed.connect(_on_enter)
-	add_child(_enter_btn)
+	resized.connect(_layout)
+	_layout()
 
 	# DialogueBox 组件
 	_dialogue_box = DialogueBox.new()
 	add_child(_dialogue_box)
 	_dialogue_box.dialogue_finished.connect(_on_dialogue_finished)
 	_dialogue_box.line_shown.connect(_on_line_shown)
+
+func _layout() -> void:
+	var r := SkyTheme.safe_area(size).grow(-17)
+	SkyTheme.place(_back_btn,r.position.x,r.position.y,82,42)
+	SkyTheme.place(_enter_btn,r.get_center().x-130,r.end.y-81,260,54)
 
 func _on_line_shown(speaker: String, _text: String, _index: int) -> void:
 	# 梅塔特隆说话时立绘淡入，否则淡出
@@ -119,8 +89,8 @@ func _on_line_shown(speaker: String, _text: String, _index: int) -> void:
 func _fade_portrait(visible_in: bool) -> void:
 	if _portrait == null or not is_instance_valid(_portrait):
 		return
-	var target_a := 0.8 if visible_in else 0.0
-	_glow_base_a = 0.15 if visible_in else 0.0
+	var target_a := 0.92 if visible_in else 0.0
+	_glow_base_a = 0.035 if visible_in else 0.0
 	var tw := create_tween()
 	tw.tween_property(_portrait, "self_modulate:a", target_a, 0.5).set_trans(Tween.TRANS_SINE)
 	# 光晕基础透明度由 _process 叠加脉冲后实时驱动
@@ -235,9 +205,3 @@ func _on_dialogue_finished() -> void:
 
 func _on_enter() -> void:
 	SceneManager.go_to("res://scenes/tower/tower_battle.tscn")
-
-func _make_flat(bg: Color, bdr: Color, bw: int, radius: int) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg; s.border_color = bdr
-	s.set_border_width_all(bw); s.set_corner_radius_all(radius)
-	return s

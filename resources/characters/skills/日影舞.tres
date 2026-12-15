@@ -12,8 +12,9 @@ target = 0
 [resource]
 script = ExtResource("2_skill")
 skill_name = "日影舞"
-description = "消耗3个幻影与3点气，对任意玩家分配4段斩击（每段2点伤害），每段可独立指定目标（可重复），目标死亡自动顺延到下一存活玩家。"
+description = "消耗3个幻影与3点气，对敌方分配4段斩击（每段2点伤害），每段可独立指定目标（可重复），目标死亡自动顺延到下一名可选敌方角色。"
 energy_cost = 3
+phantom_cost = 3
 min_range = 1
 max_range = 999
 effects = Array[ExtResource("1_effect")]([SubResource("SE_hiroari_a")])

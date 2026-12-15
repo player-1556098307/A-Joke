@@ -116,7 +116,7 @@ static func apply_action_result(data: Dictionary) -> void:
 			if p:
 				p.ftg_marked_by.clear()
 		"ftg_swap":
-			pass  # UI-only signal, no state change needed
+			GameManager._distance_system.swap_seats(data.swapper_id,data.swapped_id)
 		"ftg_dodge":
 			pass  # UI-only signal, no state change needed
 		"nine_tails_stage_changed":
@@ -144,6 +144,14 @@ static func apply_action_result(data: Dictionary) -> void:
 				p.phantom_count = data.get("count", p.phantom_count)
 		"hiroari_used":
 			pass  # UI-only signal, no state change needed
+		"curtain":
+			var p := GameManager.get_player(data.player_id)
+			if p: p.night_curtain_active = true
+		"dream_end_used":
+			var caster := GameManager.get_player(data.caster_id)
+			var target := GameManager.get_player(data.target_id)
+			if caster: caster.night_curtain_active = false
+			if target: target.damage_double_next = true
 		"backtrack_performed":
 			pass  # 回溯状态恢复由 FULL_STATE_SYNC 处理
 
@@ -153,6 +161,17 @@ static func apply_full_sync(players: Array) -> void:
 		var gm := GameManager.get_player(ps_data["id"])
 		if gm == null:
 			continue
+		for key in NetworkProtocol.TRAITS:
+			if ps_data.has(key):
+				gm.set(key,ps_data[key])
+		gm.control_mode = ps_data.get("control", 0)
+		gm.is_ai_controlled = ps_data.get("delegated", false)
+		gm.damage_double_next = ps_data.get("double", false)
+		gm.sword_forge_unlocked = ps_data.get("forge_unlocked", false)
+		gm.pilgrimage_count = ps_data.get("pilgrimage", 0)
+		gm.night_curtain_active = ps_data.get("night", false)
+		gm.untargetable_turns = ps_data.get("untargetable", 0)
+		gm.max_hp_bonus = ps_data.get("max_hp", gm.character.max_hp) - gm.character.max_hp
 		gm.hp              = ps_data["hp"]
 		gm.energy          = ps_data["energy"]
 		gm.shield          = ps_data["shield"]
@@ -160,19 +179,19 @@ static func apply_full_sync(players: Array) -> void:
 		gm.knockdown_turns = ps_data.get("knockdown", 0)
 		gm.clone_count     = ps_data["clone"]
 		gm.is_alive        = ps_data["alive"]
-		gm.delayed_damages = ps_data.get("delayed_dmg", [])
+		gm.delayed_damages.assign(ps_data.get("delayed_dmg", []))
 		gm.bell_count      = ps_data.get("bell_count", 0)
 		gm.counter_stance  = ps_data.get("counter_stance", false)
 		gm.skill_disabled_turns = ps_data.get("skill_disabled", 0)
-		gm.limited_skills_used = ps_data.get("limited_used", [])
+		gm.limited_skills_used.assign(ps_data.get("limited_used", []))
 		gm.gate_count = ps_data.get("gate_count", 0)
 		gm.invincible_turns = ps_data.get("invincible_turns", 0)
 		gm.burning = ps_data.get("burning", false)
 		gm.berserker = ps_data.get("berserker", false)
 		gm.consecutive_rounds = ps_data.get("consecutive_rounds", 0)
-		gm.lost_skills = ps_data.get("lost_skills", [])
+		gm.lost_skills.assign(ps_data.get("lost_skills", []))
 		gm.ftg_marks = ps_data.get("ftg_marks", 0)
-		gm.ftg_marked_by = ps_data.get("ftg_marked_by", [])
+		gm.ftg_marked_by.assign(ps_data.get("ftg_marked_by", []))
 		gm.nine_tails_stage = ps_data.get("nine_tails_stage", 0)
 		gm.nine_tails_invincible = ps_data.get("nine_tails_invincible", false)
 		gm.max_energy = ps_data.get("max_energy", 999)
@@ -184,13 +203,14 @@ static func apply_full_sync(players: Array) -> void:
 		gm.projected_skill = load(proj_path) as SkillData if proj_path != "" else null
 		gm.projected_used_this_round = ps_data.get("projected_used_this_round", 0) > 0
 		gm.binding_field_turns = ps_data.get("binding_field_turns", 0)
-		gm.binding_field_targets = ps_data.get("binding_field_targets", [])
+		gm.binding_field_targets.assign(ps_data.get("binding_field_targets", []))
 		gm.binding_field_force_win = ps_data.get("binding_field_force_win", 0) > 0
 		gm.binding_field_skills.clear()
 		for bf_path in ps_data.get("binding_field_skills_path", []):
 			var bf_res := load(bf_path) as SkillData
 			if bf_res:
 				gm.binding_field_skills.append(bf_res)
+		gm.unlocked_skills.clear()
 		for path in ps_data.get("unlocked_skills", []):
 			var skill_res := load(path) as SkillData
 			if skill_res and not gm.unlocked_skills.has(skill_res):

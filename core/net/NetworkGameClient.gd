@@ -14,13 +14,20 @@ signal high_latency_notice(player_id: int, ms: int)
 signal game_over_received(winner_id: int, match_data: Dictionary)
 signal state_hash_received(hash_val: int)
 signal end_phase_bell_received(player_id: int, bell_count: int)
-signal end_phase_result_received(player_id: int, use_bell: bool)
+signal glory_received(pid: int, target: int)
+signal interrupt_received(pid: int, target: int, limit: int)
+signal takeover_received(pid: int, target: int)
+signal odd_even_received(choices: Dictionary, winners: Array[int], draw: bool)
+signal prompt_received(seconds: float)
+signal cheer_received(pid: int, message: String)
+signal control_received(pid: int, mode: int, delegated: bool)
 signal ftg_intercept_received(target_id: int, attacker_id: int, marked_player_ids: Array[int], attacker_is_marked: bool)
 signal rasengan_counter_received(target_id: int, attacker_id: int, minato_energy: int)
 signal project_skill_received(player_id: int, target_ids: Array[int])
 signal phantom_dodge_received(player_id: int, attacker_id: int)
 signal backtrack_received(player_id: int)
 signal hiroari_received(player_id: int, target_ids: Array[int])
+signal curtain_received(player_id: int)
 signal dream_end_received(player_id: int, target_ids: Array[int])
 signal lake_blessing_received(player_id: int, target_ids: Array[int])
 signal sword_forge_received(player_id: int, skill_names: Array[String], attack_target_ids: Array[int])
@@ -36,6 +43,13 @@ var my_player_id: int = -1
 var reconnect_token: String = ""
 var room_id: String = ""
 
+var reward_floor := -1
+var reward_remaining := 0.0
+var tower_stats := {}
+var tower_frame := {}
+var ticket := -1
+var kind := ""
+var frame: Dictionary = {}
 var _latency_monitor  # LatencyMonitor
 
 func _ready() -> void:
@@ -51,17 +65,30 @@ func server_broadcast(op: int, data: Dictionary) -> void:
 	match op:
 		NetworkProtocol.SrvOp.GESTURE_DECIDED:
 			gesture_decided.emit(data.get("player_id", -1))
-		NetworkProtocol.SrvOp.PHASE_ENTER:
-			phase_changed.emit(data.get("phase", 0), data)
+		NetworkProtocol.SrvOp.PHASE_ENTER, NetworkProtocol.SrvOp.FULL_STATE_SYNC:
+			frame = data
+			ticket = data["ticket"]
+			kind = data["kind"]
+			if data.has("players"):
+				full_state_received.emit(data.players, data.phase, data.round)
+			phase_changed.emit(data.phase, data)
+		NetworkProtocol.SrvOp.CHAT_MESSAGE:
+			cheer_received.emit(data.sender_id,data.message)
+		NetworkProtocol.SrvOp.CONTROL:
+			control_received.emit(data.pid, data.mode, data.delegated)
+		NetworkProtocol.SrvOp.ODD_EVEN:
+			var winners: Array[int] = []
+			winners.assign(data.winners)
+			odd_even_received.emit(data.choices, winners, data.draw)
+		NetworkProtocol.SrvOp.DECISION:
+			ticket = data.ticket
+			kind = data.kind
+			prompt_received.emit(data.remaining)
+			_prompt(data.actor, data.args)
 		NetworkProtocol.SrvOp.GESTURES_REVEALED:
 			gestures_revealed.emit(data.get("gestures", {}), data.get("result", {}))
 		NetworkProtocol.SrvOp.ACTION_RESULT:
 			action_result.emit(data)
-		NetworkProtocol.SrvOp.FULL_STATE_SYNC:
-			full_state_received.emit(
-				data.get("players", []),
-				data.get("phase", 0),
-				data.get("round", 0))
 		NetworkProtocol.SrvOp.PLAYER_DISCONNECTED:
 			player_disconnected_notice.emit(data.get("player_id", -1))
 		NetworkProtocol.SrvOp.PLAYER_RECONNECTED:
@@ -72,49 +99,8 @@ func server_broadcast(op: int, data: Dictionary) -> void:
 			game_over_received.emit(data.get("winner_id", -1), data.get("match_record", {}))
 		NetworkProtocol.SrvOp.STATE_HASH:
 			state_hash_received.emit(data.get("hash", 0))
-		NetworkProtocol.SrvOp.END_PHASE_BELL:
-			end_phase_bell_received.emit(data.get("player_id", -1), data.get("bell_count", 0))
-		NetworkProtocol.SrvOp.END_PHASE_RESULT:
-			end_phase_result_received.emit(data.get("player_id", -1), data.get("use_bell", false))
-		NetworkProtocol.SrvOp.FTG_INTERCEPT:
-			ftg_intercept_received.emit(
-				data.get("target_id", -1),
-				data.get("attacker_id", -1),
-				data.get("marked_player_ids", []),
-				data.get("attacker_is_marked", false))
-		NetworkProtocol.SrvOp.FTG_COUNTER_CONFIRM:
-			rasengan_counter_received.emit(
-				data.get("target_id", -1),
-				data.get("attacker_id", -1),
-				data.get("minato_energy", 0))
-		NetworkProtocol.SrvOp.PROJECT_SKILL_REQUIRED:
-			project_skill_received.emit(
-				data.get("player_id", -1),
-				data.get("target_ids", []))
-		NetworkProtocol.SrvOp.PHANTOM_DODGE_REQUIRED:
-			phantom_dodge_received.emit(
-				data.get("player_id", -1),
-				data.get("attacker_id", -1))
-		NetworkProtocol.SrvOp.BACKTRACK_REQUIRED:
-			backtrack_received.emit(data.get("player_id", -1))
-		NetworkProtocol.SrvOp.HIROARI_REQUIRED:
-			hiroari_received.emit(
-				data.get("player_id", -1),
-				data.get("target_ids", []))
-		NetworkProtocol.SrvOp.DREAM_END_REQUIRED:
-			dream_end_received.emit(
-				data.get("player_id", -1),
-				data.get("target_ids", []))
-		NetworkProtocol.SrvOp.LAKE_BLESSING_REQUIRED:
-			lake_blessing_received.emit(
-				data.get("player_id", -1),
-				data.get("target_ids", []))
-		NetworkProtocol.SrvOp.SWORD_FORGE_REQUIRED:
-			sword_forge_received.emit(
-				data.get("player_id", -1),
-				data.get("skill_names", []),
-				data.get("attack_target_ids", []))
 		NetworkProtocol.SrvOp.TOWER_FLOOR_START:
+			tower_frame = data
 			tower_floor_start_received.emit(
 				data.get("floor", 0),
 				data.get("enemy_name", ""),
@@ -123,6 +109,8 @@ func server_broadcast(op: int, data: Dictionary) -> void:
 		NetworkProtocol.SrvOp.TOWER_FLOOR_CLEARED:
 			tower_floor_cleared_received.emit(data.get("floor", 0))
 		NetworkProtocol.SrvOp.TOWER_REWARD_OFFER:
+			reward_floor = data.floor
+			reward_remaining = data.remaining
 			tower_reward_offer_received.emit(
 				data.get("player_index", -1),
 				data.get("char_name", ""),
@@ -132,13 +120,42 @@ func server_broadcast(op: int, data: Dictionary) -> void:
 				data.get("player_index", -1),
 				data.get("buff", {}))
 		NetworkProtocol.SrvOp.TOWER_RUN_ENDED:
+			tower_stats = data.get("stats",{})
 			tower_run_ended_received.emit(data.get("victory", false), data.get("floor", 0))
 		NetworkProtocol.SrvOp.TOWER_RUN_SYNC:
+			tower_frame = data
 			tower_run_sync_received.emit(
 				data.get("floor", 0),
 				data.get("enemy_name", ""),
 				data.get("seed", 0),
 				data.get("buffs_per_player", []))
+
+func _prompt(pid: int, args: Array) -> void:
+	var ids: Array[int] = []
+	match kind:
+		"bell": end_phase_bell_received.emit(pid, args[0])
+		"glory": glory_received.emit(pid, args[0])
+		"takeover": takeover_received.emit(pid, args[0])
+		"counter": rasengan_counter_received.emit(pid, args[0], args[1])
+		"ftg":
+			ids.assign(args[1])
+			ftg_intercept_received.emit(pid, args[0], ids, args[2])
+		"dodge": phantom_dodge_received.emit(pid, args[0])
+		"hiano": interrupt_received.emit(pid, args[0], args[1])
+		"backtrack": backtrack_received.emit(pid)
+		"curtain": curtain_received.emit(pid)
+		"forge":
+			var names: Array[String] = []
+			names.assign(args[0])
+			ids.assign(args[1])
+			sword_forge_received.emit(pid, names, ids)
+		"project", "hiroari", "dream", "lake":
+			ids.assign(args[0])
+			match kind:
+				"project": project_skill_received.emit(pid, ids)
+				"hiroari": hiroari_received.emit(pid, ids)
+				"dream": dream_end_received.emit(pid, ids)
+				"lake": lake_blessing_received.emit(pid, ids)
 
 ## 服务器调用：确认加入成功，返回 token 和 player_id
 @rpc("authority", "reliable")
@@ -160,46 +177,67 @@ func server_pong(client_ts: float) -> void:
 # 客户端发送输入
 # ─────────────────────────────────────────────────────────────
 
+func _input_to_host(command: String, values: Array) -> void:
+	if ticket >= 0 and command == kind:
+		rpc_id(1, "client_input", ticket, command, values)
+
+func submit_odd_even(palm: bool) -> void:
+	_input_to_host("palm",[palm])
+
 func submit_gesture(gesture: PlayerState.Gesture) -> void:
-	rpc_id(1, "client_submit_gesture", gesture)  # 1 = server peer_id
+	_input_to_host("tiebreak" if kind == "tiebreak" else "gesture", [gesture])
 
 func submit_action(action: PlayerState.ActionType, skill_index: int, target_id: int, hp_paid: int = 0) -> void:
-	print("[NetClient] submit_action action=%d skill_index=%d target_id=%d hp_paid=%d -> sending to host" % [action, skill_index, target_id, hp_paid])
-	rpc_id(1, "client_submit_action", action, skill_index, target_id, hp_paid)
+	_input_to_host("action", [action, skill_index, target_id, hp_paid])
 
-func submit_bell_decision(player_id: int, use_bell: bool) -> void:
-	rpc_id(1, "client_submit_bell_decision", player_id, use_bell)
+func set_control_mode(mode: int) -> void:
+	rpc_id(1, "client_control", mode)
 
-func submit_ftg_intercept(player_id: int, choice: int, swap_target_id: int = -1) -> void:
-	rpc_id(1, "client_submit_ftg_intercept", player_id, choice, swap_target_id)
+func submit_bell_decision(_pid: int, use_bell: bool) -> void:
+	_input_to_host("bell", [use_bell])
 
-func submit_rasengan_counter(player_id: int, use_counter: bool) -> void:
-	rpc_id(1, "client_submit_rasengan_counter", player_id, use_counter)
+func submit_ftg_intercept(_pid: int, choice: int, swap_target_id: int = -1) -> void:
+	_input_to_host("ftg", [choice, swap_target_id])
 
-func submit_project_skill(player_id: int, target_id: int, skill_path: String) -> void:
-	rpc_id(1, "client_submit_project_skill", player_id, target_id, skill_path)
+func submit_rasengan_counter(_pid: int, use_counter: bool) -> void:
+	_input_to_host("counter", [use_counter])
 
-func submit_phantom_dodge(player_id: int, dodge: bool) -> void:
-	rpc_id(1, "client_submit_phantom_dodge", player_id, dodge)
+func submit_project_skill(_pid: int, target_id: int, skill_path: String) -> void:
+	_input_to_host("project", [target_id, skill_path])
 
-func submit_backtrack_decision(player_id: int, use_backtrack: bool) -> void:
-	rpc_id(1, "client_submit_backtrack_decision", player_id, use_backtrack)
+func submit_phantom_dodge(_pid: int, dodge: bool) -> void:
+	_input_to_host("dodge", [dodge])
 
-func submit_hiroari_targets(player_id: int, targets: Array[int]) -> void:
-	rpc_id(1, "client_submit_hiroari_targets", player_id, targets)
+func submit_backtrack_decision(_pid: int, use_backtrack: bool) -> void:
+	_input_to_host("backtrack", [use_backtrack])
 
-func submit_dream_end(caster_id: int, target_id: int) -> void:
-	rpc_id(1, "client_submit_dream_end", caster_id, target_id)
+func submit_hiroari_targets(_pid: int, targets: Array[int]) -> void:
+	_input_to_host("hiroari", targets)
 
-func submit_lake_blessing(caster_id: int, target_id: int) -> void:
-	rpc_id(1, "client_submit_lake_blessing", caster_id, target_id)
+func submit_hiano_interrupt(_pid: int, after: int) -> void:
+	_input_to_host("hiano", [after])
 
-func submit_sword_forge(target_id: int, skill_index: int, attack_target_id: int) -> void:
-	rpc_id(1, "client_submit_sword_forge", target_id, skill_index, attack_target_id)
+func submit_glory_decision(use: bool) -> void:
+	_input_to_host("glory", [use])
+
+func submit_takeover(use: bool) -> void:
+	_input_to_host("takeover", [use])
+
+func submit_night_curtain(enable: bool) -> void:
+	_input_to_host("curtain",[enable])
+
+func submit_dream_end(_pid: int, target_id: int) -> void:
+	_input_to_host("dream", [target_id])
+
+func submit_lake_blessing(_pid: int, target_id: int) -> void:
+	_input_to_host("lake", [target_id])
+
+func submit_sword_forge(_pid: int, skill_index: int, target_id: int) -> void:
+	_input_to_host("forge", [skill_index, target_id])
 
 ## 塔模式：提交本角色的祝福选择
 func submit_reward_pick(player_index: int, buff: Dictionary) -> void:
-	rpc_id(1, "client_submit_reward_pick", player_index, buff)
+	rpc_id(1, "client_submit_reward_pick", player_index, {"id":buff.id, "floor":reward_floor})
 
 func send_ping() -> void:
 	rpc_id(1, "client_ping", Time.get_unix_time_from_system())
@@ -211,11 +249,11 @@ func client_ping(_ts: float) -> void:
 	pass
 
 @rpc("any_peer", "reliable")
-func client_submit_gesture(_gesture: int) -> void:
+func client_input(_stamp: int, _kind: String, _args: Array) -> void:
 	pass
 
 @rpc("any_peer", "reliable")
-func client_submit_action(_action: int, _skill_index: int, _target_id: int, _hp_paid: int = 0) -> void:
+func client_control(_mode: int) -> void:
 	pass
 
 @rpc("any_peer", "reliable")
@@ -232,46 +270,6 @@ func client_request_sync() -> void:
 
 @rpc("any_peer", "reliable")
 func client_send_chat(_message: String) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_bell_decision(_player_id: int, _use_bell: bool) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_ftg_intercept(_player_id: int, _choice: int, _swap_target_id: int) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_rasengan_counter(_player_id: int, _use_counter: bool) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_project_skill(_player_id: int, _target_id: int, _skill_path: String) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_phantom_dodge(_player_id: int, _dodge: bool) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_backtrack_decision(_player_id: int, _use_backtrack: bool) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_hiroari_targets(_player_id: int, _targets: Array[int]) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_dream_end(_caster_id: int, _target_id: int) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_lake_blessing(_caster_id: int, _target_id: int) -> void:
-	pass
-
-@rpc("any_peer", "reliable")
-func client_submit_sword_forge(_target_id: int, _skill_index: int, _attack_target_id: int) -> void:
 	pass
 
 @rpc("any_peer", "reliable")

@@ -128,40 +128,59 @@ func decide_action(
 			continue
 		if skill.is_limited and skill.skill_name in player.limited_skills_used:
 			continue
-		if _has_valid_target(player, skill, others, distance_system):
+		if skill.skill_name in ["治疗","恢复"] and player.hp > player.get_max_hp()*.35:
+			continue
+		if ActionRules.available(player, skill, all_alive, distance_system):
 			usable.append({ "index": i, "skill": skill })
 
 	if usable.size() > 0:
-		var chosen: Dictionary = usable[randi() % usable.size()]
+		# 若下一次聚气可换来更强的打击，保留一部分回合攒气；已有斩杀机会时直接出手。
+		var finish := false
+		var best := 0.0
+		var power := 2.0 if player.damage_double_next else 1.0
+		for move in usable:
+			var damage := _skill_damage(move.skill)
+			best = maxf(best,damage)
+			if damage>0 and others.any(func(p): return p.hp+maxi(0,p.shield)<=damage*power and ActionRules.target_issue(player,move.skill,p,distance_system).is_empty()):
+				finish = true
+		# 组队围攻最后一个敌人时，不放弃已经能打出的伤害。
+		var last_opponent := player.team_id != 0 and others.size()==1
+		var blocked := others.size()==1 and others[0].shield>=best*power
+		if best>0 and not finish and (blocked or (not last_opponent and player.hp>2 and randf()<.64)):
+			for next in all_skills:
+				if next.is_passive or next.energy_cost!=player.energy+1 or _skill_damage(next)<=best:
+					continue
+				# 恰好打空可反复获得的护盾时，不值得额外等待一回合。
+				if blocked and _skill_damage(next)*power==others[0].shield: continue
+				if next.is_limited and next.skill_name in player.limited_skills_used:
+					continue
+				if next.ftg_cost>player.ftg_marks or next.phantom_cost>player.phantom_count or next.bell_cost>player.bell_count:
+					continue
+				if others.any(func(p): return ActionRules.target_issue(player,next,p,distance_system).is_empty()):
+					return _charge()
+		var hits := usable.filter(func(m): return _skill_damage(m.skill)>=best and best>0)
+		var chosen: Dictionary = hits.pick_random() if not hits.is_empty() and (finish or player.hp>2) else usable.pick_random()
 		var skill: SkillData   = chosen["skill"]
 		var skill_index: int   = chosen["index"]
 		var target_id          := -1
 
-		# 需要单一目标的技能（ENEMY_SINGLE 或 ALLY_OR_SELF），随机选一个合法目标
-		var needs_single_target := false
-		var is_ally_skill := false
-		for effect in skill.effects:
-			if effect.target == SkillEffect.EffectTarget.ENEMY_SINGLE:
-				needs_single_target = true
-			elif effect.target == SkillEffect.EffectTarget.ALLY_OR_SELF:
-				needs_single_target = true
-				is_ally_skill = true
-
-		if needs_single_target:
+		if ActionRules.needs_target(skill):
 			var valid: Array[PlayerState] = []
-			# ALLY_OR_SELF 技能可指定任意存活玩家（含自己/队友），用 all_alive
-			var candidate_pool: Array[PlayerState] = all_alive if is_ally_skill else others
-			for other in candidate_pool:
-				if RoundResolver.can_use_skill(player, skill, other, distance_system):
+			for other in all_alive:
+				if ActionRules.target_issue(player, skill, other, distance_system) == "":
 					valid.append(other)
-			if valid.size() > 0:
-				target_id = valid[randi() % valid.size()].player_id
+			if not valid.is_empty():
+				valid.sort_custom(func(a,b): return a.hp<b.hp)
+				target_id = valid[0].player_id
 
 		var result := { "action": PlayerState.ActionType.USE_SKILL, "skill_index": skill_index, "target_id": target_id }
 		_setup_hp_payment_if_needed(player, result)
 		return result
 
 	return { "action": PlayerState.ActionType.CHARGE, "skill_index": -1, "target_id": -1 }
+
+func _charge() -> Dictionary:
+	return {"action":PlayerState.ActionType.CHARGE,"skill_index":-1,"target_id":-1}
 
 ## 判断角色是否为迈特凯（通过技能名判断）
 func _is_might_gai(player: PlayerState) -> bool:
@@ -229,9 +248,20 @@ func _is_oberon(player: PlayerState) -> bool:
 			return true
 	return false
 
-## 奥伯龙专用决策策略
-## 优先级：终极技能（5气限定技，3伤+麻痹）> 仲夏夜之梦（夜幕中1气获得3盾）> 普攻 > 充能
-## 夜之帷幕在准备阶段自动触发，梦之终结在结束阶段自动处理，AI只需决定操作阶段行动
+## 能兑现双倍伤害、限定技或直接击倒时保留攻击。否则趁夜幕蓄气或补盾。
+func wants_curtain(player: PlayerState, living: Array[PlayerState], seats: DistanceSystem) -> bool:
+	if player.knockdown_turns>0 or player.energy==0: return true
+	for skill in player.get_all_skills():
+		var damage := _skill_damage(skill)
+		if damage<=0 or not ActionRules.cost_issue(player,skill).is_empty(): continue
+		var id := _pick_best_target(player,skill,living,seats)
+		if id<0 or id==player.player_id: continue
+		if player.damage_double_next or skill.is_limited: return false
+		for p in living:
+			if p.player_id==id and p.hp+maxi(0,p.shield)<=damage: return false
+	var fairy := "于彼方点缀的梦之童话"
+	return (player.hp<=3 and player.shield==0) or (fairy not in player.limited_skills_used and player.energy<5)
+
 func _decide_oberon_action(
 	player: PlayerState,
 	others: Array[PlayerState],
@@ -241,7 +271,7 @@ func _decide_oberon_action(
 
 	# 1. 终极技能（5气限定技）：3伤+麻痹+免疫下次攻击
 	var fairy_idx := _find_skill_index(all_skills, player, "于彼方点缀的梦之童话")
-	if fairy_idx >= 0 and player.energy >= 5:
+	if not player.night_curtain_active and fairy_idx >= 0 and player.energy >= 5:
 		var target := _pick_best_target(player, all_skills[fairy_idx], others, distance_system)
 		if target >= 0:
 			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": fairy_idx, "target_id": target }
@@ -249,8 +279,8 @@ func _decide_oberon_action(
 	# 2. 仲夏夜之梦（夜幕中可用，1气获得3盾）：低血或受威胁时使用
 	var midsummer_idx := _find_skill_index(all_skills, player, "仲夏夜之梦")
 	if midsummer_idx >= 0 and player.energy >= 1 and player.night_curtain_active:
-		# 低血（<=3）或无护盾时防御性使用
-		if player.hp <= 3 or player.shield <= 0:
+		# 护盾不叠加，血量危险且护盾已破才补盾。
+		if player.hp <= 3 and player.shield == 0 and not player.damage_double_next:
 			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": midsummer_idx, "target_id": player.player_id }
 
 	# 3. 普攻：夜幕状态下伤害归零（但可用于触发其他效果），非夜幕时正常攻击
@@ -260,9 +290,8 @@ func _decide_oberon_action(
 		if target >= 0:
 			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
 
-	# 4. 夜幕状态下无好选择则充能（积累气等终极技能）
-	# 返回空让调用方走默认充能逻辑
-	return {}
+	# 通用进攻评分没有夜幕限制，不能让它再次选出零伤普攻或重复补盾。
+	return _charge() if player.night_curtain_active else {}
 
 ## 判断角色是否为阿尔托莉雅·卡斯特（通过技能名"巡礼"判断）
 func _is_caster(player: PlayerState) -> bool:
@@ -340,7 +369,7 @@ func _decide_caster_action(
 	return {}
 
 ## 奥伯龙·梦之终结目标选择（AI自动决策）
-## 优先标记自己（下次高伤技能x2），或标记最低血队友/敌人
+## 优先标记即将放大招的自己，否则优先交给有气的队友。
 func decide_dream_end_target(
 	caster: PlayerState,
 	alive_players: Array[PlayerState]
@@ -364,20 +393,6 @@ func decide_dream_end_target(
 				ally_best_hp = p.hp
 		if ally_best != null:
 			return ally_best
-	# 否则标记血量最低的敌人
-	var best: PlayerState = null
-	var best_hp: float = 999.0
-	for p in alive_players:
-		if p.player_id == caster.player_id:
-			continue
-		if caster.team_id != 0 and p.team_id == caster.team_id:
-			continue
-		if p.hp < best_hp:
-			best_hp = p.hp
-			best = p
-	if best != null:
-		return best
-	# fallback：标记自己
 	return caster
 
 ## 大黑塔专用决策策略
@@ -495,14 +510,17 @@ func _decide_edo_hashirama_action(
 	# 3. 木人之术/木龙：2气高伤
 	var mokujin_idx := _find_skill_index(all_skills, player, "木人之术")
 	if mokujin_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[mokujin_idx], others, distance_system)
+		var effective := ActionRules.effective(player, all_skills[mokujin_idx])
+		if ActionRules.targets_all(effective) and ActionRules.available(player,effective,others,distance_system):
+			return {"action":PlayerState.ActionType.USE_SKILL, "skill_index":mokujin_idx, "target_id":-1}
+		var target := _pick_best_target(player, effective, others, distance_system)
 		if target >= 0:
 			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": mokujin_idx, "target_id": target }
 
 	# 4. 树界降生/花树界：2气禁锢
-	var tree_idx := _find_skill_index(all_skills, player, "树界降诞")
+	var tree_idx := _find_skill_index(all_skills, player, "仙法·树界降诞")
 	if tree_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[tree_idx], others, distance_system)
+		var target := _pick_best_target(player, ActionRules.effective(player,all_skills[tree_idx]), others, distance_system)
 		if target >= 0:
 			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": tree_idx, "target_id": target }
 
@@ -574,7 +592,7 @@ func _decide_emiya_action(
 			continue  # 被动技不需要主动使用
 		if player.energy < s.energy_cost:
 			continue
-		if not _has_valid_target(player, s, others, distance_system):
+		if not ActionRules.available(player, s, others, distance_system):
 			continue
 		if best_bf_skill == null or s.energy_cost < best_bf_skill.energy_cost \
 		or (s.energy_cost == best_bf_skill.energy_cost and _skill_damage(s) > _skill_damage(best_bf_skill)):
@@ -600,7 +618,9 @@ func _decide_emiya_action(
 		if target >= 0:
 			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": spiral_idx, "target_id": target }
 
-	# 5. 普攻：有气时攻击
+	# 只差一次聚气就能用螺旋剑，除非普攻能终结目标。
+	if spiral_idx>=0 and player.energy==1 and not others.any(func(p): return p.hp<=1 and distance_system.get_distance(player.player_id,p.player_id)==1):
+		return _charge()
 	var basic_idx := _find_skill_index(all_skills, player, "普攻")
 	if basic_idx >= 0 and player.energy >= 1:
 		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
@@ -650,9 +670,9 @@ func _decide_minato_action(
 		if target >= 0:
 			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": ftg_idx, "target_id": target }
 
-	# 4. 飞雷神聚：0气获得标记（需行动权）
+	# 有机会用半点伤害收尾才补标记，避免与飞雷神在零气之间无限往复。
 	var ftg_charge_idx := _find_skill_index(all_skills, player, "飞雷神聚")
-	if ftg_charge_idx >= 0 and player.ftg_marks < 5:
+	if ftg_charge_idx >= 0 and player.ftg_marks==0 and player.energy==0 and others.any(func(p): return p.hp<=.5 and p.shield==0):
 		return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": ftg_charge_idx, "target_id": player.player_id }
 
 	# 5. 飞雷神拔除：被标记时拔除
@@ -661,7 +681,8 @@ func _decide_minato_action(
 		if ftg_remove_idx >= 0:
 			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": ftg_remove_idx, "target_id": player.player_id }
 
-	# 6. 普攻：有气时攻击
+	if rasengan_idx>=0 and player.energy<2:
+		return _charge()
 	var basic_idx := _find_skill_index(all_skills, player, "普攻")
 	if basic_idx >= 0 and player.energy >= 1:
 		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
@@ -735,7 +756,7 @@ func _pick_best_target(player: PlayerState, skill: SkillData, others: Array[Play
 		# 防御性过滤：排除队友（塔模式 team_id != 0 时同队不打）
 		if player.team_id != 0 and other.team_id == player.team_id:
 			continue
-		if RoundResolver.can_use_skill(player, skill, other, distance_system):
+		if ActionRules.cost_issue(player,skill).is_empty() and ActionRules.target_issue(player,skill,other,distance_system).is_empty():
 			valid.append(other)
 	if valid.size() == 0:
 		return -1
@@ -1087,39 +1108,3 @@ func _decide_zeus_action(
 
 	# 5. 无可用行动：聚气（宙斯聚气得0气但消耗行动权结束回合）
 	return { "action": PlayerState.ActionType.CHARGE, "skill_index": -1, "target_id": -1 }
-
-
-## 检查技能是否有至少一个合法目标（包含 SELF/ALLY_OR_SELF 类型和敌对目标）
-func _has_valid_target(
-	player: PlayerState,
-	skill: SkillData,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> bool:
-	for effect in skill.effects:
-		if effect.target == SkillEffect.EffectTarget.SELF:
-			return true
-		if effect.target == SkillEffect.EffectTarget.ALLY_OR_SELF:
-			# 辅助技能：可指定任意存活玩家（含自己/队友），只查距离是否满足
-			# 先查自身（距离0，技能 min_range=1 时需要排除自身→但也可能有队友）
-			var dist_self := 0
-			if dist_self >= skill.min_range and dist_self <= skill.max_range:
-				return true
-			for other in others:
-				if RoundResolver.can_use_skill(player, skill, other, distance_system):
-					return true
-			# others 可能已排除队友，还需检查队友（ALLY_OR_SELF 不排除队友）
-			for p in GameManager.get_alive_players():
-				if p.player_id == player.player_id:
-					continue
-				if p.team_id == player.team_id and player.team_id != 0:
-					if RoundResolver.can_use_skill(player, skill, p, distance_system):
-						return true
-			continue
-		for other in others:
-			# 防御性过滤：排除队友
-			if player.team_id != 0 and other.team_id == player.team_id:
-				continue
-			if RoundResolver.can_use_skill(player, skill, other, distance_system):
-				return true
-	return false

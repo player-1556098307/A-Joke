@@ -1,7 +1,9 @@
 class_name NetworkProtocol
 extends RefCounted
 
-const PROTOCOL_VERSION := 1
+const PROTOCOL_VERSION := 2
+const PORT := 7778
+const CHEERS := ["精彩！","加油！","好险！","漂亮的反击！"]
 
 # ── 服务器 → 客户端 OpCode ────────────────────────────────────
 enum SrvOp {
@@ -9,6 +11,9 @@ enum SrvOp {
 	GESTURES_REVEALED    = 11,  # 所有手势揭示（RESOLVING阶段）
 	ACTION_RESULT        = 12,  # 技能/充能结果
 	FULL_STATE_SYNC      = 13,  # 完整状态快照（断线重连用）
+	DECISION = 15,
+	CONTROL = 16,
+	ODD_EVEN = 17,
 	GESTURE_DECIDED      = 14,  # 某玩家已决定手势
 	PLAYER_DISCONNECTED  = 21,  # 某玩家断线，AI接管
 	PLAYER_RECONNECTED   = 22,  # 某玩家重连
@@ -56,16 +61,23 @@ static func encode(op: int, payload: Dictionary) -> PackedByteArray:
 static func decode(data: PackedByteArray) -> Dictionary:
 	var text = data.get_string_from_utf8()
 	var parsed = JSON.parse_string(text)
-	if parsed == null:
+	if not parsed is Dictionary or not parsed.has("op"):
 		return {}
 	var v: int = parsed.get("v", 0)
 	if v != PROTOCOL_VERSION:
-		push_warning("Protocol version mismatch: got %d, expected %d" % [v, PROTOCOL_VERSION])
+		return {}
 	return {"op": int(parsed["op"]), "d": parsed.get("d", {})}
+
+# 只传输公开的角色状态，快照与接收端共用同一份字段表。
+const TRAITS := [
+	"immune_next_attack","blade_stage","fury_marks","action_points","is_zeus","is_zeus_phase2",
+	"is_zeus_boss","zeus_judgement_used","damage_bonus_basic","charge_bonus","damage_reduction",
+	"regen_per_round","lifesteal_per_hit","immortal_medal","pojun_active","bati_active","niepan_active"
+]
 
 # 将 PlayerState 序列化为可网络传输的 Dictionary
 static func serialize_player_state(p: PlayerState) -> Dictionary:
-	return {
+	var payload := {
 		"id":             p.player_id,
 		"name":           p.player_name,
 		"team":           p.team_id,
@@ -76,9 +88,17 @@ static func serialize_player_state(p: PlayerState) -> Dictionary:
 		"knockdown":      p.knockdown_turns,
 		"clone":          p.clone_count,
 		"alive":          p.is_alive,
-		"char_id":        p.character.resource_path,
+		"char_id":        p.character.source_path(),
 		"delayed_dmg":    p.delayed_damages,
 		"is_human":       p.is_human,
+		"control": p.control_mode,
+		"delegated": p.is_ai_controlled,
+		"untargetable": p.untargetable_turns,
+		"double": p.damage_double_next,
+		"pilgrimage": p.pilgrimage_count,
+		"forge_unlocked": p.sword_forge_unlocked,
+		"night": p.night_curtain_active,
+		"max_hp": p.get_max_hp(),
 		"unlocked_skills": p.unlocked_skills.map(func(s: SkillData): return s.resource_path),
 		"bell_count":      p.bell_count,
 		"counter_stance":  p.counter_stance,
@@ -105,3 +125,6 @@ static func serialize_player_state(p: PlayerState) -> Dictionary:
 		"binding_field_force_win": 1 if p.binding_field_force_win else 0,
 		"binding_field_skills_path": p.binding_field_skills.map(func(s: SkillData): return s.resource_path),
 	}
+	for key in TRAITS:
+		payload[key] = p.get(key)
+	return payload

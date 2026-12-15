@@ -202,7 +202,7 @@ func _ready() -> void:
 	gm.call("_resolve_round")
 	_assert(gm.get("_current_phase") == GameManager.GamePhase.PREPARATION, "11a: 第2回合进入准备阶段（实际=%d）" % gm.get("_current_phase"))
 	# 投影鸣人的螺旋丸
-	var spiral_path := "res://resources/characters/skills/螺旋丸.tres"
+	var spiral_path := gm._get_skill_by_name(n2, "螺旋丸").resource_path
 	e2.energy = 5  # 确保有足够的气，便于验证扣气
 	var energy_before_proj: int = e2.energy
 	gm.submit_project_skill(0, 1, spiral_path)
@@ -222,7 +222,7 @@ func _ready() -> void:
 	var n2_hp_before: int = n2.hp
 	e2.energy = 10
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, spiral_idx, 1)
-	_assert(n2.hp == n2_hp_before - 3, "11g: 投影的螺旋丸造成3伤（HP %d→%d）" % [n2_hp_before, n2.hp])
+	_assert(n2.hp == n2_hp_before and not n2.delayed_damages.is_empty() and n2.delayed_damages[0].damage == 3, "11g: 复制实际目标技能，3 伤按原技能延迟结算")
 	_assert(e2.projected_skill == null, "11h: 使用投影技能后消失")
 
 	# ── 测试12：无限剑制实际释放 ────────────────────────────────

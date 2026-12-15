@@ -1,6 +1,11 @@
 [gd_scene format=3 uid="uid://c7cf7imids2bt"]
 
 [ext_resource type="Script" uid="uid://dcl1hmwqeotj6" path="res://ui/game_ui.gd" id="1_gui"]
+[ext_resource type="Script" path="res://ui/sky_arena.gd" id="2_arena"]
+
+[ext_resource type="Script" path="res://ui/battle_orb.gd" id="3_orb"]
+
+[ext_resource type="Script" path="res://ui/skill_card.gd" id="4_action"]
 
 [node name="GameUI" type="Control" unique_id=1263229439]
 layout_mode = 3
@@ -139,7 +144,7 @@ text = "选择手势"
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="GesturePanel" type="VBoxContainer" parent="." unique_id=145830324]
+[node name="GesturePanel" type="Control" parent="." unique_id=145830324]
 visible = false
 layout_mode = 0
 offset_left = 774.0
@@ -149,21 +154,21 @@ offset_bottom = 532.0
 theme_override_constants/separation = 8
 
 [node name="BtnRock" type="Button" parent="GesturePanel" unique_id=845745550]
-custom_minimum_size = Vector2(172, 52)
-layout_mode = 2
+script = ExtResource("3_orb")
+layout_mode = 0
 focus_mode = 0
 
 [node name="BtnScissors" type="Button" parent="GesturePanel" unique_id=1813484878]
-custom_minimum_size = Vector2(172, 52)
-layout_mode = 2
+script = ExtResource("3_orb")
+layout_mode = 0
 focus_mode = 0
 
 [node name="BtnPaper" type="Button" parent="GesturePanel" unique_id=862030773]
-custom_minimum_size = Vector2(172, 52)
-layout_mode = 2
+script = ExtResource("3_orb")
+layout_mode = 0
 focus_mode = 0
 
-[node name="ActionPanel" type="VBoxContainer" parent="." unique_id=753588355]
+[node name="ActionPanel" type="HBoxContainer" parent="." unique_id=753588355]
 visible = false
 layout_mode = 0
 offset_left = 774.0
@@ -173,22 +178,23 @@ offset_bottom = 532.0
 theme_override_constants/separation = 8
 
 [node name="BtnCharge" type="Button" parent="ActionPanel" unique_id=1370560024]
-custom_minimum_size = Vector2(172, 44)
+script = ExtResource("4_action")
 layout_mode = 2
 focus_mode = 0
 text = "聚气 +1"
 
 [node name="SkillsScroll" type="ScrollContainer" parent="ActionPanel"]
 layout_mode = 2
-size_flags_vertical = 3
-horizontal_scroll_mode = 0
+size_flags_horizontal = 3
+vertical_scroll_mode = 0
 
-[node name="SkillsContainer" type="VBoxContainer" parent="ActionPanel/SkillsScroll" unique_id=169106615]
+[node name="SkillsContainer" type="HBoxContainer" parent="ActionPanel/SkillsScroll" unique_id=169106615]
 layout_mode = 2
 size_flags_horizontal = 3
+alignment = 2
 theme_override_constants/separation = 8
 
-[node name="TargetPanel" type="VBoxContainer" parent="." unique_id=2098565999]
+[node name="TargetPanel" type="HBoxContainer" parent="." unique_id=2098565999]
 visible = false
 layout_mode = 0
 offset_left = 774.0
@@ -198,6 +204,7 @@ offset_bottom = 532.0
 theme_override_constants/separation = 8
 
 [node name="PlayersContainer" type="Control" parent="." unique_id=2103263014]
+script = ExtResource("2_arena")
 anchors_preset = 0
 offset_right = 960.0
 offset_bottom = 540.0

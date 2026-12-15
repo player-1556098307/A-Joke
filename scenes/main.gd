@@ -51,29 +51,15 @@ func _init_network_mode(is_host: bool) -> void:
 	# 节点名与服务器端 NetworkGameHost 保持一致，保证 RPC 路径匹配
 	# 服务器：/root/RoomManager/Room_XXXXXX  客户端：/root/RoomManager/Room_XXXXXX
 	_net_client.name = "Room_" + room_code if room_code != "" else "CurrentGameHost"
+	_net_client.my_player_id = config.get("my_player_id", 0)
+	_net_client.reconnect_token = config.get("token", "")
+	$GameUI.bind_client(_net_client)
 	RoomManager.add_child(_net_client)
+	NetworkManager.connected_to_game_server.connect(_reconnect)
 
-	$GameUI.net_client = _net_client
-	_net_client.phase_changed.connect($GameUI._on_phase_changed)
-	_net_client.gesture_decided.connect($GameUI._mark_decided)
-	_net_client.gestures_revealed.connect($GameUI._on_gestures_revealed)
-	_net_client.action_result.connect($GameUI._on_action_result)
-	_net_client.full_state_received.connect($GameUI._on_full_state_sync)
-	_net_client.state_hash_received.connect($GameUI._on_state_hash_received)
-	_net_client.game_over_received.connect($GameUI._on_game_over_result)
-	_net_client.end_phase_bell_received.connect($GameUI._on_end_phase_bell_decision_required)
-	_net_client.ftg_intercept_received.connect($GameUI._on_ftg_intercept_required)
-	_net_client.rasengan_counter_received.connect($GameUI._on_rasengan_counter_required)
-	_net_client.project_skill_received.connect($GameUI._on_project_skill_required)
-	_net_client.phantom_dodge_received.connect($GameUI._on_phantom_dodge_required)
-	_net_client.backtrack_received.connect($GameUI._on_backtrack_required)
-	_net_client.hiroari_received.connect($GameUI._on_hiroari_targets_required)
-	_net_client.dream_end_received.connect($GameUI._on_dream_end_required)
-	_net_client.lake_blessing_received.connect($GameUI._on_lake_blessing_required)
-	_net_client.sword_forge_received.connect($GameUI._on_sword_forge_required)
-
-	if config.has("my_player_id"):
-		_net_client.my_player_id = config["my_player_id"]
+func _reconnect() -> void:
+	if is_instance_valid(_net_client) and not _net_client.reconnect_token.is_empty():
+		_net_client.rpc_id(1, "on_player_join", multiplayer.get_unique_id(), _net_client.reconnect_token)
 
 func _exit_tree() -> void:
 	if _net_client != null and is_instance_valid(_net_client):

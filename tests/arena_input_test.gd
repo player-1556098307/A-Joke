@@ -1,0 +1,162 @@
+## 驱动真实的 Control 命中测试，检查宽屏切换、取消选人、非法目标与二次确认。
+extends Node
+
+var failed := 0
+var passed := 0
+var surface := SubViewport.new()
+var ui: GameUI
+var gm: BattleSession
+
+func check(ok: bool, msg: String) -> void:
+	if ok:
+		passed += 1
+	else:
+		failed += 1
+		print("FAIL: ", msg)
+
+func settle() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+func click(pos: Vector2, code: MouseButton = MOUSE_BUTTON_LEFT) -> void:
+	var hover := InputEventMouseMotion.new()
+	hover.position = pos
+	surface.push_input(hover,true)
+	for pressed in [true,false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = code
+		ev.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		ev.position = pos
+		ev.pressed = pressed
+		surface.push_input(ev,true)
+	await settle()
+
+func hold(pos: Vector2) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = pos
+	surface.push_input(motion,true)
+	for pressed in [true,false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.position = pos
+		ev.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		ev.pressed = pressed
+		surface.push_input(ev,true)
+		if pressed:
+			await get_tree().create_timer(0.54).timeout
+	await settle()
+
+func start(ids: Array) -> void:
+	var players := []
+	for id in ids:
+		players.append({"name":id,"character":CharacterRegistry.get_character(id),"is_human":true,"team_id":1 if players.size()<2 else 2})
+	gm.setup_game({"players":players})
+	ui.setup_players(gm.get_alive_players())
+	await settle()
+
+func win() -> void:
+	await click(ui.btn_rock.get_global_rect().get_center())
+	check(gm.get_player(0).current_gesture == PlayerState.Gesture.ROCK, "physical button submitted rock")
+	for i in range(1,4):
+		gm.submit_gesture(i,PlayerState.Gesture.SCISSORS)
+	gm._resolve_timer.stop()
+	gm._on_resolve_timer_timeout()
+	await settle()
+	check(ui.action_panel.visible,"action buttons visible")
+
+func button(prefix: String) -> Vector2:
+	for b in ui.skills_container.get_children():
+		if b is Button and b.tooltip_text.begins_with(prefix):
+			return b.get_global_rect().get_center()
+	check(false,"missing button " + prefix)
+	return Vector2.ZERO
+
+func _ready() -> void:
+	add_child(surface)
+	surface.size = Vector2i(960,540)
+	gm = GameManager
+	gm.odd_even_auto = false
+	ui = preload("res://scenes/game_ui.tscn").instantiate()
+	surface.add_child(ui)
+	await start(["naruto","sasuke","sakura"])
+	check(ui.gesture_panel.visible,"manual gesture is initially available")
+	await click(ui.hud.mode.get_global_rect().get_center())
+	var buttons := ui._mode_dialog.find_children("*","Button",true,false)
+	await click(buttons[3].get_global_rect().get_center())
+	check(not ui.gesture_panel.visible and ui.phase_label.text.contains("自动"),"automatic gesture does not prompt")
+	await click(ui.hud.mode.get_global_rect().get_center())
+	buttons = ui._mode_dialog.find_children("*","Button",true,false)
+	await click(buttons[0].get_global_rect().get_center())
+	check(ui.gesture_panel.visible,"taking over makes the pending gesture available again")
+	ui._on_tiebreak_started([1,2])
+	ui._on_phase_changed(gm.GamePhase.TIEBREAK_INPUT)
+	check(not ui.gesture_panel.visible and not ui.phase_label.text.contains("请出拳"),"not in tiebreak, no prompt")
+	ui._on_phase_changed(gm.GamePhase.TIEBREAK_RESOLVING)
+	check(not ui.hud.waiting.visible or ui.hud.waiting.text!=ui.phase_label.text,"no repeated tiebreak caption")
+	var ids := ["caster","mightgai","emiya","hashirama","minato","shisui","sasuke","sakura"]
+	for n in range(2,9):
+		await start(ids.slice(0,n))
+		for dim in [Vector2i(1200,540),Vector2i(960,720),Vector2i(960,540)]:
+			surface.size = dim
+			await settle()
+			var field := ui.players_container.get_global_rect()
+			var hitboxes: Array[Rect2] = []
+			for card in ui._player_cards.values():
+				var rect: Rect2 = card.get_global_rect()
+				check(field.encloses(rect), "unit off board %s/%d" % [dim,n])
+				for last in hitboxes:
+					check(not last.intersects(rect), "seats overlap %s/%d %s %s" % [dim,n,last,rect])
+				hitboxes.append(rect)
+			for rect in hitboxes:
+				for section in [ui.gesture_panel,ui.action_panel,ui.target_panel,ui._odd_even_panel]:
+					if section.visible:
+						for option in section.get_children():
+							if option is Button and option.is_visible_in_tree():
+								check(not rect.intersects(option.get_global_rect()),"seat clear of %s" % option.name)
+	await start(ids.slice(0,4))
+	await win()
+	await click(button("Around"))
+	check(ui.target_panel.visible,"enter support targeting")
+	var blank := Vector2(368,234)
+	for card in ui._player_cards.values():
+		check(not card.get_global_rect().has_point(blank),"cancel point is on unoccupied ground")
+	await click(blank)
+	check(ui.action_panel.visible and gm.get_player(0).energy == 5, "cancel on floor without cost")
+	await click(button("普攻"))
+	await click(ui._player_cards[1].get_global_rect().get_center())
+	check(ui.target_panel.visible and gm.get_player(0).energy == 5,"friendly attack rejected")
+	await click(ui.target_panel.find_child("CancelTarget",true,false).get_global_rect().get_center())
+	await click(button("Around"))
+	await click(ui._player_cards[1].get_global_rect().get_center())
+	check(gm.get_player(1).damage_double_next and gm.get_player(0).energy == 2, "support applied to tapped ally")
+	var modal := ui._target_pick_dialog
+	check(is_instance_valid(modal) and surface.get_visible_rect().encloses(modal.get_global_rect()),"follow-up visible")
+	if modal:
+		await click(modal.find_children("*","Button",true,false)[0].get_global_rect().get_center())
+	check(gm._current_round_number == 2,"completed full turn")
+	await start(["mightgai","caster","emiya","hashirama"])
+	gm.get_player(0).energy = 5
+	await win()
+	await hold(button("昼虎"))
+	check(ui._tooltip_fixed and is_instance_valid(ui._skill_tooltip),"hold previews skill")
+	check(ui.action_panel.visible and not ui.target_panel.visible and gm.get_player(0).energy == 5,"hold does not cast")
+	if ui._skill_tooltip:
+		await click(ui._skill_tooltip.find_children("*","Button",true,false)[0].get_global_rect().get_center())
+	await click(button("昼虎"))
+	var target := gm.get_player(3)
+	var before := target.hp
+	await click(ui._player_cards[3].get_global_rect().get_center())
+	check(target.hp == before and is_instance_valid(ui._confirm) and ui._confirm.visible,"high-cost skill waits for confirmation")
+	if is_instance_valid(ui._confirm):
+		await click(ui._confirm.get_global_rect().get_center())
+	check(target.hp < before and gm.get_player(0).energy == 0,"confirmation commits once")
+	await start(["shisui_new","caster","emiya","hashirama"])
+	gm.get_player(0).energy = 3
+	await win()
+	await click(button("日影舞"))
+	check(ui._tooltip_fixed and ui.action_panel.visible and not ui.target_panel.visible,"unaffordable card explains missing resource")
+	if ui._skill_tooltip:
+		await click(ui._skill_tooltip.find_children("*","Button",true,false)[0].get_global_rect().get_center())
+	check(gm.get_player(0).energy == 3,"inspecting disabled card has no cost")
+	print("PASS=%d FAIL=%d" % [passed,failed])
+	get_tree().quit(1 if failed else 0)

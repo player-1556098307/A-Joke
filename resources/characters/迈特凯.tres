@@ -87,7 +87,7 @@ target = 0
 [sub_resource type="Resource" id="SD_fs"]
 script = ExtResource("2_skill")
 skill_name = "分身"
-description = "释放分身立即对一名玩家造成 2 点伤害，分身可抵挡一次伤害并增加聚气收益。有分身时不能再放分身。"
+description = "对一名玩家造成 2 点伤害。分身可抵挡一次伤害并使聚气额外 +1，已有分身时无法再用。"
 energy_cost = 2
 min_range = 1
 max_range = 1

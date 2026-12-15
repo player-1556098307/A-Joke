@@ -3,6 +3,12 @@
 class_name CharacterData
 extends Resource
 
+## 楼层强化副本没有 resource_path，快照和战报仍需指向原始资源。
+var template_path := ""
+
+func source_path() -> String:
+	return template_path if not template_path.is_empty() else resource_path
+
 @export var character_name: String      ## 角色名称
 @export var max_hp: float               ## 最大生命值
 @export var basic_attack_cost: int = 1  ## 普攻能量消耗

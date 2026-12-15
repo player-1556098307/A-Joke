@@ -3,8 +3,35 @@ extends RefCounted
 ## 避免两端实现漂移）。仅操作 PlayerState 字段，不依赖场景/UI。
 
 
+## 战斗中退场不改变开局 player_id。按存档位置消费，不能按剩余人数重排。
+static func consume_passive(per_player: Array, id: int, blessing: String) -> void:
+	var key: String = {"免死金牌":"immortal_medal","涅槃":"niepan"}.get(blessing,"")
+	if key.is_empty() or id<0 or id>=per_player.size() or not per_player[id] is Array:
+		return
+	for buff in per_player[id]:
+		if buff is Dictionary and buff.get("id")==key and not buff.get("_consumed",false):
+			buff["_consumed"] = true
+			break
+
+static func clean_spent(players: Array, per_player: Array) -> void:
+	for p: PlayerState in players:
+		var id := p.player_id
+		if p.team_id!=1 or id<0 or id>=per_player.size() or not per_player[id] is Array:
+			continue
+		var buffs: Array = per_player[id]
+		for i in range(buffs.size()-1,-1,-1):
+			var buff = buffs[i]
+			if not buff is Dictionary: continue
+			var spent := false
+			match buff.get("id",""):
+				"soul_slash": spent = "斩魂" in p.limited_skills_used
+				"spring": spent = "回春" in p.limited_skills_used
+				"immortal_medal","niepan": spent = buff.get("_consumed",false)
+			if spent: buffs.remove_at(i)
+
 ## 应用单个祝福到 PlayerState
 static func apply_buff(p: PlayerState, buff: Dictionary) -> void:
+	if buff.get("_consumed",false): return
 	match buff.get("id", ""):
 		"blade_power", "blade_power_2":
 			p.damage_bonus_basic += buff.get("value", 1.0)
@@ -27,10 +54,10 @@ static func apply_buff(p: PlayerState, buff: Dictionary) -> void:
 		"lifesteal":
 			p.lifesteal_per_hit += buff.get("value", 1.0)
 		"soul_slash":
-			# 一次性技能祝福：将斩魂技能副本加入 unlocked_skills（防重复）
+			# 一次性技能祝福：将斩魂加入 unlocked_skills（防重复）
 			add_limited_skill(p, "斩魂", "res://resources/characters/skills/斩魂.tres")
 		"spring":
-			# 一次性技能祝福：将回春技能副本加入 unlocked_skills（防重复）
+			# 一次性技能祝福：将回春加入 unlocked_skills（防重复）
 			add_limited_skill(p, "回春", "res://resources/characters/skills/回春.tres")
 		"immortal_medal":
 			# 免死金牌：一次性被动，免疫一次致命伤害
@@ -55,21 +82,5 @@ static func add_limited_skill(p: PlayerState, skill_name: String, skill_path: St
 	if skill_res == null:
 		push_warning("[塔] 一次性技能祝福资源加载失败：%s" % skill_path)
 		return
-	var copy := SkillData.new()
-	copy.skill_name = skill_res.skill_name
-	copy.description = skill_res.description
-	copy.energy_cost = skill_res.energy_cost
-	copy.min_range = skill_res.min_range
-	copy.max_range = skill_res.max_range
-	copy.is_limited = skill_res.is_limited
-	var effects_copy: Array[SkillEffect] = []
-	for e in skill_res.effects:
-		var ec := SkillEffect.new()
-		ec.effect_type = e.effect_type
-		ec.value = e.value
-		ec.target = e.target
-		ec.duration = e.duration
-		ec.bonus_if_paralyzed = e.bonus_if_paralyzed
-		effects_copy.append(ec)
-	copy.effects = effects_copy
-	p.unlocked_skills.append(copy)
+	# 技能数据只读，使用记录属于 PlayerState。保留路径供重连和跨层同步。
+	p.unlocked_skills.append(skill_res)

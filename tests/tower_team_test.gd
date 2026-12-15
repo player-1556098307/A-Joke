@@ -17,11 +17,40 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 
+	_test_break_shield()
 	await _test_ai_target(naruto_char, sasuke_char, enemy_char)
 	await _test_tower_flow(naruto_char, sasuke_char, enemy_char)
 
 	print("=== AI队友测试结束：PASS=" + str(_pass_count) + " FAIL=" + str(_fail_count) + " ===")
 	get_tree().quit(0 if _fail_count == 0 else 1)
+
+func _test_break_shield() -> void:
+	var ai := AIController.new()
+	var p := PlayerState.new(0,"小樱",CharacterRegistry.get_character("sakura"),false)
+	var target := PlayerState.new(1,"奥伯龙",CharacterRegistry.get_character("oberon"),false)
+	var seats := DistanceSystem.new()
+	seats.setup([0,1])
+	target.hp = 1
+	target.shield = 1
+	for phase in [0,1]:
+		p.team_id = phase
+		target.team_id = phase*2
+		p.energy = 2
+		var choice := ai.decide_action(p,[p,target],seats)
+		_assert(choice.action==PlayerState.ActionType.CHARGE,"护盾会挡住普攻，先为铁锤蓄气")
+		p.energy = 3
+		choice = ai.decide_action(p,[p,target],seats)
+		_assert(choice.action==PlayerState.ActionType.USE_SKILL and p.get_all_skills()[choice.skill_index].skill_name=="铁锤","使用铁锤破盾并击败对方")
+		p.energy = 2
+		target.shield = 0
+		choice = ai.decide_action(p,[p,target],seats)
+		_assert(choice.action==PlayerState.ActionType.USE_SKILL,"无盾时直接攻击")
+		target.shield = 1
+	var evolved := PlayerState.new(0,"疾风小樱",CharacterRegistry.get_character("sakura_fy"),false)
+	evolved.energy = 3
+	target.shield = 3
+	var strike := ai.decide_action(evolved,[evolved,target],seats)
+	_assert(strike.action==PlayerState.ActionType.USE_SKILL,"更贵的攻击只能刚好抵消护盾时，不多花一回合")
 
 ## 单元：AI 决策在 team 模式下排除队友
 func _test_ai_target(naruto_char: CharacterData, sasuke_char: CharacterData, enemy_char: CharacterData) -> void:
@@ -40,6 +69,12 @@ func _test_ai_target(naruto_char: CharacterData, sasuke_char: CharacterData, ene
 	var dec := ai.decide_action(p1, [p0, p1, p2], dist)
 	_assert(dec["action"] == PlayerState.ActionType.USE_SKILL, "1a: AI队友用技能（实际=%d）" % dec["action"])
 	_assert(dec["target_id"] == 2, "1b: 目标=敌人(2)（实际=%d）" % dec["target_id"])
+
+	for i in 32:
+		var again := ai.decide_action(p1,[p0,p1,p2],dist)
+		if again.target_id != 2:
+			_assert(false,"1d: 围攻最后一名敌人不应随机放弃攻击")
+			break
 
 	# 无敌人时（纯队友局）：无可选目标 → 聚气
 	var dec2 := ai.decide_action(p1, [p0, p1], dist)

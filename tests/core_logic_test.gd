@@ -61,9 +61,9 @@ func _ready() -> void:
 	_assert(gm.get("_current_round_number") == 1, "A2: 第1回合（实际=%d）" % gm.get("_current_round_number"))
 
 	# A3: 提交手势后进入RESOLVING
-	p0.current_gesture = PlayerState.Gesture.ROCK
-	p1.current_gesture = PlayerState.Gesture.SCISSORS
 	gm.submit_gesture(0, PlayerState.Gesture.ROCK)
+	gm.submit_gesture(0, PlayerState.Gesture.PAPER)
+	_assert(p0.current_gesture == PlayerState.Gesture.ROCK, "A3a: 重复提交不能改拳")
 	gm.submit_gesture(1, PlayerState.Gesture.SCISSORS)
 	_assert(gm.get("_current_phase") == GameManager.GamePhase.RESOLVING, "A3: 手势提交后=RESOLVING（实际=%d）" % gm.get("_current_phase"))
 

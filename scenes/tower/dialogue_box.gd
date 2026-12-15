@@ -8,15 +8,7 @@ signal dialogue_finished
 signal line_shown(speaker: String, text: String, line_index: int)
 signal choice_made(choice_index: int)
 
-## ---- 配色（暗黑塔门风格） ----
-const C_BG       := Color("#12100D")
-const C_PANEL_BG := Color("#1C1915")
-const C_BORDER   := Color("#3A342A")
-const C_GOLD     := Color("#FAC775")
-const C_TEXT     := Color("#E8E2D5")
-const C_TEXT_DIM := Color("#9A9182")
-const C_CHOICE_HOVER := Color("#3A342A")
-const C_CHOICE_NORMAL := Color("#2A2A28")
+const S = preload("res://ui/sky_theme.gd")
 
 ## ---- 打字机配置 ----
 var typewriter_speed: float = 0.04  ## 每字间隔秒数
@@ -46,17 +38,14 @@ var _choice_callback: Callable = Callable()
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	# 关键：根节点鼠标穿透（IGNORE）。
-	# 否则对话结束后根节点仍全屏 STOP，会拦截下层所有点击（如"进入尖塔"按钮），导致画面"点不动"。
-	# 对话推进依赖 _input（Node级事件），与 mouse_filter 无关，因此 IGNORE 不影响对话功能。
-	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mouse_filter = MOUSE_FILTER_STOP
 	_build_ui()
 	_hide_all()
 
 func _process(delta: float) -> void:
 	if not _typewriter_active:
 		return
-	_typewriter_timer += delta
+	_typewriter_timer += delta*SettingsManager.anim_speed
 	while _typewriter_timer >= typewriter_speed and _typewriter_char_index < _typewriter_full_text.length():
 		_typewriter_timer -= typewriter_speed
 		_typewriter_char_index += 1
@@ -77,6 +66,7 @@ func _process(delta: float) -> void:
 ##   ]
 ## }
 func start(data: Dictionary) -> void:
+	_typewriter_active = false
 	_lines.clear()
 	var speaker_name: String = data.get("speaker", "")
 	for line_data: Dictionary in data.get("lines", []):
@@ -146,16 +136,13 @@ func _show_entry(entry: Dictionary) -> void:
 	# 头像
 	if portrait_path.is_empty():
 		_portrait_rect.visible = false
-		_dialogue_panel.anchor_left = 0.06
 	else:
 		var tex: Texture2D = load(portrait_path) as Texture2D
 		if tex != null:
 			_portrait_rect.texture = tex
 			_portrait_rect.visible = true
-			_dialogue_panel.anchor_left = 0.22
 		else:
 			_portrait_rect.visible = false
-			_dialogue_panel.anchor_left = 0.06
 
 	# 打字机效果
 	_dialogue_label.visible_characters = 0
@@ -184,18 +171,13 @@ func _show_choices(choices: Array) -> void:
 	for i in range(choices.size()):
 		var choice_data: Dictionary = choices[i]
 		var label: String = choice_data.get("label", "...")
-		var btn := Button.new()
-		btn.text = label
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.custom_minimum_size = Vector2(0, 32)
-		btn.add_theme_font_size_override("font_size", 13)
-		btn.add_theme_color_override("font_color", C_TEXT)
-		btn.add_theme_color_override("font_hover_color", C_GOLD)
-		btn.add_theme_stylebox_override("normal", _make_flat(C_CHOICE_NORMAL, C_BORDER, 1, 4))
-		btn.add_theme_stylebox_override("hover", _make_flat(C_CHOICE_HOVER, C_GOLD, 1, 4))
+		var btn := S.button(_choices_container,label,false,15)
+		S.button_surface(btn,S.Plate.Kind.SLOT,false,15)
+		S.reveal(btn,.18,i*.04)
+		btn.custom_minimum_size.y = 44
 		var idx := i
 		btn.pressed.connect(func(): _on_choice_selected(idx, choices))
-		_choices_container.add_child(btn)
+
 
 func _on_choice_selected(idx: int, choices: Array) -> void:
 	_clear_choices()
@@ -210,113 +192,74 @@ func _clear_choices() -> void:
 		child.queue_free()
 	_choices_container.visible = false
 
-func _input(event: InputEvent) -> void:
-	if not _is_active:
+func _gui_input(event: InputEvent) -> void:
+	if not _is_active or _choices_container.visible:
 		return
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		_advance()
 		accept_event()
-	elif event is InputEventKey and event.pressed and event.keycode == KEY_ENTER:
 		_advance()
-		accept_event()
 
-# ============================================================
-#  UI构建
-# ============================================================
+func _input(event: InputEvent) -> void:
+	if _is_active and event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ENTER and not _choices_container.visible:
+			get_viewport().set_input_as_handled()
+			_advance()
+		elif event.keycode == KEY_ESCAPE:
+			get_viewport().set_input_as_handled()
+			force_finish()
 
 func _build_ui() -> void:
-	# 全屏半透明背景（仅视觉，不拦截鼠标；alpha<1 允许下层立绘透视）
 	_bg = ColorRect.new()
-	_bg.color = Color(C_BG.r, C_BG.g, C_BG.b, 0.72)
-	_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_bg.show_behind_parent = true
-	_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bg.color = Color("#05091a38")
+	_bg.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	_bg.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_bg)
-
-	# 头像区域（左侧，可选）
 	_portrait_rect = TextureRect.new()
-	_portrait_rect.visible = false
-	_portrait_rect.anchor_left = 0.02; _portrait_rect.anchor_top = 0.15
-	_portrait_rect.anchor_bottom = 0.85; _portrait_rect.anchor_right = 0.20
+	_portrait_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_portrait_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_portrait_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_portrait_rect.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_portrait_rect)
-
-	# 神官名牌
-	_name_bar = Panel.new()
-	_name_bar.anchor_left = 0.06; _name_bar.anchor_top = 0.0
-	_name_bar.anchor_right = 0.94; _name_bar.offset_top = 14.0; _name_bar.offset_bottom = 56.0
-	var nb_s := StyleBoxFlat.new()
-	nb_s.bg_color = Color(C_PANEL_BG.r, C_PANEL_BG.g, C_PANEL_BG.b, 0.85); nb_s.border_color = C_BORDER
-	nb_s.set_border_width_all(2); nb_s.set_corner_radius_all(6)
-	_name_bar.add_theme_stylebox_override("panel", nb_s)
-	add_child(_name_bar)
-
-	_name_label = Label.new()
-	_name_label.add_theme_font_size_override("font_size", 16)
-	_name_label.add_theme_color_override("font_color", C_GOLD)
-	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_name_label.anchor_right = 1.0; _name_label.anchor_bottom = 1.0
-	_name_bar.add_child(_name_label)
-
-	# 对话面板
-	_dialogue_panel = Panel.new()
-	_dialogue_panel.anchor_left = 0.06; _dialogue_panel.anchor_top = 0.0
-	_dialogue_panel.anchor_right = 0.94
-	_dialogue_panel.offset_top = 70.0; _dialogue_panel.offset_bottom = 430.0
-	var p_s := StyleBoxFlat.new()
-	p_s.bg_color = Color(C_PANEL_BG.r, C_PANEL_BG.g, C_PANEL_BG.b, 0.85); p_s.border_color = C_BORDER
-	p_s.set_border_width_all(2); p_s.set_corner_radius_all(8)
-	_dialogue_panel.add_theme_stylebox_override("panel", p_s)
-	add_child(_dialogue_panel)
-
-	# 对话文本（用 RichTextLabel 支持 visible_characters 打字机）
+	_dialogue_panel = S.frame(self,true)
 	_dialogue_label = RichTextLabel.new()
-	_dialogue_label.anchor_left = 0.04; _dialogue_label.anchor_top = 0.04
-	_dialogue_label.anchor_right = 0.96; _dialogue_label.anchor_bottom = 0.96
-	_dialogue_label.add_theme_font_size_override("normal_font_size", 15)
-	_dialogue_label.add_theme_color_override("default_color", C_TEXT)
-	_dialogue_label.bbcode_enabled = false
-	_dialogue_label.scroll_following = false
-	_dialogue_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_dialogue_panel.add_child(_dialogue_label)
-
-	# 选项容器
+	_dialogue_label.set_anchors_and_offsets_preset(PRESET_FULL_RECT,PRESET_MODE_MINSIZE,20)
+	_dialogue_label.offset_top = 24
+	_dialogue_label.offset_bottom = -34
+	_dialogue_label.add_theme_font_override("normal_font",S.font(500))
+	_dialogue_label.add_theme_font_size_override("normal_font_size",17)
+	_dialogue_label.add_theme_color_override("default_color",S.IVORY)
+	_dialogue_label.bbcode_enabled = false
+	_dialogue_label.scroll_following = true
+	_dialogue_label.mouse_filter = MOUSE_FILTER_IGNORE
+	_name_bar = Panel.new()
+	_name_bar.add_theme_stylebox_override("panel",S.plate(S.Plate.Kind.SLOT,true))
+	_name_bar.mouse_filter = MOUSE_FILTER_IGNORE
+	add_child(_name_bar)
+	_name_label = S.label(_name_bar,"",15,S.GOLD,700,HORIZONTAL_ALIGNMENT_CENTER)
+	_name_label.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_choices_container = VBoxContainer.new()
 	_choices_container.visible = false
-	_choices_container.anchor_left = 0.08; _choices_container.anchor_top = 0.0
-	_choices_container.anchor_right = 0.92; _choices_container.anchor_bottom = 0.0
-	_choices_container.offset_top = 440.0; _choices_container.offset_bottom = 520.0
-	_choices_container.add_theme_constant_override("separation", 6)
+	_choices_container.alignment = BoxContainer.ALIGNMENT_END
+	_choices_container.add_theme_constant_override("separation",7)
 	add_child(_choices_container)
-
-	# 底部提示
-	_hint_label = Label.new()
-	_hint_label.text = "点击继续 ▸"
-	_hint_label.add_theme_font_size_override("font_size", 11)
-	_hint_label.add_theme_color_override("font_color", C_TEXT_DIM)
-	_hint_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hint_label.anchor_left = 0.0; _hint_label.anchor_right = 1.0
-	_hint_label.offset_top = 480.0; _hint_label.offset_bottom = 500.0
-	_hint_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_hint_label)
-
-	# 跳过按钮
-	_skip_btn = Button.new()
-	_skip_btn.text = "跳过 ▸"
-	_skip_btn.focus_mode = Control.FOCUS_NONE
-	_skip_btn.custom_minimum_size = Vector2(96, 32)
-	_skip_btn.anchor_left = 0.0; _skip_btn.anchor_top = 0.0
-	_skip_btn.offset_left = 20.0; _skip_btn.offset_top = 474.0
-	_skip_btn.offset_right = 116.0; _skip_btn.offset_bottom = 506.0
-	_skip_btn.add_theme_stylebox_override("normal", _make_flat(Color("#2A2A28"), Color("#3A342A"), 1, 6))
-	_skip_btn.add_theme_stylebox_override("hover", _make_flat(Color("#3A342A"), Color("#5A4E38"), 1, 6))
-	_skip_btn.add_theme_color_override("font_color", Color("#9A9182"))
-	_skip_btn.add_theme_font_size_override("font_size", 11)
+	_hint_label = S.label(self,"点击继续   ▸",13,S.GOLD,600,HORIZONTAL_ALIGNMENT_RIGHT)
+	_skip_btn = S.button(self,"跳过   ▸",false,14)
 	_skip_btn.pressed.connect(force_finish)
-	add_child(_skip_btn)
+	resized.connect(_layout)
+	_layout()
+
+func _layout() -> void:
+	var r := S.safe_area(size).grow(-17)
+	var w := minf(828,r.size.x*0.91)
+	var x := r.get_center().x-w*.5
+	var h := clampf(r.size.y*.337,172,218)
+	var y := r.end.y-h
+	S.place(_portrait_rect,x+4,y-168,131,165)
+	S.place(_dialogue_panel,x,y,w,h)
+	S.place(_name_bar,x+20,y-19,209,36)
+	S.place(_hint_label,x+w-160,r.end.y-31,140,24)
+	S.place(_skip_btn,r.end.x-103,r.position.y,103,42)
+	S.place(_choices_container,r.get_center().x-220,r.position.y+60,440,y-r.position.y-93)
 
 func _hide_all() -> void:
 	visible = false
@@ -335,9 +278,3 @@ func _show_all_ui() -> void:
 	_dialogue_panel.visible = true
 	_skip_btn.visible = true
 	_hint_label.visible = true
-
-func _make_flat(bg: Color, bdr: Color, bw: int, radius: int) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg; s.border_color = bdr
-	s.set_border_width_all(bw); s.set_corner_radius_all(radius)
-	return s

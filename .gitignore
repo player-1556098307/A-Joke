@@ -8,6 +8,19 @@
 
 # Agent intermediate artifacts
 .temp/
+.zcode/
+.art-review/
+.video_agent/
+__pycache__/
+*.pyc
+/*_config_content.json
+/config_info.json
+
+# Local signing credentials
+*.keystore
+*.jks
+*.p12
+*.pfx
 
 # Build outputs
 builds/

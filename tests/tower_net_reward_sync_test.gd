@@ -70,7 +70,7 @@ func _run() -> void:
 
 
 func _role_create() -> void:
-	_rm.create_room.rpc_id(1, {"mode": "tower", "max_players": 3, "player_name": "C1"})
+	_rm.create_room.rpc_id(1, {"protocol": NetworkProtocol.PROTOCOL_VERSION, "mode": "tower", "max_players": 3, "player_name": "C1"})
 	var waited := 0.0
 	while _code == "" and waited < 8.0:
 		await process_frame
@@ -114,7 +114,7 @@ func _role_join() -> void:
 		print("TOWER_SYNC_FAIL: 未读到房间号")
 		quit(1)
 		return
-	_rm.join_room.rpc_id(1, _code, "C2")
+	_rm.join_room.rpc_id(1, _code, "C2", NetworkProtocol.PROTOCOL_VERSION)
 	# 加入成功后等开局通知（on_game_starting 信号）
 	await _wait(20.0)
 

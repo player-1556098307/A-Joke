@@ -7,6 +7,9 @@ extends RefCounted
 enum Gesture { NONE, ROCK, SCISSORS, PAPER, SKIP }
 ## 行动类型枚举
 enum ActionType { NONE, CHARGE, USE_SKILL }
+enum ControlMode { MANUAL, GESTURES, ASSIST, AUTO }
+
+var control_mode: ControlMode = ControlMode.MANUAL
 
 var player_id: int                    ## 玩家唯一ID
 var player_name: String               ## 玩家名称
@@ -226,6 +229,7 @@ func _init(id: int, p_name: String, char_data: CharacterData, human: bool) -> vo
 	is_human            = human
 	current_gesture     = Gesture.NONE
 	pending_action      = ActionType.NONE
+	pending_hp_payment = 0
 	skill_target_id     = -1
 	pending_skill_index = -1
 	# 慈悲尖塔 buff 字段默认值（每层注入前为 0）
@@ -515,9 +519,13 @@ func restore_from_backtrack_snapshot(snap: Dictionary) -> void:
 
 ## 重置回合临时数据（每回合开始时调用），持续状态字段不在此重置
 ## 防反（counter_stance）为持续状态：进入后持续到自己的下个回合行动开始（_start_action_input）时清除
+func chooses_actions() -> bool:
+	return is_human and not is_ai_controlled and control_mode != ControlMode.AUTO
+
 func reset_round_data() -> void:
 	current_gesture     = Gesture.NONE
 	pending_action      = ActionType.NONE
+	pending_hp_payment = 0
 	skill_target_id     = -1
 	pending_skill_index = -1
 	dealt_damage_this_round = false

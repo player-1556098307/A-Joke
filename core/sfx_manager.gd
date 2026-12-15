@@ -54,13 +54,15 @@ const _VOLUMES := {
 	KEY_SHIELD: 0.7, KEY_DODGE: 0.7, KEY_CHARGED: 0.9, KEY_VICTORY: 0.9,
 	KEY_HEAL: 0.7, KEY_GATE: 0.9, KEY_BELL: 0.85, KEY_KNOCKDOWN: 0.8,
 	KEY_ROAR: 0.9, KEY_TELEPORT: 0.7, KEY_ELIMINATE: 0.85,
+	"ui_tick":0.5, "ui_click":0.68, "ui_back":0.68, "reward":0.8, "reveal":0.65, "defeat":0.8,
 }
 
 func _ready() -> void:
+	sfx_enabled = SettingsManager.sfx_enabled
 	_load_external_sfx()
 	for i in range(10):
 		var p := AudioStreamPlayer.new()
-		p.bus = "Master"
+		p.bus = "SFX"
 		add_child(p)
 		_players.append(p)
 	if GameManager:
@@ -69,8 +71,10 @@ func _ready() -> void:
 ## ── 信号连接 ───────────────────────────────────────────────────────────────
 func _connect_signals() -> void:
 	var gm := GameManager
-	gm.gesture_submitted.connect(func(_p: int, _g: int): _play(KEY_GESTURE))
-	gm.player_charged.connect(func(_p: int, _e: int): _play(KEY_CHARGE))
+	gm.gesture_submitted.connect(func(id: int, _g: int):
+		var p := gm.get_player(id)
+		if p and p.is_human: _play(KEY_GESTURE))
+	gm.energy_gathered.connect(func(_p: int, _e: int): _play(KEY_CHARGE))
 	gm.player_shielded.connect(func(_p: int, _s: float): _play(KEY_SHIELD))
 	gm.player_eliminated.connect(func(_p: int): _play(KEY_ELIMINATE))
 	gm.game_over.connect(_on_game_over)
@@ -92,13 +96,24 @@ func _on_skill_applied(logs: Array) -> void:
 		return
 	var first: Dictionary = logs[0]
 	var skill_name: String = first.get("skill_name", "")
-	if skill_name == "" or skill_name == "普攻":
+	if first.get("effect_type") == SkillEffect.EffectType.HEAL:
+		_play(KEY_HEAL)
+	elif skill_name == "" or skill_name == "普攻":
 		_play(KEY_ATTACK)
 	else:
 		_play(KEY_SKILL)
+		var who := GameManager.get_player(first.get("attacker_id",-1))
+		if who and who.is_human and who.player_id == SceneManager.last_game_config.get("my_player_id",0):
+			Soundscape.speak("守护你。" if skill_name=="Around Caliburn" else skill_name)
 
-func _on_game_over(_winner_id: int, _record) -> void:
-	_play(KEY_VICTORY)
+func _on_game_over(winner_id: int, _record) -> void:
+	var local := GameManager.get_player(0)
+	var winner := GameManager.get_player(winner_id)
+	var victory := local != null and (winner == local or (winner and local.team_id != 0 and local.team_id == winner.team_id))
+	if GameManager._is_tower_mode:
+		victory = GameManager.get_alive_players().any(func(p): return p.team_id == 1)
+	_play(KEY_VICTORY if victory else "defeat")
+	Soundscape.speak("胜利了。" if victory else "下次再来。")
 
 ## ── 对外 API ───────────────────────────────────────────────────────────────
 func play(key: String, volume_scale: float = 1.0) -> void:
@@ -108,7 +123,8 @@ func set_enabled(on: bool) -> void:
 	sfx_enabled = on
 
 func _play(key: String, volume_scale: float = 1.0) -> void:
-	if not sfx_enabled:
+	# 录制实机演示时 MovieWriter 使用 Dummy 驱动，仍需混入交互音效。
+	if not sfx_enabled or DisplayServer.get_name() == "headless" or OS.has_feature("dedicated_server"):
 		return
 	var stream := _resolve_stream(key)
 	if stream == null:
@@ -124,26 +140,20 @@ func _play(key: String, volume_scale: float = 1.0) -> void:
 func _resolve_stream(key: String) -> AudioStream:
 	if _external.has(key):
 		return _external[key]
-	return _synth_stream(key)
+	var stream := _synth_stream(key)
+	if stream:
+		_external[key] = stream
+	return stream
 
 ## ── 外部音频加载 ───────────────────────────────────────────────────────────
 func _load_external_sfx() -> void:
-	if not DirAccess.dir_exists_absolute(_SFX_DIR):
-		return
-	var dir := DirAccess.open(_SFX_DIR)
-	if dir == null:
-		return
-	dir.list_dir_begin()
-	var fname := dir.get_next()
-	while fname != "":
-		if not dir.current_is_dir():
-			var key := _filename_to_key(fname)
-			if key != "":
-				var stream: AudioStream = load(_SFX_DIR + fname)
-				if stream != null:
-					_external[key] = stream
-		fname = dir.get_next()
-	dir.list_dir_end()
+	# 导出包会重映射原文件；逐个加载已注册的键，避免目录枚举只看到 .import。
+	for key in _VOLUMES:
+		for extension in [".wav",".ogg",".mp3"]:
+			var path: String = _SFX_DIR + key + extension
+			if ResourceLoader.exists(path):
+				_external[key] = load(path)
+				break
 
 ## 文件名 -> KEY：去扩展名，统一小写
 func _filename_to_key(fname: String) -> String:

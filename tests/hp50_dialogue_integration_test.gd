@@ -96,6 +96,15 @@ func _ready() -> void:
 	battle._player_eliminated_triggered = true
 	_assert(not _trigger_and_check(battle), "H8: 队友淘汰+Boss满血 → 不触发Boss对话")
 
+	battle._player_eliminated_triggered = false
+	battle._on_player_eliminated(boss.player_id)
+	_assert(not battle._dialogue_box.is_active() and not GameManager.tower_dialogue_paused,"H9: 击败敌人不触发队友倒下旁白")
+	if battle._dialogue_box.is_active(): battle._dialogue_box.force_finish()
+	battle._player_eliminated_triggered = false
+	battle._on_player_eliminated(teammate.player_id)
+	_assert(battle._dialogue_box.is_active(),"H10: 友方退场才提示")
+	battle._on_floor_cleared(1,"")
+	_assert(not battle._dialogue_box.is_active() and not GameManager.tower_dialogue_paused,"H11: 通关后不遗留战斗旁白")
 	print("=== 验证结束：PASS=%d FAIL=%d ===" % [_pass, _fail])
 	get_tree().quit(0 if _fail == 0 else 1)
 

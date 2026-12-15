@@ -7,7 +7,10 @@ const NAKAMA_PORT    := 7350
 const NAKAMA_KEY     := "defaultkey"           # 与 Nakama 服务器配置一致
 ## 游戏服务器地址：可用环境变量 GAME_SERVER_IP 覆盖（本地联机测试连 127.0.0.1）
 const GAME_SERVER_IP := "8.130.49.62"
-const GAME_SERVER_PORT := 7777
+const GAME_SERVER_PORT := NetworkProtocol.PORT
+var _last_address := ""
+var _last_port := GAME_SERVER_PORT
+var _connection_generation := 0
 
 # ── 信号 ──────────────────────────────────────────────────────
 signal authenticated(user_id: String, username: String)
@@ -15,6 +18,7 @@ signal auth_failed(error: String)
 signal match_found(match_info: Dictionary)          # Nakama 匹配完成
 signal connected_to_game_server()
 signal disconnected_from_game_server()
+signal connection_failed(reason: String)
 signal game_message_received(op: int, data: Dictionary)
 
 # ── Nakama 大厅层 ──────────────────────────────────────────────
@@ -108,7 +112,11 @@ func _on_nakama_match_state(event) -> void:
 # ─────────────────────────────────────────────────────────────
 
 func connect_to_game_server(ip: String, port: int, token: String) -> void:
+	is_connected_to_game = false
 	reconnect_token = token
+	_connection_generation += 1
+	_last_address = ip
+	_last_port = port
 	# 断开旧 peer 与信号，防止重复连接
 	if _enet_peer != null:
 		_enet_peer.close()
@@ -118,12 +126,17 @@ func connect_to_game_server(ip: String, port: int, token: String) -> void:
 		mp.connected_to_server.disconnect(_on_game_connected)
 	if mp.server_disconnected.is_connected(_on_game_disconnected):
 		mp.server_disconnected.disconnect(_on_game_disconnected)
-	var err = _enet_peer.create_client(_resolve_server_ip(ip), port)
+	if mp.connection_failed.is_connected(_on_connection_failed):
+		mp.connection_failed.disconnect(_on_connection_failed)
+	var err := _enet_peer.create_client(_resolve_server_ip(ip), port)
 	if err != OK:
+		_on_connection_failed.call_deferred(_connection_generation)
 		return
+	mp.connection_failed.connect(_on_connection_failed)
 	mp.multiplayer_peer = _enet_peer
 	mp.connected_to_server.connect(_on_game_connected)
 	mp.server_disconnected.connect(_on_game_disconnected)
+	get_tree().create_timer(9.0,true,false,true).timeout.connect(_on_connection_failed.bind(_connection_generation),CONNECT_ONE_SHOT)
 
 ## 本地联机测试钩子：连接默认生产地址时，允许用环境变量 GAME_SERVER_IP 重定向
 func _resolve_server_ip(ip: String) -> String:
@@ -131,6 +144,8 @@ func _resolve_server_ip(ip: String) -> String:
 		var env_ip := OS.get_environment("GAME_SERVER_IP")
 		if env_ip != "":
 			return env_ip
+		if not SettingsManager.server_address.is_empty():
+			return SettingsManager.server_address
 	return ip
 
 func _on_game_connected() -> void:
@@ -139,10 +154,23 @@ func _on_game_connected() -> void:
 	_reconnect_attempt = 0
 	connected_to_game_server.emit()
 
+func _on_connection_failed(attempt := -1) -> void:
+	if (attempt>=0 and attempt!=_connection_generation) or is_connected_to_game or _enet_peer==null:
+		return
+	_connection_generation += 1
+	_enet_peer.close()
+	_enet_peer = null
+	get_tree().get_multiplayer().multiplayer_peer = null
+	connection_failed.emit("无法连接游戏服务器，请核对地址和端口 %d。" % _last_port)
+	if _reconnect_attempt > 0:
+		_attempt_reconnect()
+
 func _on_game_disconnected() -> void:
 	is_connected_to_game = false
+	_connection_generation += 1
 	disconnected_from_game_server.emit()
-	_attempt_reconnect()
+	if not SceneManager.last_game_config.get("token","").is_empty():
+		_attempt_reconnect()
 
 func _attempt_reconnect() -> void:
 	_reconnect_attempt += 1
@@ -155,11 +183,14 @@ func _attempt_reconnect() -> void:
 		return
 	var delay := minf(3.0 * pow(2.0, float(_reconnect_attempt - 1)), 60.0)
 	push_warning("[NetworkManager] 第 %d 次重连，%0.1f 秒后尝试..." % [_reconnect_attempt, delay])
+	var generation := _connection_generation
 	await get_tree().create_timer(delay).timeout
+	if generation != _connection_generation:
+		return
 	if is_connected_to_game:
 		_reconnect_attempt = 0
 		return
-	connect_to_game_server(GAME_SERVER_IP, GAME_SERVER_PORT, reconnect_token)
+	connect_to_game_server(_last_address, _last_port, reconnect_token)
 
 # ─────────────────────────────────────────────────────────────
 # 匹配队列
@@ -240,7 +271,7 @@ func list_rooms() -> Array:
 			config["mode"] = "ffa"
 		if not config.has("status"):
 			config["status"] = "waiting"
-	return rooms
+	return rooms.filter(func(room): return room.get("protocol",0) == NetworkProtocol.PROTOCOL_VERSION)
 
 func _generate_room_code() -> String:
 	const CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -251,6 +282,10 @@ func _generate_room_code() -> String:
 
 ## 客户端断开游戏连接并清理状态
 func disconnect_from_game() -> void:
+	_connection_generation += 1
+	_reconnect_attempt = 0
+	reconnect_token = ""
+	my_game_peer_id = 0
 	if _enet_peer != null:
 		_enet_peer.close()
 	_enet_peer = null

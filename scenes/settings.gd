@@ -1,451 +1,210 @@
-## 设置场景 — 完全由代码构建UI，管理出拳倒计时/AI速度/动画速度/全屏等设置
-## 通过 SettingsManager 自动加载持久化存储为 user://settings.cfg
+## 可即时试听声音；联机时限由创建房间的房主设置。
 extends Control
 
-# ── Node refs ─────────────────────────────────────────────────────────────────
-var _btn30:        Button
-var _btn60:        Button
-var _btn90:        Button
-var _btn_infinite: Button
-var _btn_custom:   Button
-var _custom_input: HBoxContainer
-var _spinbox:      SpinBox
-var _btn_fast:     Button
-var _btn_medium:   Button
-var _btn_slow:     Button
-var _anim_slider:       HSlider
-var _anim_value_label:  Label
-var _btn_fullscreen:    Button
-var _btn_sfx:           Button
+const S = preload("res://ui/sky_theme.gd")
+const AUDIO_NAMES := {"music":"音乐", "effects":"音效", "ambience":"环境", "voice":"语音"}
+var _body: Panel
+var _tabs := HBoxContainer.new()
+var _page := VBoxContainer.new()
+var _help: Label
+var _scroll := ScrollContainer.new()
+var _back: Button
+var _reset: Button
+var _title: Label
+var _index := 0
 
-var _timeout_btns: Array[Button] = []
-var _speed_btns:   Array[Button] = []
-
-# ── Lifecycle ─────────────────────────────────────────────────────────────────
 func _ready() -> void:
-	_build_ui()
-	_load_ui_from_settings()
+	S.backdrop(self,"res://assets/sky/atlas_land.png",Color("#657791"))
+	_back = S.button(self,"返回")
+	_back.name = "Back"
+	_back.pressed.connect(_on_back)
+	_title = S.label(self,"系统设置",25,S.IVORY,700)
+	_reset = S.button(self,"恢复本页默认值",false,14)
+	_reset.pressed.connect(_defaults)
+	_body = S.frame(self,true)
+	_body.add_child(_tabs)
+	_tabs.add_theme_constant_override("separation",8)
+	for label in ["声音","对战与显示","联机房间"]:
+		var idx := _tabs.get_child_count()
+		var b := S.button(_tabs,label)
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.pressed.connect(_show_tab.bind(idx))
+	_body.add_child(_scroll)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	S.scroll_skin(_scroll)
+	_scroll.add_child(_page)
+	_page.size_flags_horizontal = SIZE_EXPAND_FILL
+	_page.add_theme_constant_override("separation",5)
+	_help = S.label(_body,"",13,S.MIST)
+	_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	resized.connect(_layout)
+	_layout()
+	_show_tab(0)
 
-# ── UI Construction ───────────────────────────────────────────────────────────
-func _build_ui() -> void:
-	# Background
-	var bg := ColorRect.new()
-	bg.color = Color("#FFFDF5")
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bg.anchor_right = 1.0
-	bg.anchor_bottom = 1.0
-	add_child(bg)
+func _layout() -> void:
+	var r := S.safe_area(size).grow(-22)
+	var w := minf(r.size.x,782)
+	var x := r.get_center().x-w/2
+	S.place(_back,x,r.position.y,82,42)
+	S.place(_title,x+99,r.position.y,301,42)
+	S.place(_reset,x+w-151,r.position.y,151,42)
+	S.place(_body,x,r.position.y+57,w,r.size.y-57)
+	S.place(_tabs,22,18,w-44,45)
+	S.place(_scroll,30,72,w-60,_body.size.y-129)
+	S.place(_help,30,_body.size.y-56,w-60,45)
 
-	# Top bar background
-	var topbar_bg := ColorRect.new()
-	topbar_bg.color = Color("#2C2C2A")
-	topbar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	topbar_bg.anchor_right = 1.0
-	topbar_bg.offset_bottom = 44.0
-	add_child(topbar_bg)
+func _show_tab(idx: int) -> void:
+	_index = idx
+	for i in _tabs.get_child_count():
+		S.tab(_tabs.get_child(i),i==idx,17)
+	for node in _page.get_children():
+		_page.remove_child(node)
+		node.queue_free()
+	_scroll.scroll_vertical = 0
+	match idx:
+		0: _audio()
+		1: _play_settings()
+		2: _network()
+	S.reveal(_page,.15)
 
-	# Top bar row
-	var topbar := HBoxContainer.new()
-	topbar.anchor_right = 1.0
-	topbar.offset_bottom = 44.0
-	topbar.add_theme_constant_override("separation", 0)
-	add_child(topbar)
-
-	var btn_back := Button.new()
-	btn_back.text = "← 返回"
-	btn_back.focus_mode = Control.FOCUS_NONE
-	btn_back.custom_minimum_size = Vector2(100, 44)
-	btn_back.add_theme_font_size_override("font_size", 13)
-	btn_back.add_theme_color_override("font_color",       Color("#FAC775"))
-	btn_back.add_theme_color_override("font_hover_color", Color("#FFFDF5"))
-	btn_back.add_theme_stylebox_override("normal",  _make_flat(Color(0,0,0,0),    Color(0,0,0,0), 0, 0))
-	btn_back.add_theme_stylebox_override("hover",   _make_flat(Color(1,1,1,0.08), Color(0,0,0,0), 0, 0))
-	btn_back.add_theme_stylebox_override("pressed", _make_flat(Color(1,1,1,0.05), Color(0,0,0,0), 0, 0))
-	btn_back.pressed.connect(_on_back_pressed)
-	topbar.add_child(btn_back)
-
-	var title_lbl := Label.new()
-	title_lbl.text = "⚙ 设置"
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	title_lbl.add_theme_font_size_override("font_size", 15)
-	title_lbl.add_theme_color_override("font_color", Color("#FAC775"))
-	topbar.add_child(title_lbl)
-
-	# Spacer mirrors back button for symmetric centering
-	var spacer := Control.new()
-	spacer.custom_minimum_size = Vector2(100, 44)
-	topbar.add_child(spacer)
-
-	# Scrollable content area (640px centered)
-	var scroll := ScrollContainer.new()
-	scroll.offset_left   = 160.0
-	scroll.offset_top    = 52.0
-	scroll.offset_right  = 800.0
-	scroll.offset_bottom = 532.0
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	add_child(scroll)
-
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	content.add_theme_constant_override("separation", 4)
-	scroll.add_child(content)
-
-	# ── Gameplay ──────────────────────────────────────────────────────────────
-	content.add_child(_make_section_title("游戏玩法"))
-	content.add_child(_make_spacer(4))
-
-	# Row: timeout
-	var row_timeout := _make_row("出拳倒计时")
-	var preset_right := VBoxContainer.new()
-	preset_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	preset_right.add_theme_constant_override("separation", 6)
-
-	var preset_box := HBoxContainer.new()
-	preset_box.add_theme_constant_override("separation", 6)
-
-	_btn30        = _make_preset_btn("30s")
-	_btn60        = _make_preset_btn("60s")
-	_btn90        = _make_preset_btn("90s")
-	_btn_infinite = _make_preset_btn("无限")
-	_btn_custom   = _make_preset_btn("自定义")
-	_timeout_btns = [_btn30, _btn60, _btn90, _btn_infinite, _btn_custom]
-
-	_btn30.pressed.connect(       func(): _on_preset_timeout(30, _btn30))
-	_btn60.pressed.connect(       func(): _on_preset_timeout(60, _btn60))
-	_btn90.pressed.connect(       func(): _on_preset_timeout(90, _btn90))
-	_btn_infinite.pressed.connect(func(): _on_preset_timeout(0,  _btn_infinite))
-	_btn_custom.pressed.connect(  _on_custom_timeout_pressed)
-
-	for b in _timeout_btns:
-		preset_box.add_child(b)
-
-	_custom_input = HBoxContainer.new()
-	_custom_input.add_theme_constant_override("separation", 4)
-	_custom_input.visible = false
-
-	_spinbox = SpinBox.new()
-	_spinbox.min_value = 0
-	_spinbox.max_value = 999
-	_spinbox.step = 1
-	_spinbox.value = 60
-	_spinbox.custom_minimum_size = Vector2(88, 34)
-	_spinbox.value_changed.connect(_on_spinbox_value_changed)
-
-	var unit_lbl := Label.new()
-	unit_lbl.text = "秒"
-	unit_lbl.add_theme_font_size_override("font_size", 13)
-	unit_lbl.add_theme_color_override("font_color", Color("#5F5E5A"))
-	unit_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_custom_input.add_child(_spinbox)
-	_custom_input.add_child(unit_lbl)
-
-	preset_right.add_child(preset_box)
-	preset_right.add_child(_custom_input)
-	row_timeout.add_child(preset_right)
-	content.add_child(row_timeout)
-
-	# Row: AI speed
-	var row_ai := _make_row("AI 决策速度")
-	var speed_box := HBoxContainer.new()
-	speed_box.add_theme_constant_override("separation", 6)
-	_btn_fast   = _make_preset_btn("快")
-	_btn_medium = _make_preset_btn("中")
-	_btn_slow   = _make_preset_btn("慢")
-	_speed_btns = [_btn_fast, _btn_medium, _btn_slow]
-	_btn_fast.pressed.connect(  func(): _on_ai_speed("fast",   _btn_fast))
-	_btn_medium.pressed.connect(func(): _on_ai_speed("medium", _btn_medium))
-	_btn_slow.pressed.connect(  func(): _on_ai_speed("slow",   _btn_slow))
-	for b in _speed_btns:
-		speed_box.add_child(b)
-	row_ai.add_child(speed_box)
-	content.add_child(row_ai)
-
-	# Row: animation speed
-	var row_anim := _make_row("动画速度")
-	_anim_slider = HSlider.new()
-	_anim_slider.min_value = 0.1
-	_anim_slider.max_value = 10.0
-	_anim_slider.step = 0.1
-	_anim_slider.value = 1.0
-	_anim_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_anim_slider.custom_minimum_size = Vector2(0, 28)
-	_style_slider(_anim_slider)
-	_anim_slider.value_changed.connect(_on_anim_slider_changed)
-
-	_anim_value_label = Label.new()
-	_anim_value_label.text = "1.0×"
-	_anim_value_label.custom_minimum_size = Vector2(48, 0)
-	_anim_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_anim_value_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_anim_value_label.add_theme_font_size_override("font_size", 13)
-	_anim_value_label.add_theme_color_override("font_color", Color("#FAC775"))
-	row_anim.add_child(_anim_slider)
-	row_anim.add_child(_anim_value_label)
-	content.add_child(row_anim)
-
-	# ── Display ───────────────────────────────────────────────────────────────
-	content.add_child(_make_spacer(8))
-	content.add_child(_make_divider())
-	content.add_child(_make_spacer(8))
-	content.add_child(_make_section_title("显示"))
-	content.add_child(_make_spacer(4))
-
-	var row_fs := _make_row("全屏模式")
-	_btn_fullscreen = Button.new()
-	_btn_fullscreen.focus_mode = Control.FOCUS_NONE
-	_btn_fullscreen.custom_minimum_size = Vector2(160, 36)
-	_btn_fullscreen.add_theme_font_size_override("font_size", 13)
-	_btn_fullscreen.pressed.connect(_on_fullscreen_pressed)
-	row_fs.add_child(_btn_fullscreen)
-	content.add_child(row_fs)
-
-	# ── Audio ─────────────────────────────────────────────────────────────────
-	content.add_child(_make_spacer(8))
-	content.add_child(_make_divider())
-	content.add_child(_make_spacer(8))
-
-	var audio_box := VBoxContainer.new()
-	audio_box.add_theme_constant_override("separation", 4)
-	audio_box.add_child(_make_section_title("音效"))
-	audio_box.add_child(_make_spacer(4))
-
-	var row_sfx := _make_row("战斗音效")
-	_btn_sfx = Button.new()
-	_btn_sfx.focus_mode = Control.FOCUS_NONE
-	_btn_sfx.custom_minimum_size = Vector2(72, 36)
-	_btn_sfx.add_theme_font_size_override("font_size", 13)
-	_btn_sfx.pressed.connect(_on_sfx_toggled)
-	row_sfx.add_child(_btn_sfx)
-	audio_box.add_child(row_sfx)
-
-	content.add_child(audio_box)
-
-	# ── Reset button ──────────────────────────────────────────────────────────
-	content.add_child(_make_spacer(16))
-
-	var reset_row := HBoxContainer.new()
-	reset_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	var btn_reset := Button.new()
-	btn_reset.text = "恢复默认设置"
-	btn_reset.focus_mode = Control.FOCUS_NONE
-	btn_reset.custom_minimum_size = Vector2(160, 36)
-	btn_reset.add_theme_font_size_override("font_size", 13)
-	btn_reset.add_theme_stylebox_override("normal",  _make_flat(Color("#F1EFE8"), Color("#D3D1C7"), 1, 6))
-	btn_reset.add_theme_stylebox_override("hover",   _make_flat(Color("#E8E6DF"), Color("#D3D1C7"), 1, 6))
-	btn_reset.add_theme_stylebox_override("pressed", _make_flat(Color("#DDD9D0"), Color("#D3D1C7"), 1, 6))
-	btn_reset.add_theme_color_override("font_color", Color("#5F5E5A"))
-	btn_reset.pressed.connect(_on_reset_pressed)
-	reset_row.add_child(btn_reset)
-	content.add_child(reset_row)
-	content.add_child(_make_spacer(16))
-
-# ── Load current settings into UI ─────────────────────────────────────────────
-func _load_ui_from_settings() -> void:
-	var t := SettingsManager.gesture_timeout
-	match t:
-		30: _select_timeout_preset(_btn30)
-		60: _select_timeout_preset(_btn60)
-		90: _select_timeout_preset(_btn90)
-		0:  _select_timeout_preset(_btn_infinite)
-		_:
-			_select_timeout_preset(_btn_custom)
-			_custom_input.visible = true
-			_spinbox.value = t
-
-	match SettingsManager.ai_speed:
-		"fast":   _select_speed(_btn_fast)
-		"medium": _select_speed(_btn_medium)
-		"slow":   _select_speed(_btn_slow)
-
-	_anim_slider.value = SettingsManager.anim_speed
-	_anim_value_label.text = "%.1f×" % SettingsManager.anim_speed
-
-	_update_fullscreen_button()
-	_update_sfx_button()
-
-# ── Handlers ──────────────────────────────────────────────────────────────────
-func _on_preset_timeout(value: int, btn: Button) -> void:
-	SettingsManager.gesture_timeout = value
-	_custom_input.visible = false
-	_select_timeout_preset(btn)
-	SettingsManager.save_settings()
-
-func _on_custom_timeout_pressed() -> void:
-	_custom_input.visible = true
-	_select_timeout_preset(_btn_custom)
-
-func _on_spinbox_value_changed(value: float) -> void:
-	SettingsManager.gesture_timeout = int(value)
-	SettingsManager.save_settings()
-
-func _on_ai_speed(speed: String, btn: Button) -> void:
-	SettingsManager.ai_speed = speed
-	_select_speed(btn)
-	SettingsManager.save_settings()
-
-func _on_anim_slider_changed(value: float) -> void:
-	SettingsManager.anim_speed = value
-	_anim_value_label.text = "%.1f×" % value
-	Engine.time_scale = value
-	SettingsManager.save_settings()
-
-func _on_fullscreen_pressed() -> void:
-	SettingsManager.fullscreen = not SettingsManager.fullscreen
-	SettingsManager.apply_fullscreen()
-	_update_fullscreen_button()
-	SettingsManager.save_settings()
-
-func _on_sfx_toggled() -> void:
-	SettingsManager.sfx_enabled = not SettingsManager.sfx_enabled
-	if SFXManager:
-		SFXManager.set_enabled(SettingsManager.sfx_enabled)
-	_update_sfx_button()
-	SettingsManager.save_settings()
-
-func _on_reset_pressed() -> void:
-	SettingsManager.gesture_timeout = SettingsManager.DEFAULT_GESTURE_TIMEOUT
-	SettingsManager.ai_speed        = SettingsManager.DEFAULT_AI_SPEED
-	SettingsManager.anim_speed      = SettingsManager.DEFAULT_ANIM_SPEED
-	SettingsManager.fullscreen      = SettingsManager.DEFAULT_FULLSCREEN
-	SettingsManager.sfx_enabled     = SettingsManager.DEFAULT_SFX_ENABLED
-	SettingsManager.apply_fullscreen()
-	SettingsManager.save_settings()
-	if SFXManager:
-		SFXManager.set_enabled(SettingsManager.sfx_enabled)
-	Engine.time_scale = 1.0
-	_load_ui_from_settings()
-
-func _on_back_pressed() -> void:
-	SceneManager.go_to("res://scenes/main_menu.tscn")
-
-# ── Helpers ───────────────────────────────────────────────────────────────────
-func _update_fullscreen_button() -> void:
-	if SettingsManager.fullscreen:
-		_btn_fullscreen.text = "✓ 全屏模式"
-		_btn_fullscreen.add_theme_stylebox_override("normal",  _make_flat(Color("#3B6D11"), Color("#2C2C2A"), 2, 6))
-		_btn_fullscreen.add_theme_stylebox_override("hover",   _make_flat(Color("#4A8A16"), Color("#2C2C2A"), 2, 6))
-		_btn_fullscreen.add_theme_stylebox_override("pressed", _make_flat(Color("#27500A"), Color("#2C2C2A"), 2, 6))
-		_btn_fullscreen.add_theme_color_override("font_color", Color("#EAF3DE"))
-	else:
-		_btn_fullscreen.text = "窗口模式"
-		_btn_fullscreen.add_theme_stylebox_override("normal",  _make_flat(Color("#E6F1FB"), Color("#185FA5"), 2, 6))
-		_btn_fullscreen.add_theme_stylebox_override("hover",   _make_flat(Color("#CCE4F9"), Color("#185FA5"), 2, 6))
-		_btn_fullscreen.add_theme_stylebox_override("pressed", _make_flat(Color("#B5D4F4"), Color("#185FA5"), 2, 6))
-		_btn_fullscreen.add_theme_color_override("font_color", Color("#0C447C"))
-
-func _update_sfx_button() -> void:
-	if SettingsManager.sfx_enabled:
-		_btn_sfx.text = "✓ 开"
-		_btn_sfx.add_theme_stylebox_override("normal",  _make_flat(Color("#3B6D11"), Color("#2C2C2A"), 2, 6))
-		_btn_sfx.add_theme_stylebox_override("hover",   _make_flat(Color("#4A8A16"), Color("#2C2C2A"), 2, 6))
-		_btn_sfx.add_theme_stylebox_override("pressed", _make_flat(Color("#27500A"), Color("#2C2C2A"), 2, 6))
-		_btn_sfx.add_theme_color_override("font_color", Color("#EAF3DE"))
-	else:
-		_btn_sfx.text = "✕ 关"
-		_btn_sfx.add_theme_stylebox_override("normal",  _make_flat(Color("#E6F1FB"), Color("#185FA5"), 2, 6))
-		_btn_sfx.add_theme_stylebox_override("hover",   _make_flat(Color("#CCE4F9"), Color("#185FA5"), 2, 6))
-		_btn_sfx.add_theme_stylebox_override("pressed", _make_flat(Color("#B5D4F4"), Color("#185FA5"), 2, 6))
-		_btn_sfx.add_theme_color_override("font_color", Color("#0C447C"))
-
-func _select_timeout_preset(btn: Button) -> void:
-	for b in _timeout_btns:
-		_apply_unselected(b)
-	_apply_selected(btn)
-
-func _select_speed(btn: Button) -> void:
-	for b in _speed_btns:
-		_apply_unselected(b)
-	_apply_selected(btn)
-
-func _apply_selected(btn: Button) -> void:
-	btn.add_theme_stylebox_override("normal",  _make_flat(Color("#3B6D11"), Color("#2C2C2A"), 2, 6))
-	btn.add_theme_stylebox_override("hover",   _make_flat(Color("#4A8A16"), Color("#2C2C2A"), 2, 6))
-	btn.add_theme_stylebox_override("pressed", _make_flat(Color("#27500A"), Color("#2C2C2A"), 2, 6))
-	btn.add_theme_color_override("font_color", Color("#EAF3DE"))
-
-func _apply_unselected(btn: Button) -> void:
-	btn.add_theme_stylebox_override("normal",  _make_flat(Color("#F1EFE8"), Color("#D3D1C7"), 2, 6))
-	btn.add_theme_stylebox_override("hover",   _make_flat(Color("#E8E6DF"), Color("#D3D1C7"), 2, 6))
-	btn.add_theme_stylebox_override("pressed", _make_flat(Color("#DDD9D0"), Color("#D3D1C7"), 2, 6))
-	btn.add_theme_color_override("font_color", Color("#5F5E5A"))
-
-func _make_flat(bg: Color, border: Color, bw: int, radius: int) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.set_border_width_all(bw)
-	s.set_corner_radius_all(radius)
-	return s
-
-func _make_section_title(text: String) -> Control:
+func _row(title: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
-	row.custom_minimum_size = Vector2(0, 22)
-	row.add_theme_constant_override("separation", 0)
+	row.custom_minimum_size = Vector2(0,42)
+	row.add_theme_constant_override("separation",12)
+	_page.add_child(row)
+	S.label(row,title,16,S.IVORY,600).custom_minimum_size.x = 150
+	return row
 
-	var bar := ColorRect.new()
-	bar.color = Color("#FAC775")
-	bar.custom_minimum_size = Vector2(4, 0)
-	bar.size_flags_vertical = Control.SIZE_EXPAND_FILL
+func _slider(row: HBoxContainer, key: String, value: float, hi: float, step: float, unit: String, update: Callable, lo := 0.0) -> void:
+	var bar := HSlider.new()
+	bar.name = key
+	bar.min_value = lo
+	bar.max_value = hi
+	bar.step = step
+	bar.value = value
+	bar.size_flags_horizontal = SIZE_EXPAND_FILL
+	bar.size_flags_vertical = SIZE_SHRINK_CENTER
+	bar.custom_minimum_size.y = 39
+	for key_name in ["grabber","grabber_highlight"]:
+		bar.add_theme_icon_override(key_name,preload("res://assets/sky/interface/slider_grip.svg"))
+	var rail := S.flat(Color("#05132b"),Color("#678cb6a1"),1,3)
+	rail.set_content_margin_all(3)
+	bar.add_theme_stylebox_override("slider",rail)
+	var filled := S.flat(Color("#edae59"),S.GOLD,1,3)
+	filled.set_content_margin_all(3)
+	bar.add_theme_stylebox_override("grabber_area",filled)
+	bar.add_theme_stylebox_override("grabber_area_highlight",S.flat(S.JADE,Color("#c9fff0"),1,3))
 	row.add_child(bar)
+	var number := S.label(row,str(value).trim_suffix(".0")+unit,15,S.GOLD,700,HORIZONTAL_ALIGNMENT_RIGHT)
+	number.custom_minimum_size.x = 69
+	bar.value_changed.connect(func(v: float):
+		number.text = str(v).trim_suffix(".0")+unit
+		update.call(v)
+		SettingsManager.save_settings())
 
-	var margin := MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 8)
-	margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+func _toggle(row: HBoxContainer, on: bool, update: Callable) -> void:
+	var b := S.button(row,"")
+	b.custom_minimum_size.x = 121
+	b.toggle_mode = true
+	b.button_pressed = on
+	b.accessibility_name = row.get_child(0).text
+	for key in ["normal","hover","pressed","hover_pressed"]:
+		b.add_theme_stylebox_override(key,StyleBoxEmpty.new())
+	b.draw.connect(_draw_switch.bind(b))
+	b.toggled.connect(func(next: bool):
+		update.call(next)
+		SettingsManager.save_settings())
 
-	var lbl := Label.new()
-	lbl.text = text
-	lbl.add_theme_font_size_override("font_size", 12)
-	lbl.add_theme_color_override("font_color", Color("#888780"))
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	margin.add_child(lbl)
-	row.add_child(margin)
-	return row
+func _draw_switch(b: Button) -> void:
+	var on := b.button_pressed
+	var y := b.size.y*.5
+	var ink := S.JADE if on else S.MIST
+	var id := b.get_canvas_item()
+	var r := Rect2(0,y-10,58,20)
+	var pts := StarStyle._cut(r,8)
+	StarStyle._fill(id,pts,Color(ink,.15),Color(ink,.34))
+	StarStyle._edge(id,pts,S.GOLD if b.is_hovered() else ink)
+	BattleOrb.jewel(b,Vector2(44 if on else 14,y),12,ink)
+	b.draw_string(S.font(650),Vector2(72,y+5),"开启" if on else "关闭",HORIZONTAL_ALIGNMENT_LEFT,46,15,ink)
 
-func _make_row(label_text: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	row.custom_minimum_size = Vector2(0, 44)
+func _audio() -> void:
+	_help.text = "音乐会随战况变化。语音使用设备中的中文合成声音，设为零可关闭。"
+	for key in AUDIO_NAMES:
+		var row := _row(AUDIO_NAMES[key])
+		_slider(row,key,roundf(SettingsManager.volumes[key]*100),100,1,"%",func(v):
+			SettingsManager.volumes[key] = v/100
+			Soundscape.apply_levels())
+	var controls := _row("试听")
+	for type in ["确认","聚气","护盾","语音"]:
+		var b := S.button(controls,type,false,14)
+		S.button_surface(b,S.Plate.Kind.ROW,false,14)
+		SkyGlyph.attach(b,"play",S.GOLD,16).position = Vector2(8,13)
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.pressed.connect(func():
+			if type == "语音":
+				if not Soundscape.speak("准备好了，出发吧！",true):
+					_help.text = "请检查语音音量及设备是否安装了中文语音。"
+			else:
+				SFXManager.play({"确认":"ui_click","聚气":"charge","护盾":"shield"}[type]))
+	_toggle(_row("游戏音效"),SettingsManager.sfx_enabled,func(v):
+		SettingsManager.sfx_enabled = v
+		SFXManager.set_enabled(v)
+		Soundscape.apply_levels())
 
-	var lbl := Label.new()
-	lbl.text = label_text
-	lbl.custom_minimum_size = Vector2(112, 0)
-	lbl.add_theme_font_size_override("font_size", 14)
-	lbl.add_theme_color_override("font_color", Color("#2C2C2A"))
-	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	row.add_child(lbl)
-	return row
+func _play_settings() -> void:
+	_help.text = "单机倒计时设为 0 即可不限时。演出速度仅影响本机动画，联机倒计时保持不变。"
+	_slider(_row("单机倒计时"),"clock",SettingsManager.gesture_timeout,180,1," 秒",func(v): SettingsManager.gesture_timeout = int(v))
+	_slider(_row("演出速度"),"speed",SettingsManager.anim_speed,2.5,0.25,"×",func(v): SettingsManager.anim_speed = v,0.5)
+	var speed := _row("AI 决策速度")
+	for key in ["slow","medium","fast"]:
+		var b := S.button(speed,{"slow":"慢","medium":"中","fast":"快"}[key],SettingsManager.ai_speed == key)
+		S.tab(b,SettingsManager.ai_speed==key)
+		b.size_flags_horizontal = SIZE_EXPAND_FILL
+		b.pressed.connect(func():
+			SettingsManager.ai_speed = key
+			SettingsManager.save_settings()
+			_show_tab(1))
+	_toggle(_row("简化特效"),SettingsManager.reduced_fx,func(v): SettingsManager.reduced_fx = v)
+	if not OS.has_feature("mobile"):
+		_toggle(_row("全屏显示"),SettingsManager.fullscreen,func(v):
+			SettingsManager.fullscreen = v
+			SettingsManager.apply_fullscreen())
 
-func _make_preset_btn(text: String) -> Button:
-	var btn := Button.new()
-	btn.text = text
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.custom_minimum_size = Vector2(72, 36)
-	btn.add_theme_font_size_override("font_size", 13)
-	_apply_unselected(btn)
-	return btn
+func _network() -> void:
+	_help.text = "地址留空沿用默认服务器。局域网联机时填写房主服务器的 IP，双方使用 2.0 客户端和 UDP 7778。以下时限在创建房间时生效。"
+	var address := _row("服务器地址")
+	var line := S.input(address,"默认服务器",128)
+	line.name = "Address"
+	line.size_flags_horizontal = SIZE_EXPAND_FILL
+	line.text = SettingsManager.server_address
+	line.text_changed.connect(func(v):
+		SettingsManager.server_address = v.strip_edges()
+		SettingsManager.save_settings())
+	var keys := RoomTurns.DEFAULTS.keys()
+	for i in keys.size():
+		var key: String = keys[i]
+		_slider(_row(RoomTurns.LIMIT_LABELS[i]),key,SettingsManager.room_limits[key],120,1," 秒",func(v): SettingsManager.room_limits[key] = int(v),3)
 
-func _make_divider() -> HSeparator:
-	return HSeparator.new()
+func _defaults() -> void:
+	match _index:
+		0:
+			SettingsManager.volumes = SettingsManager.DEFAULT_VOLUMES.duplicate()
+			SettingsManager.sfx_enabled = true
+			SFXManager.set_enabled(true)
+			Soundscape.apply_levels()
+		1:
+			SettingsManager.gesture_timeout = SettingsManager.DEFAULT_GESTURE_TIMEOUT
+			SettingsManager.anim_speed = SettingsManager.DEFAULT_ANIM_SPEED
+			SettingsManager.ai_speed = SettingsManager.DEFAULT_AI_SPEED
+			SettingsManager.reduced_fx = false
+			SettingsManager.fullscreen = false
+			SettingsManager.apply_fullscreen()
+		2:
+			SettingsManager.server_address = ""
+			SettingsManager.room_limits = RoomTurns.DEFAULTS.duplicate()
+	SettingsManager.save_settings()
+	_show_tab(_index)
 
-func _make_spacer(h: int) -> Control:
-	var c := Control.new()
-	c.custom_minimum_size = Vector2(0, h)
-	return c
-
-func _style_slider(slider: HSlider) -> void:
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color("#D3D1C7")
-	bg.set_corner_radius_all(3)
-	bg.content_margin_top    = 3
-	bg.content_margin_bottom = 3
-	slider.add_theme_stylebox_override("slider", bg)
-
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = Color("#3B6D11")
-	fill.set_corner_radius_all(3)
-	fill.content_margin_top    = 3
-	fill.content_margin_bottom = 3
-	slider.add_theme_stylebox_override("grabber_area",           fill)
-	slider.add_theme_stylebox_override("grabber_area_highlight", fill)
+func _on_back() -> void:
+	SettingsManager.save_settings()
+	SceneManager.go_to("res://scenes/main_menu.tscn")

@@ -25,16 +25,16 @@ const NAKAMA_KEY     := "defaultkey"
 const GAME_SERVER_IP := "8.130.49.62"
 
 const GAME_MODES := {
-	"ffa": {"min_players": 2, "max_players": 4, "team_count": 0},
+	"ffa": {"min_players": 2, "max_players": 8, "team_count": 0},
 	"2v2": {"min_players": 4, "max_players": 4, "team_count": 2},
 	"tower": {"min_players": 1, "max_players": 3, "team_count": 1},
 }
 
-func _ready() -> void:
-	if not _is_dedicated_server():
-		return
+func start_server() -> void:
 	multiplayer.peer_connected.connect(_on_peer_connected)
 	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
+	if OS.get_cmdline_user_args().has("--offline"):
+		return
 	await _init_nakama()
 	# 定期检查 Nakama session 有效性
 	var timer := Timer.new()
@@ -44,7 +44,7 @@ func _ready() -> void:
 	timer.start()
 
 func _is_dedicated_server() -> bool:
-	return OS.has_feature("dedicated_server") or DisplayServer.get_name() == "headless"
+	return multiplayer.multiplayer_peer is ENetMultiplayerPeer and multiplayer.is_server()
 
 func _init_nakama() -> void:
 	_nakama_ready = false
@@ -67,16 +67,23 @@ func create_room(config: Dictionary) -> void:
 	if not _is_dedicated_server():
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
+	if config.get("protocol", 0) != NetworkProtocol.PROTOCOL_VERSION:
+		rpc_id(peer_id, "rpc_join_failed", "版本不兼容，请使用 A-Joke 2.0")
+		return
 	if _peer_to_room.has(peer_id):
 		rpc_id(peer_id, "rpc_join_failed", "已在房间中，请先离开当前房间")
 		return
 	var mode: String      = config.get("mode", "ffa")
-	var max_players: int  = config.get("max_players", 4)
-	var player_name: String = config.get("player_name", "玩家")
+	if not GAME_MODES.has(mode):
+		rpc_id(peer_id, "rpc_join_failed", "不支持该模式")
+		return
+	var max_players := clampi(config.get("max_players", 4), GAME_MODES[mode].min_players, GAME_MODES[mode].max_players)
+	var player_name := _name_for(config.get("player_name", "玩家"))
 	var room_code := _gen_code()
 	_rooms[room_code] = {
 		"room_code":    room_code,
 		"mode":         mode,
+		"limits":       RoomTurns.normalize(config.get("limits", {})),
 		"max_players":  max_players,
 		"host_peer_id": peer_id,
 		"slots": [{
@@ -95,10 +102,13 @@ func create_room(config: Dictionary) -> void:
 	print("[RoomManager] 创建房间 %s  peer=%d" % [room_code, peer_id])
 
 @rpc("any_peer", "reliable")
-func join_room(room_code: String, player_name: String) -> void:
+func join_room(room_code: String, player_name: String, protocol: int = 0) -> void:
 	if not _is_dedicated_server():
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
+	if protocol != NetworkProtocol.PROTOCOL_VERSION:
+		rpc_id(peer_id, "rpc_join_failed", "版本不兼容，请使用 A-Joke 2.0")
+		return
 	if not _rooms.has(room_code):
 		rpc_id(peer_id, "rpc_join_failed", "房间不存在: " + room_code)
 		return
@@ -114,7 +124,7 @@ func join_room(room_code: String, player_name: String) -> void:
 		return
 	room["slots"].append({
 		"peer_id":     peer_id,
-		"player_name": player_name if player_name != "" else "玩家",
+		"player_name": _name_for(player_name),
 		"character":   "",
 		"is_ready":    false,
 		"is_ai":       false,
@@ -125,16 +135,31 @@ func join_room(room_code: String, player_name: String) -> void:
 	print("[RoomManager] peer %d 加入房间 %s" % [peer_id, room_code])
 
 @rpc("any_peer", "reliable")
+func set_limits(settings: Dictionary) -> void:
+	if not _is_dedicated_server():
+		return
+	var peer := multiplayer.get_remote_sender_id()
+	var code: String = _peer_to_room.get(peer, "")
+	var room: Dictionary = _rooms.get(code, {})
+	if room.get("host_peer_id") == peer and room.status == "waiting":
+		room.limits = RoomTurns.normalize(settings)
+		_broadcast_sync(code)
+
+@rpc("any_peer", "reliable")
 func leave_room() -> void:
 	if not _is_dedicated_server():
 		return
 	_remove_peer_from_room(multiplayer.get_remote_sender_id())
 
+func _name_for(value: String) -> String:
+	var clean := value.strip_edges().replace("\n"," ").replace("\r"," ").left(14)
+	return clean if not clean.is_empty() else "玩家"
+
 @rpc("any_peer", "reliable")
 func set_player_name(player_name: String) -> void:
 	if not _is_dedicated_server():
 		return
-	_update_slot_field(multiplayer.get_remote_sender_id(), "player_name", player_name)
+	_update_slot_field(multiplayer.get_remote_sender_id(), "player_name", _name_for(player_name))
 
 @rpc("any_peer", "reliable")
 func select_character(char_id: String) -> void:
@@ -144,8 +169,12 @@ func select_character(char_id: String) -> void:
 	var room_code: String = _peer_to_room.get(peer_id, "")
 	if room_code == "" or not _rooms.has(room_code):
 		return
-	if _rooms[room_code]["status"] != "waiting":
+	var room: Dictionary = _rooms[room_code]
+	if room.status != "waiting" or not CharacterRegistry.get_character(char_id):
 		return
+	for slot in room.slots:
+		if slot.peer_id == peer_id and slot.character != char_id:
+			slot.is_ready = false
 	_update_slot_field(peer_id, "character", char_id)
 
 @rpc("any_peer", "reliable")
@@ -223,6 +252,8 @@ func swap_slots(index_a: int, index_b: int) -> void:
 	var room: Dictionary = _rooms[room_code]
 	if room["status"] != "waiting":
 		return
+	if room.host_peer_id != peer_id:
+		return
 	var n: int = room["slots"].size()
 	if index_a < 0 or index_a >= n or index_b < 0 or index_b >= n or index_a == index_b:
 		return
@@ -283,6 +314,8 @@ func start_game() -> void:
 				"is_network":    true,
 				"is_host":       false,
 				"my_player_id":  i,
+				"protocol":      NetworkProtocol.PROTOCOL_VERSION,
+				"limits":        room.limits,
 				"mode":          room["mode"],
 				"room_code":     room_code,
 				"token":         host.get_token_for_player(i),
@@ -319,6 +352,10 @@ func send_chat(sender_name: String, message: String) -> void:
 	if room_code == "" or not _rooms.has(room_code):
 		return
 	var sender_id := peer_id
+	for slot in _rooms[room_code].slots:
+		if slot.peer_id == sender_id:
+			sender_name = slot.player_name
+			break
 	for slot in _rooms[room_code]["slots"]:
 		if slot["peer_id"] > 0 and not slot["is_ai"] and slot["peer_id"] != sender_id:
 			rpc_id(slot["peer_id"], "rpc_chat_message", sender_name, message)
@@ -329,6 +366,9 @@ func send_chat(sender_name: String, message: String) -> void:
 
 @rpc("authority", "reliable")
 func rpc_lobby_sync(data: Dictionary) -> void:
+	if data.get("protocol", 0) != NetworkProtocol.PROTOCOL_VERSION:
+		join_failed.emit("房间与当前客户端版本不兼容")
+		return
 	lobby_sync_received.emit(data)
 
 @rpc("authority", "reliable")
@@ -352,7 +392,8 @@ func _on_peer_connected(peer_id: int) -> void:
 
 func _on_peer_disconnected(peer_id: int) -> void:
 	print("[RoomManager] 断开: peer %d" % peer_id)
-	_remove_peer_from_room(peer_id)
+	# 先让 ENet 处理这一帧内全部断开，再向剩余玩家发送更新。
+	_remove_peer_from_room.call_deferred(peer_id)
 
 func _remove_peer_from_room(peer_id: int) -> void:
 	var room_code: String = _peer_to_room.get(peer_id, "")
@@ -391,6 +432,9 @@ func _destroy_room(room_code: String) -> void:
 		room["game_host"].queue_free()
 	if room.get("tower_host") != null and is_instance_valid(room["tower_host"]):
 		room["tower_host"].queue_free()
+	for slot in room.slots:
+		if _peer_to_room.get(slot.peer_id) == room_code:
+			_peer_to_room.erase(slot.peer_id)
 	_rooms.erase(room_code)
 	_unpublish_room(room_code)
 	print("[RoomManager] 销毁房间: %s" % room_code)
@@ -419,7 +463,7 @@ func _broadcast_sync(room_code: String) -> void:
 	var data := _serialize_room(room)
 	for slot in room["slots"]:
 		var pid: int = slot["peer_id"]
-		if pid > 0 and not slot["is_ai"]:
+		if pid in multiplayer.get_peers() and not slot["is_ai"] and not slot.get("disconnected",false):
 			rpc_id(pid, "rpc_lobby_sync", data)
 
 func _serialize_room(room: Dictionary) -> Dictionary:
@@ -439,6 +483,8 @@ func _serialize_room(room: Dictionary) -> Dictionary:
 		"max_players":  room["max_players"],
 		"host_peer_id": room["host_peer_id"],
 		"slots":        slots_out,
+		"protocol":     NetworkProtocol.PROTOCOL_VERSION,
+		"limits":       room.limits,
 		"status":       room["status"],
 	}
 
@@ -489,6 +535,7 @@ func _build_server_config(room: Dictionary) -> Dictionary:
 	var config := {
 		"mode":        mode,
 		"max_players": max_p,
+		"limits":      room.limits,
 		"players":     players,
 		"is_network":  true,
 		"is_host":     false,
@@ -506,7 +553,6 @@ func _build_server_config(room: Dictionary) -> Dictionary:
 
 func _publish_room(room_code: String) -> void:
 	if _nakama_client == null:
-		push_error("[RoomManager] _publish_room: Nakama client 未初始化")
 		return
 	if _nakama_session == null:
 		push_warning("[RoomManager] _publish_room: session 为空，尝试重新认证...")
@@ -525,7 +571,8 @@ func _publish_room(room_code: String) -> void:
 		"status":       room["status"],
 		"name":         "游戏房间 " + room_code,
 		"host_ip":      GAME_SERVER_IP,
-		"port":         7777,
+		"port":         NetworkProtocol.PORT,
+		"protocol":     NetworkProtocol.PROTOCOL_VERSION,
 	}
 	var write_obj = NakamaWriteStorageObject.new("rooms", room_code, 2, 1,
 		JSON.stringify(info), "")

@@ -29,7 +29,7 @@ target = 2
 [sub_resource type="Resource" id="SD_nc"]
 script = ExtResource("2_skill")
 skill_name = "夜之帷幕"
-description = "准备阶段发动：获得夜幕降临状态，持续到主动用梦之终结取消。夜幕期间每次准备阶段获得1气，但本回合无法造成伤害（伤害归零，不取消夜幕）。"
+description = "准备阶段可选。开启后获得1气，可使用仲夏夜之梦，本回合伤害归零。跳过则正常攻击。"
 energy_cost = 0
 is_passive = true
 effects = Array[ExtResource("1_effect")]([SubResource("SE_nc")])
@@ -43,7 +43,7 @@ target = 2
 [sub_resource type="Resource" id="SD_de"]
 script = ExtResource("2_skill")
 skill_name = "梦之终结"
-description = "结束阶段发动：结束夜幕降临状态，选择任意一名玩家（含自己），使其下一次造成的伤害x2。所有伤害类型均生效（普攻/技能/燃烧/狂战士/延迟伤害等）。"
+description = "开启夜幕后，回合结束时解除夜幕，让一名玩家下次造成的伤害翻倍。可选择自己。"
 energy_cost = 0
 effects = Array[ExtResource("1_effect")]([SubResource("SE_de")])
 

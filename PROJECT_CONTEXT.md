@@ -391,12 +391,12 @@ GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI �
 > - 司马懿（狂）、漩涡鸣人（仙人模式）、破败王者（怒）— Boss/特殊敌人
 > - 医疗兵、影刃、术师、爆破手、狂战士、石像鬼、训练兵、铁盾兵 — 8种小怪
 
-### 角色注册（3处硬编码同步）
+### 角色注册（唯一数据源 CharacterRegistry）
 
-新增角色时必须同步以下3处：
-1. `data/characters.gd` — LIST 数组追加角色字典
-2. `scenes/character_select.gd` — `_CHARACTER_PRELOADS` 追加 preload
-3. HGW 模式（如需支持）
+新增角色只需在 `data/character_registry.gd` 的 `ENTRIES` 追加一条（display 字段 + resource 预载 + `hgw` 兼容标记）：
+1. `data/characters.gd` — 旧 API 兼容层，`LIST`/`get_by_id` 自动从 CharacterRegistry 派生（含 res_path），无需手改
+2. `scenes/character_select.gd` / `scenes/hgw/hgw_character_select.gd` — 均从 CharacterRegistry 取角色，无需手改
+3. `hgw: true` 的角色才会进入圣杯战争选人池（要求主动技仅依赖 DAMAGE/DELAYED_DAMAGE/SHIELD/HEAL/CLONE_SHIELD）
 
 ---
 
@@ -501,12 +501,22 @@ GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI �
 
 ---
 
-## 10. HGW 模式（独立子系统）
+## 10. 冬木战棋模式（HGW · 2026-08-31 重写；2026-09-01 玩法闭环重构 + UI重设计）
 
-`core/hgw/` 是独立的大逃杀/圣杯战争模式，有独立的状态机和子系统：
-- 六边形地图、圣杯王座、三印系统、缩圈
-- 独立的 `hgw_game_manager.gd` / `hgw_player_state.gd` / `combat_manager.gd` 等
-- **与单机/联机模式完全独立**，不共享 GameManager
+`core/hgw/` 是独立的圣杯战争**双单位战棋**模式，规则权威文档：`.md/冬木战棋玩法设计_v1.0.md`
+- **双单位**：每名玩家 = 御主（**固定模板**：4血/移动3/不可攻击，注魔+2·侦察·入教会；**阵亡=整队败北**）+ 从者（按 kit 改编的主力=所选角色）。六边形城镇地图移动作战，攻击需**猜拳攻门**（同手势=擦伤半伤；普攻**免费**2伤，Miss 只浪费行动；技能2-3伤耗魔）
+- **角色适配**：`data/grail_war_kits.gd` 唯一数据表，`mode: "grail_war"` 标注 + `diff` 差异说明，原版 .tres 不受影响。P0 六角色（鸣人/佐助/柱间/水门/止水须佐/卡斯特），从者血量下限 7
+- **地图系统（2026-09-01）**：`data/hgw_maps.gd` 注册表——**「冬木市」固定地图**（正史FSN布局，`map_generator.gd` 末尾 `_apply_fuyuki()`：未远川 q∈{-2,-1} **南北纵贯偏西**+北/中/南三桥、西岸旧宅区（柳洞寺(-8,2)兼龙脉/卫宫宅/远坂宅）、东岸新都（站前/建筑群/北部港区）、教会(3,2)**东岸南部山丘**（正史位，距台座5格）、台座(0,0)东岸近河、8出生点两岸各4）+「冬木郊野·随机」（旧生成器）。选人界面（hgw模式）底部选战场，`config["map"]` 传入 GM；**地图seed与对局seed分离**（对局RNG=hash("hgw-run-N")，猜拳每局不同）
+- **魔力经济**：玩家级共享池，回合开始+2（御主存活），龙脉/教会加成；后手玩家开局+1魔补偿
+- **令咒**：3 划公开（必胜之证【第1夜禁用】/急召回还/魔力供给），每夜限 1 划；出局者令咒沉淀教会可被继承
+- **胜负闭环**：小圣杯现世（第 clamp(1+人数,3,6) 夜 **或首次出局后提前**）于教会→御主取得（公开标记/移动-1/被命中掉落）→携至中央台座即胜；或歼灭。**携带小圣杯的御主不受教会中立区庇护**（圣杯暴露于神前）；第 10 夜后按 御主hp×2+从者hp×0.5+携杯2 硬性裁定
+- **教会中立区**：真停战区——攻方3格内不可发起、区内目标不可被选
+- **职阶相性**：五职环（Saber→Caster→Assassin→Berserker→Archer→Saber）克制方命中+1；职阶公开、真名隐藏至首次用技（**己方真名对自己始终可见**）
+- **入口**：主菜单「冬木战棋」→ character_select（hgw 模式：角色池+战场选择）→ hgw_battle.tscn
+- **UI（2026-09-01 重设计「冬木夜战」主题）**：`scenes/hgw/hgw_theme.gd` 统一色板/样式工厂（圣杯金×令咒红×夜蓝，全 HGW 界面共用）。`hgw_battle.gd` 分层渲染——BgLayer(夜空渐变/星/月/雾/暗角) + MapSpace(pan/zoom/shake 仅改 transform) ├ TerrainLayer(静态地形+装饰，脏标记) ├ OverlayLayer(龙脉脉冲/教会中立圈/台座光柱/高亮) └ UnitLayer(棋子插值动画/受击闪白)；弹窗居中必须 `reset_size()` 后再 `set_anchors_and_offsets_preset(PRESET_CENTER)`（size 未定时设 preset 会向右下偏移）。引导与指示：开局战术简报（胜利路线/编制/地标图例）、「你的回合」横幅、从者/御主待动指示、目标追踪条（现世倒计时/护送/截杀）、hover 信息卡+攻击预检（含相性/阵地减伤）、右键/Esc 取消、空格结束移动、结算可再来一局
+- **AI**（`hgw_ai_controller.gd`）：斩首优先+低血急召（40%血）+斩杀/斩首时必胜令咒+龙脉驻留+增益技能兜底+注魔攒魔；终局：敌方携杯→从者**台座蹲守**，己方携杯→从者贴身护航
+- **模拟器**：`res://tests/hgw_sim.tscn` headless AI 全自动对局（`-- --map fuyuki --players 4 --seed 1 --games 10 [--verbose] [--scale 8]`），输出 SIM_RESULT/SIM_SUMMARY JSON（时长/命中率/令咒/结局分布/护送率）。2026-09-01 校准数据（42局）：0死锁，2人局速决(~3.7夜)、4人局护送率50%三结局混合、6人局夜限为主
+- **测试**：`res://tests/grail_war_test.tscn`（51 断言：kit/移动/攻门相性/令咒/教会/阵地/小圣杯终局/AI 冒烟）
 
 ---
 
@@ -641,8 +651,9 @@ script = ExtResource("1_test")
 | `tower_stats_test` | 塔模式战报统计 | - |
 | `tower_zeus_test` | 宙斯Boss机制 | - |
 | `odd_even_test` | 奇偶机制 | - |
+| `grail_war_test` | 冬木战棋全流程（kit/双单位/令咒/教会/阵地/小圣杯终局/AI） | 51 |
 
-> 断言数取自最近一次全量回归（2026-08-27，40 套件 0 FAIL，仅 crossover_scenario_test 3 个已知旧失败）。
+> 断言数取自最近一次全量回归（2026-08-27，40 套件 0 FAIL，仅 crossover_scenario_test 3 个已知旧失败）。2026-09-01 回归：42 套件全部 0 FAIL（冬木战棋重写后）。
 
 ### 11.6 常见测试问题排查
 
@@ -751,7 +762,7 @@ b99bdf5 refactor: 圣剑锻造决策权改为目标自主选择
 | 砸钟回钟 | 4处伤害标记都加 `if skill.bell_cost <= 0` |
 | 麻痹可用技能 | 麻痹状态不可使用任何技能（含被动），所有触发点加 `paralyze_turns > 0` |
 | 新旧止水混淆 | 新止水按"日影舞"判断(`_is_new_shisui`)，旧止水按"须佐能乎·斩"(`_is_shisui`) |
-| 角色不显示 | 3处硬编码同步：`characters.gd` LIST + `character_select.gd` _CHARACTER_PRELOADS + HGW |
+| 角色不显示 | `data/character_registry.gd` ENTRIES 追加条目（唯一数据源，自动同步所有选择界面） |
 | `setup_game` 后直接测试 | 需 `await get_tree().process_frame` 等 `call_deferred` 执行 |
 | 手动调 `_process_end_phase` | 不要手动调用，END_PHASE会自动执行，手动调用可能触发招架弹窗挂起 |
 | 回溯扣气顺序 | 扣气在快照恢复**之后**，不会被快照覆盖 |
@@ -767,10 +778,7 @@ b99bdf5 refactor: 圣剑锻造决策权改为目标自主选择
 
 1. **创建角色资源**: `resources/characters/角色名.tres`（基于 CharacterData）
 2. **创建技能资源**: 在角色 .tres 中内联或 `resources/characters/skills/` 下独立 .tres（基于 SkillData + SkillEffect）
-3. **注册3处硬编码**:
-   - `data/characters.gd` — LIST 数组追加
-   - `scenes/character_select.gd` — `_CHARACTER_PRELOADS` 追加
-   - HGW 模式（如需支持）
+3. **注册 CharacterRegistry**: `data/character_registry.gd` ENTRIES 追加条目（唯一数据源，两个选择界面与 Characters.LIST 自动同步；按需标 `hgw: true`）
 4. **导入立绘**: 复制到 `resources/characters/portraits/`，用 Godot `--import` 导入并回填 uid
 5. **AI 策略**: 如需特殊 AI 逻辑，在 `core/ai_controller.gd` 中添加角色专用策略
 6. **GameManager 适配**: 新机制需在 `game_manager.gd` 中添加处理逻辑

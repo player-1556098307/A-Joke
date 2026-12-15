@@ -1,0 +1,40 @@
+# 多元宇宙交汇 · 游戏界面规范
+
+适用于经典对战、联机房间和慈悲尖塔。主菜单用天空城与星门交代世界观，战场把中间区域留给角色和决策。界面以 960 × 540 横屏逻辑像素为基准，向两侧或上下扩展，使用安全区内的有效尺寸布局。
+
+## 视觉参考如何落地
+
+| 设计原则 | 落地位置 | 验收方法 |
+| --- | --- | --- |
+| 视觉层级与邻近原则 | 同一目标的头像、名字、阵营和生命放在一起。主要行动用金色，筛选用带下划线的页签，返回与取消用文字操作。[NN/g 邻近原则](https://www.nngroup.com/articles/gestalt-proximity/) | 一眼能区分选人、选筛选条件和确认出战。不要同时出现两个同等强度的出战按钮。 |
+| 渐进披露 | 选人先给 Q 版、属性和技能。立绘单独展开，长按技能看详情，战报按需打开。[NN/g 渐进披露](https://www.nngroup.com/articles/progressive-disclosure/) | 关闭立绘后继续看原来的技能位置。战报关闭时让出战场。 |
+| 关联的导航层级 | 参考[《碧蓝幻想 Relink》菜单](https://relink.granbluefantasy.jp/en/manual/detail?s=main_menu)中导航与角色资料的关系。主入口用三枚专属徽章，子页面复用星图材质与切角。 | 只保留经典、联机、尖塔。房间中的座位按钮要能从外观辨认玩家、AI、空位和可执行的操作。 |
+| 战况驱动的场景变化 | 借鉴[任天堂的 Stage Morph](https://www.nintendo.com/my/switch/aaab/index.html)和[云顶之弈对战局作出反馈的棋盘](https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/tft-fates-pass-and-more/)。统一透视，光线从离场一侧扫过，存活角色移动至新站位。 | 不出现独立台座、中央机械连杆或大圆盘。屏幕转换时角色和操作栏保持可见。 |
+| 环境与操作分层 | 参考 [Riot 对棋盘场景与特效的设计说明](https://teamfighttactics.leagueoflegends.com/en-us/news/dev/tft-reckoning-arenas-from-concept-to-life/)。远景集中在顶部和边缘，使用低对比度地面、脚下接触阴影和高对比度名牌。 | 八人时姓名、生命条、手势按钮没有交叠。瞄准时保留合法目标标记和连线。 |
+
+以上链接用于研究交互和构图。场景、徽章、祝福插画与双面手势图标由本项目重新制作。
+
+## 材质与排版
+
+| 用途 | 规则 |
+| --- | --- |
+| 深色基底 | 夜蓝 `#0B1730` 与墨蓝 `#122440`。星图从右上角进入并逐渐隐去，正文范围压低反差。 |
+| 主操作 | 香槟金 `#F4CE86`，亮边从左上入光，切角双线形成斜面。按下时加深并缩至约 97%。 |
+| 正文与辅助 | 象牙白 `#FFF8E9`，雾蓝 `#B8CBE4`。标题使用衬线体，长说明使用无衬线体。随包包含字体子集与其 OFL 文件。 |
+| 状态 | 青绿 `#7CE7D8` 表示友方或资源，珊瑚色 `#FF9F92` 提示风险。重要状态同时包含文字、轮廓或符号。 |
+| 赛璐璐祝福 | 插图按冷暖与轮廓区分功能，卡框使用深墨线和分面色块。普通为蓝银，精英为酒红与金色，唯一效果单独放角标。卡片下半部保留浅色说明区。 |
+| 手心手背 | 白色掌纹配暖色日芒，深蓝手背配月牙。图下仍写名称，底部说明少数方晋级规则。揭示前不向其他客户端发送选择内容。 |
+
+界面通用样式由 [SkyTheme](ui/sky_theme.gd) 与 [StarStyle](ui/star_style.gd) 集中定义，使用 Godot 的 [StyleBox](https://docs.godotengine.org/en/stable/classes/class_stylebox.html) 接口。牌面、角色卡和手势具有各自的命中区与视觉反馈。
+
+## 动效与交互
+
+- 打开弹窗约 140 毫秒，遮罩接收背景点击。普通页面约 240 毫秒斜向淡入，场景切换不阻挡网络同步。按下与松开的过渡使用三次缓出，参考 [Godot Tween](https://docs.godotengine.org/en/stable/classes/class_tween.html)。
+- 三张祝福依次间隔 50 毫秒显现，全部可见后同时开放点选。整张卡都能点，结算一次即关闭。简化特效模式直接显示。
+- 正常演出速度下，重排站位约 620 毫秒。四人场的示例为日间、黄昏、星夜。尖塔从紫色礼堂切到红色月蚀。回溯恢复存活名单和天色，同一帧多个角色退场只过渡一次。换位按实际座次调整，保留原环形距离规则。
+- 角色列表在卡片内按下即可起拖。纵向滑动达到 8 个逻辑像素后只滚动，快速松手有短暂惯性，重新触碰时可停止。检查卡片、间隙及滚动条三种起点。参见 [Godot ScrollContainer](https://docs.godotengine.org/en/stable/classes/class_scrollcontainer.html)。
+- 角色图集按注册表 ID 与技能归属取图。投影、同名普攻和变身应能区分。没有专属动作帧的角色保留自身头像。先核对发型、服装、颜色和主饰物，再看 1 倍尺寸的小图能否辨认。
+
+## 回归点
+
+优先运行 `tests/roster_scroll_test.tscn`、`tests/active_modes_test.tscn`、`tests/arena_input_test.tscn`、`tests/battle_court_test.tscn`、`tests/blessing_card_test.tscn` 与 `tests/tower_sync_test.tscn`。三种标准比例为 16∶9、20∶9 和 4∶3。另在 Android 端用真实触摸事件检查拖动误选、返回、自动接管和祝福换层。

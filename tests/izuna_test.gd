@@ -188,8 +188,10 @@ func _ready() -> void:
 	var nar_hp7: float = nar.hp
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, basic_idx, 1)
 	_assert(nar.hp == nar_hp7, "7b: 无法选择目标被过滤（鸣人不受伤，HP=%d）" % nar.hp)
-	# 无目标仍消耗能量（apply_effects 先扣气）？验证目标过滤后技能不生效
-	_assert(gm.get("_current_phase") == GameManager.GamePhase.GESTURE_INPUT, "7c: 回合正常结束回到出拳")
+	_assert(gm._current_phase == GameManager.GamePhase.ACTION_INPUT and iz.energy == 10, "7c: 非法目标不扣气，保留行动")
+	var before := sas.hp
+	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, basic_idx, 2)
+	_assert(sas.hp < before and gm._current_phase == GameManager.GamePhase.GESTURE_INPUT, "7d: 改选合法目标后正常结算")
 
 	# ═════════ 测试8：宇智波流招架（纯单元测试，避免AI自动行动干扰） ═══
 	# 直接构造场景：泉奈处于招架状态，鸣人普攻 → 触发招架

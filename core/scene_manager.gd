@@ -12,6 +12,27 @@ var last_tower_config: Dictionary = {}
 ## 慈悲尖塔累计死亡次数（死亡对话用，神官会记住你死了几次）
 var tower_death_count: int = 0
 
+func _ready() -> void:
+	if DisplayServer.get_name() != "headless" and not OS.has_feature("dedicated_server") and not OS.get_cmdline_user_args().has("--server"):
+		get_tree().scene_changed.connect(_reveal_scene)
+
+## 场景已就绪再淡入，计时器、网络同步和点按均不等待过渡结束。
+func _reveal_scene() -> void:
+	if SettingsManager.reduced_fx: return
+	var layer := CanvasLayer.new()
+	layer.layer = 90
+	add_child(layer)
+	var veil := ColorRect.new()
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(veil)
+	veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var sky := ShaderMaterial.new()
+	sky.shader = preload("res://ui/scene_veil.gdshader")
+	veil.material = sky
+	var tween := layer.create_tween().set_ignore_time_scale(true)
+	tween.tween_method(func(value): sky.set_shader_parameter("progress",value),0.0,1.0,.24)
+	tween.tween_callback(layer.queue_free)
+
 ## 切换场景到指定文件路径
 func go_to(path: String) -> void:
 	get_tree().change_scene_to_file(path)
