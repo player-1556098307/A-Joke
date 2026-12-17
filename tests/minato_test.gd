@@ -314,8 +314,112 @@ func _ready() -> void:
 	ai_skill = ai_minato.get_all_skills()[ai_action.skill_index]
 	_assert(ai_skill.skill_name == "螺旋丸", "20c: 气=2时AI优先螺旋丸实际=" + ai_skill.skill_name)
 
+	await _test_mark_blessings(minato_char, naruto_char, ftg_skill)
+	_test_mark_defenses(minato_char, naruto_char, ftg_skill)
+
 	print("=== 波风水门测试结束：PASS=" + str(_pass_count) + " FAIL=" + str(_fail_count) + " ===")
 	get_tree().quit(0 if _fail_count == 0 else 1)
+
+func _test_mark_blessings(minato: CharacterData, target: CharacterData, mark: SkillData) -> void:
+	const Buffs = preload("res://scenes/tower/tower_buffs.gd")
+	var pool := TowerRewardUI.REWARD_POOL
+	var blade: Dictionary = pool.filter(func(r): return r.id == "blade_power").front()
+	var edge: Dictionary = pool.filter(func(r): return r.id == "blade_power_2").front()
+	var gm := GameManager
+	gm.setup_game({"tower_mode":true, "players":[
+		{"name":"水门", "character":minato, "team_id":1, "is_human":true},
+		{"name":"对手", "character":target, "team_id":2, "is_human":true},
+	]})
+	await get_tree().process_frame
+	var caster := gm.get_player(0)
+	var enemy := gm.get_player(1)
+	var hp := enemy.hp
+	_assert(SkillArt.description(caster, mark) == mark.description, "21: 无祝福时保留基础技能说明")
+	Buffs.apply_buff(caster, blade)
+	_assert(SkillArt.description(caster, mark).contains("基础伤害 0.5 → 1.5"), "21: 飞雷神显示尖塔增伤")
+	var charge := gm._get_skill_by_name(caster, "飞雷神聚")
+	_assert(SkillArt.description(caster, charge) == charge.description, "21: 聚标不显示伤害加成")
+	caster.hp -= 2.0
+	caster.lifesteal_per_hit = 1.0
+	gm.submit_gesture(0, PlayerState.Gesture.ROCK)
+	gm.submit_gesture(1, PlayerState.Gesture.SCISSORS)
+	gm._resolve_timer.stop()
+	gm._on_resolve_timer_timeout()
+	var index := caster.get_all_skills().find(mark)
+	_assert(gm.submit_action(0, PlayerState.ActionType.USE_SKILL, index, 1), "21a: 尖塔丢标成功")
+	_assert(hp - enemy.hp == 1.5, "21b: 锋刃之力丢标应扣1.5血，实际扣%.1f" % (hp-enemy.hp))
+	_assert(caster.ftg_marks == 2 and enemy.ftg_marked_by == [0], "21c: 仅消耗一个标记且成功挂标")
+	_assert(gm._match_record.player_stats[0].total_damage_dealt == 1.5 and gm._match_record.player_stats[1].total_damage_taken == 1.5, "21d: 战报伤害与承伤均为1.5")
+	_assert(gm._match_record.skill_use_logs.back().total_damage == 1.5, "21e: 技能记录保留小数伤害")
+	_assert(caster.hp == caster.get_max_hp() - 1 and gm._match_record.player_stats[0].total_healing == 1.0, "21: 嗜血只回复一次，战报同步记录")
+
+	# 用实际技能资源检查加成和吸收顺序，每次使用独立的玩家状态。
+	for sample in [[edge, 0, 2.5, 0], [blade, 1, 0.5, 0], [edge, 2, 0.5, 0], [blade, 3, 0.0, 1]]:
+		var p := PlayerState.new(0, "水门", minato, true)
+		var t := PlayerState.new(1, "对手", target, true)
+		var before := t.hp
+		p.ftg_marks = 1
+		t.shield = sample[1]
+		Buffs.apply_buff(p, sample[0])
+		var logs := RoundResolver.apply_effects(p, mark, [t], gm._distance_system)
+		var result: Dictionary = logs[0].result
+		_assert(result.damage_dealt == sample[2] and before - t.hp == sample[2] and t.shield == sample[3],
+			"21f: %s 对 %d 盾，实际伤害%.1f，余盾%d" % [sample[0].name, sample[1], result.damage_dealt, t.shield])
+		_assert(result.damage_blocked == minf(sample[1], 0.5 + sample[0].value), "21g: 抵挡量按加成后伤害统计")
+	Buffs.apply_buff(caster, edge)
+	_assert(SkillArt.description(caster, mark).contains("基础伤害 0.5 → 3.5"), "21: 显示叠加后的尖塔增伤")
+	enemy.invincible_turns = 1
+	enemy.ftg_marked_by.clear()
+	var blocked := RoundResolver.apply_effects(caster, mark, [enemy], gm._distance_system)
+	_assert(blocked[0].result.damage_dealt == 0 and blocked[0].result.damage_blocked == 3.5 and enemy.ftg_marked_by == [0], "21h: 两种祝福叠加后无敌抵挡3.5，仍挂标")
+	enemy.invincible_turns = 0
+	var stacked := RoundResolver.apply_effects(caster, mark, [enemy], gm._distance_system)
+	_assert(stacked[0].result.damage_dealt == 3.5 and enemy.hp == hp - 5, "21i: 解除无敌后两种祝福合计造成3.5伤害")
+	_assert(mark.effects[0].value == 0.5, "21j: 祝福不改变共享的飞雷神基础伤害")
+
+func _test_mark_defenses(minato: CharacterData, target: CharacterData, mark: SkillData) -> void:
+	var gm := GameManager
+	var normal := mark.effects[0].duplicate() as SkillEffect
+	normal.effect_type = SkillEffect.EffectType.DAMAGE
+	# 同一份基础伤害与同一套防御条件，丢标与普通命中只应相差挂标状态。
+	for defense in [{}, {"damage_reduction":0.5}, {"shield":-1}, {"clone_count":1},
+			{"immune_next_attack":true}, {"counter_stance":true, "shield":1}, {"uchiha_stance":true}]:
+		var results := []
+		for effect in [normal, mark.effects[0]]:
+			var p := PlayerState.new(0, "水门", minato, true)
+			var t := PlayerState.new(1, "对手", target, true)
+			p.damage_bonus_basic = 1.0
+			for key in defense:
+				t.set(key, defense[key])
+			var result := RoundResolver.apply_effect_standalone(effect, p, t, gm._distance_system)
+			result.erase("ftg_marked")
+			results.append([result, p.hp, t.hp, t.energy, t.shield, t.clone_count, t.immune_next_attack])
+		_assert(results[0] == results[1], "22a: 飞雷神与普通伤害的结算一致 %s" % [defense])
+
+	var p := PlayerState.new(0, "水门", minato, true)
+	var t := PlayerState.new(1, "对手", target, true)
+	t.counter_stance = true
+	var half := RoundResolver.apply_effect_standalone(mark.effects[0], p, t, gm._distance_system)
+	_assert(half.damage_dealt == 0.5 and half.damage_blocked == 0, "22b: 防反取整不能把0.5伤害放大到1")
+	p.damage_bonus_basic = 1.0
+	p.ftg_marks = 1
+	t.counter_stance = true
+	t.shield = 1
+	var logs := RoundResolver.apply_effects(p, mark, [t], gm._distance_system)
+	_assert(logs[0].result.damage_dealt == 0 and t.shield == 0 and t.ftg_marked_by == [0], "22c: 1.5伤害经过防反后被1盾抵消，重复丢标不叠加标记")
+	# 按主机发送顺序回放同一次命中，防反事件和技能日志都包含反击信息。
+	var caster := gm.get_player(0)
+	var enemy := gm.get_player(1)
+	var before := caster.hp
+	enemy.energy = 0
+	enemy.shield = 1
+	enemy.ftg_marked_by.clear()
+	ClientStateSync.apply_action_result({"type":"ftg_mark_applied", "target_id":1, "attacker_id":0})
+	ClientStateSync.apply_action_result({"type":"counter_triggered", "target_id":1, "attacker_id":0})
+	ClientStateSync.apply_action_result({"type":"counter_ended", "player_id":1})
+	ClientStateSync.apply_action_result({"type":"skill", "logs":logs})
+	_assert(caster.hp == before - 1 and enemy.energy == 1, "22d: 联机防反只反击一次并获得1气")
+	_assert(enemy.hp == t.hp and enemy.shield == t.shield and enemy.ftg_marked_by == [0], "22e: 客户端血量、护盾和标记与主机一致")
 
 func _assert(condition: bool, msg: String) -> void:
 	if condition:

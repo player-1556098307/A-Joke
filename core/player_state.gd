@@ -180,7 +180,7 @@ var is_zeus_boss: bool = false
 var zeus_judgement_used: bool = false
 
 ## ── 慈悲尖塔玩家 buff 字段（层间奖励，每层注入）──────────────────
-## 普攻固定增伤（锋刃之力：+1）
+## 普通伤害固定增伤（锋刃之力 +1、锋芒 +2，含飞雷神）
 var damage_bonus_basic: float = 0.0
 ## 每回合额外聚气（蓄锐：+1）
 var charge_bonus: int = 0

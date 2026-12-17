@@ -1807,7 +1807,9 @@ func _build_splash_targets(attacker: PlayerState, skill: SkillData, primary_id :
 func _emit_effect_signals(entry: Dictionary) -> void:
 	var res: Dictionary = entry.get("result", {})
 	match entry.get("effect_type", -1):
-		SkillEffect.EffectType.DAMAGE:
+		SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.FTG_MARK:
+			if res.get("ftg_marked", false):
+				ftg_mark_applied.emit(entry["target_id"], entry.get("attacker_id", -1))
 			if res.get("clone_destroyed", false):
 				clone_destroyed.emit(entry["target_id"])
 			if res.get("counter_stance_triggered", false):
@@ -1859,12 +1861,6 @@ func _emit_effect_signals(entry: Dictionary) -> void:
 			var lname: String = res.get("lost_skill", "")
 			if lname != "":
 				skill_lost.emit(entry["target_id"], lname)
-		SkillEffect.EffectType.FTG_MARK:
-			if res.get("ftg_marked", false):
-				ftg_mark_applied.emit(entry["target_id"], entry.get("attacker_id", -1))
-			if res.get("counter_stance_triggered", false):
-				counter_stance_triggered.emit(entry["target_id"], entry.get("attacker_id", -1))
-				counter_stance_ended.emit(entry["target_id"])
 		SkillEffect.EffectType.FTG_CHARGE:
 			ftg_marks_changed.emit(entry["target_id"], res.get("ftg_marks", 0))
 		SkillEffect.EffectType.FTG_REMOVE:
@@ -3201,7 +3197,7 @@ func _record_action(winner: PlayerState, skill: SkillData, logs: Array[Dictionar
 				c_stats.total_damage_dealt += 1.0
 			stats.total_damage_taken += 1.0
 		match etype:
-			SkillEffect.EffectType.DAMAGE:
+			SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.FTG_MARK:
 				stats.total_damage_dealt += res.get("damage_dealt", 0)
 				var tid: int = entry.get("target_id", -1)
 				var t_stats: PlayerMatchStats = _match_record.player_stats.get(tid)
@@ -3246,13 +3242,6 @@ func _record_action(winner: PlayerState, skill: SkillData, logs: Array[Dictionar
 				var t_stats: PlayerMatchStats = _match_record.player_stats.get(tid)
 				if t_stats:
 					t_stats.shield_blocked_count += 1
-			SkillEffect.EffectType.FTG_MARK:
-				stats.total_damage_dealt += res.get("damage_dealt", 0)
-				var tid: int = entry.get("target_id", -1)
-				var t_stats: PlayerMatchStats = _match_record.player_stats.get(tid)
-				if t_stats:
-					t_stats.total_damage_taken += res.get("damage_dealt", 0)
-					t_stats.total_damage_blocked += res.get("damage_blocked", 0.0)
 	# Build ActionLog for snapshot
 	var alog := ActionLog.new()
 	alog.actor_id = winner.player_id

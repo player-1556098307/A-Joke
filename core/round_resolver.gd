@@ -265,14 +265,27 @@ static func _apply_single_effect(
 	p_skill_name: String = ""
 ) -> Dictionary:
 	match effect.effect_type:
-		SkillEffect.EffectType.DAMAGE:
-			# 无敌状态：完全免疫伤害（包括九尾无敌）
-			if target.invincible_turns > 0 or target.nine_tails_invincible:
-				return { "damage_dealt": 0, "shield_absorbed": effect.value, "damage_blocked": float(effect.value), "remaining_hp": target.hp, "clone_destroyed": false, "counter_stance_triggered": false, "paralyze_bonus": 0, "counter_damage": 0, "invincible": true }
-			# ── 奥伯龙·免疫下次攻击（终极技能赋予）：一次性免疫，触发后消耗标记 ──
-			if target.immune_next_attack:
-				target.immune_next_attack = false
-				return { "damage_dealt": 0, "shield_absorbed": effect.value, "damage_blocked": float(effect.value), "remaining_hp": target.hp, "clone_destroyed": false, "counter_stance_triggered": false, "paralyze_bonus": 0, "counter_damage": 0, "immune_next_attack": true }
+		SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.FTG_MARK:
+			var hit := {}
+			# 飞雷神只额外挂标，伤害与普通命中共用结算。免伤不阻止挂标。
+			if effect.effect_type == SkillEffect.EffectType.FTG_MARK:
+				if not target.ftg_marked_by.has(attacker.player_id):
+					target.ftg_marked_by.append(attacker.player_id)
+				hit["ftg_marked"] = true
+			var invincible := target.invincible_turns > 0 or target.nine_tails_invincible
+			if invincible or target.immune_next_attack:
+				if invincible:
+					hit["invincible"] = true
+				else:
+					target.immune_next_attack = false
+					hit["immune_next_attack"] = true
+				var blocked := effect.value + attacker.damage_bonus_basic
+				hit.merge({
+					"damage_dealt": 0, "shield_absorbed": blocked, "damage_blocked": blocked,
+					"remaining_hp": target.hp, "clone_destroyed": false,
+					"counter_stance_triggered": false, "paralyze_bonus": 0, "counter_damage": 0
+				})
+				return hit
 			var raw := effect.value
 			# 禁锢增伤：施法瞬间目标已禁锢则额外伤害（effect 优先，兼容 skill 级配置）
 			var paralyze_bonus: float = 0.0
@@ -290,7 +303,7 @@ static func _apply_single_effect(
 			# 暴击：可暴击状态50%概率x2
 			var crit := crit_check(attacker)
 			raw *= crit["multiplier"]
-			# ── 慈悲尖塔 buff：普攻固定增伤（锋刃之力）──
+			# 慈悲尖塔：锋刃之力、锋芒在防御结算前叠加。
 			raw += attacker.damage_bonus_basic
 			# ── 慈悲尖塔祝福：破军（普攻可暴击，50%概率双倍伤害）──
 			# 仅普攻触发，不与希耶尔暴击叠加（希耶尔走 crit_check）
@@ -317,8 +330,8 @@ static func _apply_single_effect(
 			# 效果：伤害减半 + 泉奈进入无法选择状态1回合 + 对攻击者造成1伤并使其本回合失去所有技能
 			var uchiha_counter_triggered: bool = false
 			if target.uchiha_stance and not is_controlled(target):
-				# 伤害减半
-				dmg = ceilf(dmg / 2.0)
+				# 减半向上取整，不能把飞雷神的 0.5 伤害放大到 1。
+				dmg = minf(dmg, ceilf(dmg / 2.0))
 				uchiha_counter_triggered = true
 				# 泉奈进入无法选择状态1回合
 				target.untargetable_turns = max(target.untargetable_turns, 1)
@@ -331,24 +344,24 @@ static func _apply_single_effect(
 			## 防反触发后立即取消招架状态（一次性的防反）
 			## 被控制（麻痹/封技）期间：招架状态保留但不触发（不减伤、不得气、不反击）
 			if target.counter_stance and not is_controlled(target):
-				dmg = ceilf(dmg / 2.0)
+				dmg = minf(dmg, ceilf(dmg / 2.0))
 				counter_stance_triggered = true
 				target.add_energy(1)
 				attacker.hp = max(0.0, attacker.hp - 1.0)
 				target.counter_stance = false  # 触发后取消招架
 			if target.clone_count > 0:
 				target.clone_count -= 1
-				absorbed = raw
+				absorbed = dmg
 				dmg = 0
 				clone_broken = true
 			elif target.shield == -1:
-				absorbed = raw
+				absorbed = dmg
 				dmg = 0
 				target.shield = 0
 			elif target.shield > 0:
-				absorbed = min(raw, target.shield)
-				dmg = max(0.0, raw - target.shield)
-				target.shield = max(0.0, target.shield - raw)
+				absorbed = minf(dmg, target.shield)
+				dmg -= absorbed
+				target.shield -= ceili(absorbed)
 			# ── 慈悲尖塔 buff：固定减伤（坚壁），吸收链后扣 HP 前应用 ──
 			dmg = max(0.0, dmg - target.damage_reduction)
 			target.hp = max(0.0, target.hp - dmg)
@@ -361,7 +374,16 @@ static func _apply_single_effect(
 			# 慈悲尖塔 buff：吸血（嗜血，造成伤害后恢复生命）
 			var ls_heal := _apply_lifesteal(attacker, dmg)
 			var dmg_blocked := raw - dmg
-			return { "damage_dealt": dmg, "shield_absorbed": absorbed, "damage_blocked": dmg_blocked, "lifesteal_heal": ls_heal, "remaining_hp": target.hp, "clone_destroyed": clone_broken, "counter_stance_triggered": counter_stance_triggered, "paralyze_bonus": paralyze_bonus, "counter_damage": 1 if counter_stance_triggered else 0, "crit": crit["crit"] or pojun_crit, "multiplier": ps["multiplier"] * crit["multiplier"], "energy_gained": ps["energy_gained"], "uchiha_counter_triggered": uchiha_counter_triggered, "dream_end_doubled": dream_end_doubled }
+			hit.merge({
+				"damage_dealt": dmg, "shield_absorbed": absorbed, "damage_blocked": dmg_blocked,
+				"remaining_hp": target.hp, "remaining_shield": target.shield, "clone_destroyed": clone_broken,
+				"lifesteal_heal": ls_heal, "paralyze_bonus": paralyze_bonus,
+				"counter_stance_triggered": counter_stance_triggered, "counter_damage": 1 if counter_stance_triggered else 0,
+				"uchiha_counter_triggered": uchiha_counter_triggered, "dream_end_doubled": dream_end_doubled,
+				"crit": crit["crit"] or pojun_crit, "multiplier": ps["multiplier"] * crit["multiplier"],
+				"energy_gained": ps["energy_gained"]
+			})
+			return hit
 
 		SkillEffect.EffectType.TRUE_DAMAGE:
 			# 真实伤害：无视护盾/圣盾（全挡护盾），仅此而已。
@@ -632,42 +654,6 @@ static func _apply_single_effect(
 			if lose_name != "" and not target.lost_skills.has(lose_name):
 				target.lost_skills.append(lose_name)
 			return { "lost_skill": lose_name }
-
-		SkillEffect.EffectType.FTG_MARK:
-			# 飞雷神标记：造成0.5伤害并标记目标
-			var ftg_dmg: float = effect.value
-			var ftg_dmg_init: float = ftg_dmg
-			var ftg_counter_triggered: bool = false
-			# 无敌/防反/分身/护盾拦截同DAMAGE
-			## 被控制（麻痹/封技）期间：招架保留但不触发
-			if target.invincible_turns > 0 or target.nine_tails_invincible:
-				# 无敌只免疫伤害：标记作为状态仍照常施加（与DELAYED_DAMAGE不受无敌影响一致）
-				if not target.ftg_marked_by.has(attacker.player_id):
-					target.ftg_marked_by.append(attacker.player_id)
-				return { "damage_dealt": 0, "damage_blocked": float(effect.value), "ftg_marked": true, "remaining_hp": target.hp, "invincible": true }
-			if target.counter_stance and not is_controlled(target):
-				ftg_dmg = ceilf(ftg_dmg / 2.0)
-				ftg_counter_triggered = true
-				target.add_energy(1)
-				attacker.hp = max(0.0, attacker.hp - 1.0)
-				target.counter_stance = false  # 触发后取消招架
-			if target.clone_count > 0:
-				target.clone_count -= 1
-				ftg_dmg = 0
-			elif target.shield == -1:
-				ftg_dmg = 0
-				target.shield = 0
-			elif target.shield > 0:
-				ftg_dmg = max(0.0, ftg_dmg - target.shield)
-				target.shield = max(0, target.shield - effect.value)
-			target.hp = max(0.0, target.hp - ftg_dmg)
-			if ftg_dmg > 0:
-				target.took_damage_this_round = true
-			# 标记目标
-			if not target.ftg_marked_by.has(attacker.player_id):
-				target.ftg_marked_by.append(attacker.player_id)
-			var ftg_blocked := ftg_dmg_init - ftg_dmg
-			return { "damage_dealt": ftg_dmg, "damage_blocked": ftg_blocked, "ftg_marked": true, "remaining_hp": target.hp, "counter_stance_triggered": ftg_counter_triggered, "counter_damage": 1 if ftg_counter_triggered else 0 }
 
 		SkillEffect.EffectType.FTG_CHARGE:
 			# 聚气：自身+1飞雷神标记

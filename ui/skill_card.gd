@@ -45,7 +45,7 @@ func set_skill(skill: SkillData, actor: PlayerState, active: bool) -> void:
 	var reason := ActionRules.cost_issue(actor,skill)
 	if not active and reason.is_empty():
 		reason = "没有合法目标"
-	tooltip_text = skill.skill_name + "\n" + skill.description + ("\n" + reason if reason else "")
+	tooltip_text = skill.skill_name + "\n" + SkillArt.description(actor,skill) + ("\n" + reason if reason else "")
 	queue_redraw()
 
 func set_charge(actor: PlayerState, gain: int) -> void:

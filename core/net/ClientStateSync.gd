@@ -55,7 +55,7 @@ static func apply_action_result(data: Dictionary) -> void:
 		"counter_triggered":
 			var target := GameManager.get_player(data.get("target_id", -1))
 			if target:
-				target.energy += 1
+				target.add_energy(1)
 			var attacker := GameManager.get_player(data.get("attacker_id", -1))
 			if attacker:
 				attacker.hp = max(0.0, attacker.hp - 1.0)
@@ -233,14 +233,15 @@ static func _apply_skill_logs(logs: Array) -> void:
 			continue
 		var res: Dictionary = entry.get("result", {})
 		match entry.get("effect_type", -1):
-			SkillEffect.EffectType.DAMAGE:
+			SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.FTG_MARK:
+				if entry["effect_type"] == SkillEffect.EffectType.FTG_MARK:
+					var aid: int = entry.get("attacker_id", -1)
+					if aid >= 0 and not target.ftg_marked_by.has(aid):
+						target.ftg_marked_by.append(aid)
 				if res.get("clone_destroyed", false) and target.clone_count > 0:
 					target.clone_count -= 1
-				if res.get("counter_stance_triggered", false):
-					target.energy += 1
-					var attacker := GameManager.get_player(entry.get("attacker_id", -1))
-					if attacker and attacker.is_alive:
-						attacker.hp = max(0.0, attacker.hp - 1.0)
+				# 防反的气和反击伤害已由主机单独广播 counter_triggered。
+				target.shield = res.get("remaining_shield", target.shield)
 				target.hp = res.get("remaining_hp", target.hp)
 				if res.get("damage_dealt", 0) > 0:
 					target.took_damage_this_round = true
@@ -287,13 +288,6 @@ static func _apply_skill_logs(logs: Array) -> void:
 				var lname: String = res.get("lost_skill", "")
 				if lname != "" and not target.lost_skills.has(lname):
 					target.lost_skills.append(lname)
-			SkillEffect.EffectType.FTG_MARK:
-				target.hp = res.get("remaining_hp", target.hp)
-				if res.get("damage_dealt", 0) > 0:
-					target.took_damage_this_round = true
-				var aid: int = entry.get("attacker_id", -1)
-				if aid >= 0 and not target.ftg_marked_by.has(aid):
-					target.ftg_marked_by.append(aid)
 			SkillEffect.EffectType.FTG_CHARGE:
 				pass  # ftg_marks updated via separate signal
 			SkillEffect.EffectType.FTG_REMOVE:

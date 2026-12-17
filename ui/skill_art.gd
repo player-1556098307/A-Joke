@@ -52,6 +52,17 @@ const LABELS := {"genjutsu":"幻术","Around Caliburn":"圣盾加护","伪·螺�
 static func short_name(skill: SkillData) -> String:
 	return LABELS.get(skill.skill_name,skill.skill_name)
 
+static func description(actor: PlayerState, skill: SkillData) -> String:
+	var bonus := actor.damage_bonus_basic
+	if bonus > 0:
+		for effect in skill.effects:
+			if effect.effect_type in [SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.FTG_MARK]:
+				var summary := "尖塔增伤 +%s" % str(bonus).trim_suffix(".0")
+				if skill.effects.size() == 1:
+					summary += "　·　基础伤害 %s → %s" % [str(effect.value).trim_suffix(".0"), str(effect.value + bonus).trim_suffix(".0")]
+				return summary + "\n基础效果　" + skill.description
+	return skill.description
+
 static func _cell(path: String, index: int, columns: int, rows: int) -> AtlasTexture:
 	var texture := AtlasTexture.new()
 	texture.atlas = load(path) as Texture2D

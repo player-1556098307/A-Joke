@@ -68,6 +68,28 @@ func _test_damage_bonus_basic() -> void:
 	# 普攻1 + 增伤1 = 2
 	_assert(actual_dmg == 2.0, "2a: 普攻1+增伤1=2伤（实际=%.1f）" % actual_dmg)
 
+	# 用角色表的真实效果逐一对照，避免只测合成的普攻而漏掉带状态的命中。
+	var blades := TowerRewardUI.REWARD_POOL.filter(func(b): return b.id in ["blade_power", "blade_power_2"])
+	for entry in CharacterRegistry.list():
+		var hero: CharacterData = entry.resource
+		for skill in hero.skills:
+			for hit in skill.effects:
+				if hit.effect_type not in [SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.FTG_MARK]:
+					continue
+				var base := _hit_damage(hero, skill, hit, {}, dist)
+				for buff in blades:
+					var boosted := _hit_damage(hero, skill, hit, buff, dist)
+					_assert(boosted == base + buff.value, "2b: %s·%s %s %.1f → %.1f" % [
+						hero.character_name, skill.skill_name, buff.name, base, boosted])
+
+func _hit_damage(hero: CharacterData, skill: SkillData, hit: SkillEffect, buff: Dictionary, dist: DistanceSystem) -> float:
+	const Buffs = preload("res://scenes/tower/tower_buffs.gd")
+	var attacker := PlayerState.new(0, "攻击者", hero, true)
+	var target := PlayerState.new(1, "目标", CharacterRegistry.get_character("naruto"), false)
+	if not buff.is_empty():
+		Buffs.apply_buff(attacker, buff)
+	return RoundResolver.apply_effect_standalone(hit, attacker, target, dist, skill.bonus_if_paralyzed, true, skill.skill_name).damage_dealt
+
 ## 测试3：damage_reduction 固定减伤
 func _test_damage_reduction() -> void:
 	print("--- damage_reduction 固定减伤 ---")

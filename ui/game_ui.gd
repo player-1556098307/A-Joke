@@ -492,7 +492,7 @@ func _show_skill_tooltip(pid: int, fixed := false) -> void:
 		var skill_title := S.label(words,"%s   ·   %s" % [active.skill_name,price],14,S.GOLD,700)
 		skill_title.clip_text = false
 		skill_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var desc := S.label(words,active.description,13,S.MIST)
+		var desc := S.label(words,SkillArt.description(p,active),13,S.MIST)
 		desc.clip_text = false
 		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if fixed:
@@ -786,7 +786,7 @@ func _show_target_panel(skill_index: int, skill: SkillData) -> void:
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	effect.add_child(scroll)
-	var desc := S.label(scroll,skill.description,14,S.IVORY)
+	var desc := S.label(scroll,SkillArt.description(actor,skill),14,S.IVORY)
 	desc.size_flags_horizontal = SIZE_EXPAND_FILL
 	desc.clip_text = false
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
