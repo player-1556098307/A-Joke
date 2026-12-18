@@ -78,6 +78,15 @@ func _ready() -> void:
 	gm.odd_even_auto = false
 	ui = preload("res://scenes/game_ui.tscn").instantiate()
 	surface.add_child(ui)
+	await start(["naruto","sasuke","sakura","minato","shisui"])
+	await click(ui._odd_even_panel.get_child(0).get_global_rect().get_center())
+	for pid in range(1,5):
+		gm.submit_odd_even(pid,false)
+	gm._resolve_timer.stop()
+	gm._on_resolve_timer_timeout()
+	await settle()
+	check(ui.action_panel.visible and not ui.gesture_panel.visible and not ui._odd_even_panel.visible,"sole palm winner can act without another input")
+	check(ui._last_logged_round==1 and not ui._log_entries.any(func(row): return row.text.contains("进入石头剪刀布")),"solo win logs the round without announcing RPS")
 	await start(["naruto","sasuke","sakura"])
 	check(ui.gesture_panel.visible,"manual gesture is initially available")
 	await click(ui.hud.mode.get_global_rect().get_center())

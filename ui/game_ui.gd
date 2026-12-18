@@ -1066,6 +1066,12 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 	round_label.add_theme_font_size_override("font_size",14 if _current_round >= 100 else 16)
 	# 每次阶段变化同步自动出拳按钮样式（跨层 setup_game 重置状态后自动纠正显示）
 	_update_auto_rps_btn_style()
+	if phase in [GameManager.GamePhase.ODD_EVEN_INPUT, GameManager.GamePhase.GESTURE_INPUT] and _last_logged_round != _current_round:
+		_last_logged_round = _current_round
+		Soundscape.update_pressure()
+		if _current_round == 1:
+			Soundscape.greet(GameManager.get_player(_human_player_id))
+		_append_log("第 %d 回合" % _current_round, LT_PHASE)
 	match phase:
 		GameManager.GamePhase.ODD_EVEN_INPUT:
 			_stop_turn_timer()
@@ -1111,12 +1117,6 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 			action_panel.hide()
 			target_panel.hide()
 			_pending_reveals.clear()
-			if _last_logged_round != _current_round:
-				_last_logged_round = _current_round
-				Soundscape.update_pressure()
-				if _current_round == 1:
-					Soundscape.greet(human)
-				_append_log("第 %d 回合" % _current_round, LT_PHASE)
 			_start_turn_timer()
 			_show_all_thinking()
 
@@ -1697,7 +1697,10 @@ func _on_odd_even_finished(rps_participants: Array[int]) -> void:
 	for id in rps_participants:
 		var p := GameManager.get_player(id)
 		names.append(p.player_name if p else str(id))
-	_append_log("── 黑白配结束，%d人进入石头剪刀布：%s ──" % [rps_participants.size(), ", ".join(PackedStringArray(names))], LT_WIN)
+	if names.size() == 1:
+		_append_log("── 黑白配结束，%s 单独晋级，无需出拳 ──" % names[0], LT_WIN)
+	else:
+		_append_log("── 黑白配结束，%d人进入石头剪刀布：%s ──" % [rps_participants.size(), ", ".join(PackedStringArray(names))], LT_WIN)
 
 func _on_player_shielded(player_id: int, shield_value: float) -> void:
 	var player := GameManager.get_player(player_id)
@@ -2322,6 +2325,8 @@ func _on_gestures_revealed(gestures: Dictionary, result: Dictionary) -> void:
 	var gesture_names: PackedStringArray = ["无", "石头", "剪刀", "布", "跳过"]
 	for pid in gestures:
 		var g: int = gestures[pid]
+		if g in [PlayerState.Gesture.NONE, PlayerState.Gesture.SKIP]:
+			continue
 		var player := GameManager.get_player(pid)
 		var p_name := player.player_name if player else str(pid)
 		var gname: String = gesture_names[g] if g < gesture_names.size() else str(g)

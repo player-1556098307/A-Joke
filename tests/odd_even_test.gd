@@ -1,5 +1,5 @@
 ## 黑白配（手心手背）机制专项测试
-## 测试目标：≥5人触发黑白配、少方胜出、≤4人进入RPS、auto_rps开关
+## 测试目标：≥5人触发黑白配、少方胜出、单人免出拳、多人进入RPS、auto_rps开关
 ## 所有玩家 is_human=true（同步提交，无AI延时干扰）
 extends Node
 
@@ -155,9 +155,9 @@ func _ready() -> void:
 	_assert(gm.auto_rps_enabled == false, "D6: 非塔模式跨setup_game重置auto_rps")
 
 	# ════════════════════════════════════════════════════════════════
-	# 测试组E：6人黑白配 → 胜出仍>4 → 继续黑白配
+	# 测试组E：单人晋级无需出拳
 	# ════════════════════════════════════════════════════════════════
-	print("--- E组：6人黑白配连续配 ---")
+	print("--- E组：6人黑白配单人晋级 ---")
 
 	var players_e := []
 	for i in range(6):
@@ -170,20 +170,20 @@ func _ready() -> void:
 	_assert(gm.get("_current_phase") == GameManager.GamePhase.ODD_EVEN_INPUT,
 		"E1: 6人初始=ODD_EVEN_INPUT（实际=%d）" % gm.get("_current_phase"))
 
-	# E2: 1人手心、5人手背 → 手心方(1人)是少方，1≤4 → 进入RPS
+	var phases: Array[int] = []
+	var track_phase := func(phase: int): phases.append(phase)
+	gm.phase_changed.connect(track_phase)
 	gm.submit_odd_even(0, true)    # 手心
 	for pid in [1, 2, 3, 4, 5]:
 		gm.submit_odd_even(pid, false)  # 手背
 	await get_tree().create_timer(0.7).timeout
+	gm.phase_changed.disconnect(track_phase)
 
-	# E3: 1人胜出 ≤4 → 直接进入 GESTURE_INPUT
-	_assert(gm.get("_current_phase") == GameManager.GamePhase.GESTURE_INPUT,
-		"E3: 1人胜出≤4→GESTURE_INPUT（实际=%d）" % gm.get("_current_phase"))
-
-	# E4: RPS参与方=[0]
-	var rps_e: Array = gm.get("_rps_participants")
-	rps_e.sort()
-	_assert(rps_e == [0], "E4: RPS参与方=[0]（实际=%s）" % str(rps_e))
+	_assert(phases == [gm.GamePhase.ODD_EVEN_RESOLVING, gm.GamePhase.PREPARATION, gm.GamePhase.ACTION_INPUT],
+		"E2: 单人晋级直接进入准备和行动，不打开出拳窗口（实际=%s）" % str(phases))
+	_assert(gm._sole_winner_id == 0 and gm._match_record.player_stats[0].win_count == 1, "E3: 唯一胜者记胜一次")
+	_assert(gm._match_record.round_snapshots.size() == 1 and gm._current_snapshot.winners == [0]
+		and gm._current_snapshot.gestures[0] == PlayerState.Gesture.NONE, "E4: 记录胜者且不虚构手势")
 
 	# ════════════════════════════════════════════════════════════════
 	# 测试组F：6人 → 4vs2 → 2人≤4 → RPS
@@ -305,26 +305,19 @@ func _ready() -> void:
 	_assert(gm.get("_odd_even_done_this_round") == true, "J3: _odd_even_done_this_round=true")
 
 	# ════════════════════════════════════════════════════════════════
-	# 测试组K：RPS 1人出拳 → 直接胜出
+	# 测试组K：单人晋级仍应用强制判胜
 	# ════════════════════════════════════════════════════════════════
-	print("--- K组：黑白配后1人RPS直接胜出 ---")
+	print("--- K组：黑白配单人晋级保留强制判胜 ---")
 
-	gm.setup_game({"players": players_e})  # 6人
+	gm.setup_game({"players": players_a})
 	await get_tree().process_frame
-
-	# 1手心 5手背 → 手心方1人胜出
-	gm.submit_odd_even(0, true)
-	for pid in [1, 2, 3, 4, 5]:
-		gm.submit_odd_even(pid, false)
+	gm.get_player(1).force_win_next_round = true
+	for pid in 5:
+		gm.submit_odd_even(pid, pid != 4)
 	await get_tree().create_timer(0.7).timeout
 
-	# 1人RPS → 直接胜（RoundResolver: 1人有效直接胜）
-	gm.submit_gesture(0, PlayerState.Gesture.ROCK)
-	await get_tree().create_timer(0.7).timeout
-
-	_assert(gm.get("_sole_winner_id") == 0, "K1: 1人RPS胜者=0（实际=%d）" % gm.get("_sole_winner_id"))
-	_assert(gm.get("_current_phase") == GameManager.GamePhase.PREPARATION or gm.get("_current_phase") == GameManager.GamePhase.ACTION_INPUT,
-		"K2: 1人RPS后进入PREPARATION/ACTION_INPUT（实际=%d）" % gm.get("_current_phase"))
+	_assert(gm._sole_winner_id == 1 and not gm.get_player(1).force_win_next_round, "K1: 强制判胜生效并消耗")
+	_assert(gm._current_phase == gm.GamePhase.ACTION_INPUT and gm._current_snapshot.winners == [1], "K2: 战报和行动权一致")
 
 	# ════════════════════════════════════════════════════════════════
 	# 测试组M：odd_even_auto 自动模式（含人类玩家也自动选择）
@@ -343,16 +336,13 @@ func _ready() -> void:
 
 	# M2: 不手动提交任何选择，等延时（AI延时+结算timer）后系统自动完成黑白配
 	for retry in 12:
-		if gm._current_phase == GameManager.GamePhase.GESTURE_INPUT:
+		if gm._current_phase in [gm.GamePhase.GESTURE_INPUT, gm.GamePhase.ACTION_INPUT]:
 			break
 		await get_tree().create_timer(0.5).timeout
 
-	# M3: 应已进入 GESTURE_INPUT（系统自动分组完成）
-	_assert(gm.get("_current_phase") == GameManager.GamePhase.GESTURE_INPUT,
-		"M3: 自动模式自动完成→GESTURE_INPUT（实际=%d）" % gm.get("_current_phase"))
-
-	# M4: RPS参与方应≤4人
 	var rps_m: Array = gm.get("_rps_participants")
+	var expected_phase := gm.GamePhase.ACTION_INPUT if rps_m.size() == 1 else gm.GamePhase.GESTURE_INPUT
+	_assert(gm._current_phase == expected_phase, "M3: 自动分组后单人行动、多人猜拳（实际=%d）" % gm._current_phase)
 	_assert(rps_m.size() > 0 and rps_m.size() <= 4, "M4: 自动分组胜者≤4人（实际=%d）" % rps_m.size())
 
 	# M5: 自动模式为全局默认开启

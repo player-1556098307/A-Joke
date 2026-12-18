@@ -45,7 +45,7 @@ signal tiebreak_resolved(winner_id: int)
 signal odd_even_started(participant_ids: Array[int])
 ## 黑白配一轮结算：choices={pid:bool}, winners=Array[int], is_tie=bool
 signal odd_even_resolved(choices: Dictionary, winners: Array[int], is_tie: bool)
-## 黑白配结束，幸存者进入石头剪刀布：传递RPS参与方ID
+## 黑白配结束，传递晋级者ID。只有一人时无需猜拳。
 signal odd_even_finished(rps_participants: Array[int])
 ## 玩家获得护盾时发射
 signal player_shielded(player_id: int, shield_value: float)
@@ -641,7 +641,7 @@ func _resolve_odd_even() -> void:
 		winners = back_ids
 	odd_even_resolved.emit(_odd_even_choices.duplicate(), winners.duplicate(), false)
 
-	# 胜出人数 ≤4 → 进入石头剪刀布
+	# 晋级人数 ≤4 → 结束黑白配
 	if winners.size() <= ODD_EVEN_MAX_SURVIVORS:
 		_odd_even_active = false
 		_odd_even_done_this_round = true
@@ -656,7 +656,10 @@ func _resolve_odd_even() -> void:
 			if p.is_alive and not winners.has(p.player_id):
 				p.current_gesture = PlayerState.Gesture.SKIP
 		odd_even_finished.emit(winners.duplicate())
-		_enter_phase(GamePhase.GESTURE_INPUT)
+		if winners.size() == 1:
+			_apply_round_result({"winners": winners, "losers": [], "is_draw": false})
+		else:
+			_enter_phase(GamePhase.GESTURE_INPUT)
 	else:
 		# 胜出人数仍 >4 → 继续黑白配
 		_odd_even_participants = winners.duplicate()
@@ -721,8 +724,10 @@ func _resolve_round() -> void:
 		if player.is_alive:
 			gestures[player.player_id] = player.current_gesture
 
-	var result := RoundResolver.resolve_gestures(gestures)
+	_apply_round_result(RoundResolver.resolve_gestures(gestures))
 
+## 单人晋级与猜拳共用判胜、战报和准备阶段。
+func _apply_round_result(result: Dictionary) -> void:
 	# ── 反馈（司马懿）：猜拳未获得回合 → 获得1个怒标记（至多4）──
 	var tower_winners: Array = result.get("winners", [])
 	for p in _players:

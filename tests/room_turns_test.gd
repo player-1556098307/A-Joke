@@ -92,5 +92,13 @@ func _ready() -> void:
 	gm._on_resolve_timer_timeout()
 	check(tied==[0] and clock.ticket!=stamp and clock.kind=="palm","typed empty winners reach clients after tie")
 	check(clock.waiting_for(0) and gm._current_round_number==1,"tie renews all inputs in same round")
+	stamp=clock.ticket
+	for i in 5:
+		check(clock.submit(i,stamp,"palm",[i!=4]),"palm retry accepted")
+	gm._resolve_timer.stop()
+	gm._on_resolve_timer_timeout()
+	check(clock.kind=="action" and clock.owner_id==4 and clock.waiting_for(4),"sole survivor gets action without a gesture")
+	check(clock.submit(4,clock.ticket,"action",[Action.CHARGE,-1,-1,0]),"sole survivor can act")
+	check(gm._current_round_number==2 and clock.kind=="palm","next palm window starts after action")
 	print("PASS=%d FAIL=%d" % [passed,failed])
 	get_tree().quit(1 if failed else 0)
