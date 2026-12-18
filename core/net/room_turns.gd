@@ -47,7 +47,7 @@ func bind_session(session: BattleSession) -> void:
 	session.night_curtain_required.connect(func(pid): _prompt("curtain",pid,[]))
 	session.dream_end_required.connect(func(pid, ids): _prompt("dream", pid, [ids]))
 	session.lake_blessing_required.connect(func(pid, ids): _prompt("lake", pid, [ids]))
-	session.sword_forge_required.connect(func(pid, skills, ids): _prompt("forge", pid, [skills, ids]))
+	session.sword_forge_required.connect(func(caster, target, skills, ids): _prompt("forge", caster, [skills, ids, target]))
 
 func _open(next: String, actor: int, seconds: int, payload: Array = []) -> void:
 	ticket += 1

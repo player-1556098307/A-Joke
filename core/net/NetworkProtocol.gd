@@ -32,7 +32,7 @@ enum SrvOp {
 	HIROARI_REQUIRED     = 58,  # 日影舞目标选择请求（新止水行动阶段弹窗）
 	DREAM_END_REQUIRED   = 59,  # 梦之终结目标选择请求（奥伯龙结束阶段弹窗）
 	LAKE_BLESSING_REQUIRED = 60,  # 湖之加护目标选择请求（卡斯特结束阶段弹窗）
-	SWORD_FORGE_REQUIRED = 61,  # 圣剑锻造技能+目标选择请求（卡斯特→被锻造目标弹窗）
+	SWORD_FORGE_REQUIRED = 61,  # 圣剑锻造技能+目标选择请求（卡斯特弹窗）
 	TOWER_FLOOR_START    = 62,  # 塔模式：开始新楼层 {floor, enemy_name, seed, enemy_buffs}
 	TOWER_FLOOR_CLEARED  = 66,  # 塔模式：层胜利（触发客户端退场对话）{floor}
 	TOWER_REWARD_OFFER   = 63,  # 塔模式：向指定真人发祝福三选一 {player_index, char_name, choices}

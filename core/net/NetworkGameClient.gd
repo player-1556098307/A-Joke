@@ -33,7 +33,7 @@ signal hiroari_received(player_id: int, target_ids: Array[int])
 signal curtain_received(player_id: int)
 signal dream_end_received(player_id: int, target_ids: Array[int])
 signal lake_blessing_received(player_id: int, target_ids: Array[int])
-signal sword_forge_received(player_id: int, skill_names: Array[String], attack_target_ids: Array[int])
+signal sword_forge_received(caster_id: int, target_id: int, skill_names: Array[String], attack_target_ids: Array[int])
 # 塔模式专用信号
 signal tower_floor_start_received(floor_num: int, enemy_name: String, seed_val: int, enemy_buffs: Array)
 signal tower_floor_cleared_received(floor_num: int)
@@ -156,7 +156,7 @@ func _prompt(pid: int, args: Array) -> void:
 			var names: Array[String] = []
 			names.assign(args[0])
 			ids.assign(args[1])
-			sword_forge_received.emit(pid, names, ids)
+			sword_forge_received.emit(pid, args[2], names, ids)
 		"project", "hiroari", "dream", "lake":
 			ids.assign(args[0])
 			match kind:

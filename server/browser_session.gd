@@ -235,9 +235,9 @@ func _packet(op: int, data: Dictionary) -> void:
 			for skill in players[pid].get_all_skills():
 				if skill.resource_path and not ActionRules.projection_issue(players[mine],skill):
 					payload.options.append([pid,skill.resource_path,skill.skill_name])
-	if op == Op.DECISION and payload.kind == "forge" and players.has(mine):
+	if op == Op.DECISION and payload.kind == "forge" and players.has(payload.args[2]):
 		payload.options = []
-		var actor: PlayerState = players[mine]
+		var actor: PlayerState = players[payload.args[2]]
 		for skill in actor.get_all_skills():
 			var index: int = payload.args[0].find(skill.skill_name)
 			if index < 0: continue

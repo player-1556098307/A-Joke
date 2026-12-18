@@ -348,8 +348,50 @@ func _ready() -> void:
 			emiya_in_preloads = true
 	_assert(emiya_in_preloads, "15: 卫宫在character_select preload列表中")
 
+	await _test_projection_use()
+
 	print("=== 卫宫测试结束：PASS=" + str(_pass_count) + " FAIL=" + str(_fail_count) + " ===")
 	get_tree().quit(0 if _fail_count == 0 else 1)
+
+func _test_projection_use() -> void:
+	var gm := GameManager
+	var lost := []
+	gm.projected_skill_lost.connect(func(pid, skill): lost.append([pid, skill]))
+	for scenario in [["caster", "圣剑锻造"], ["caster", "Around Caliburn"], ["edohashirama", "木人之术"], ["big_herta", "魔法"]]:
+		gm.setup_game({"players": [
+			{"name": "卫宫", "character": CharacterRegistry.get_character("emiya"), "is_human": true},
+			{"name": "对手", "character": CharacterRegistry.get_character(scenario[0]), "is_human": true}
+		]})
+		await get_tree().process_frame
+		var em := gm.get_player(0)
+		var source := gm.get_player(1)
+		em.energy = 10
+		source.sword_forge_unlocked = true
+		em.current_gesture = PlayerState.Gesture.ROCK
+		source.current_gesture = PlayerState.Gesture.SCISSORS
+		gm._resolve_round()
+		var skill := gm._get_skill_by_name(source, scenario[1])
+		gm.submit_project_skill(0, 1, skill.resource_path)
+		var index := em.get_all_skills().find(skill)
+		lost.clear()
+		_assert(em.binding_field_turns == 0 and em.projected_skill == skill, "16: 未开结界，仅投影 " + skill.skill_name)
+		if ActionRules.needs_target(ActionRules.effective(em, skill)):
+			_assert(not gm.submit_action(0, PlayerState.ActionType.USE_SKILL, index, 99) and em.projected_skill == skill and lost.is_empty(), "16: 目标无效时保留投影")
+		_assert(gm.submit_action(0, PlayerState.ActionType.USE_SKILL, index, 1), "16: 使用 " + skill.skill_name)
+		if skill.skill_name == "圣剑锻造":
+			var buff := gm._get_skill_by_name(source, "Around Caliburn")
+			gm.submit_sword_forge(0, gm._sword_forge_pending.target_skills.find(buff), 0)
+			_assert(em.damage_double_next and em.energy == 6, "16: 投影后锻造成功，支付1+3气")
+		_assert(em.projected_skill == null and not skill in em.get_all_skills() and lost == [[0, skill.skill_name]], "16: 投影仅消失一次 " + skill.skill_name)
+		if skill.skill_name == "圣剑锻造":
+			gm._start_binding_field(em)
+			em.current_gesture = PlayerState.Gesture.ROCK
+			source.current_gesture = PlayerState.Gesture.SCISSORS
+			gm._resolve_round()
+			gm.submit_project_skill(0, -1, "")
+			_assert(gm.submit_action(0, PlayerState.ActionType.USE_SKILL, em.get_all_skills().find(skill), 1), "16: 结界内发动圣剑锻造")
+			gm.submit_sword_forge(0, 0, 0)
+			_assert(em.binding_field_turns > 0 and skill in em.get_all_skills() and gm._sword_forge_pending.is_empty() and lost.size() == 1, "16: 结界内圣剑锻造用后仍可用")
 
 func _assert(condition: bool, msg: String) -> void:
 	if condition:

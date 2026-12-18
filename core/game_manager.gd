@@ -229,9 +229,8 @@ signal lake_blessing_required(player_id: int, target_ids: Array[int])
 signal lake_blessing_used(caster_id: int, target_id: int)
 ## Around Caliburn 释放：目标获得圣盾+下次伤害x2
 signal caliburn_used(caster_id: int, target_id: int)
-## 圣剑锻造弹窗：目标玩家选择释放哪个技能+攻击谁
-## player_id=被锻造的目标ID, skill_names=可选技能名列表, attack_target_ids=可选攻击目标ID列表
-signal sword_forge_required(player_id: int, skill_names: Array[String], attack_target_ids: Array[int])
+## 圣剑锻造：卡斯特选择被指定角色的技能及施放目标。
+signal sword_forge_required(caster_id: int, target_id: int, skill_names: Array[String], attack_target_ids: Array[int])
 ## 圣剑锻造执行完成
 signal sword_forge_used(caster_id: int, target_id: int, skill_name: String)
 ## 圣剑锻造回退：目标无可用技能，获得3气
@@ -1109,6 +1108,14 @@ func _apply_projection(player: PlayerState, target: PlayerState, skill_path: Str
 	player.projected_used_this_round = true
 	projected_skill_gained.emit(player.player_id, skill_res.skill_name)
 
+## 按选中的原技能识别一次性投影，变招和结界技能不按名称匹配。
+func _consume_projection(player: PlayerState, selected: SkillData) -> void:
+	if player.projected_skill != selected:
+		return
+	player.projected_skill = null
+	player.projected_used_this_round = false
+	projected_skill_lost.emit(player.player_id, selected.skill_name)
+
 ## ── 无限剑制：开启结界 ──────────────────────────────────────────────
 ## 释放瞬间：下次猜拳必赢（force_win_next_round）+ 锁定距离1以内的敌人 + 结界持续5全局回合
 ## 结界内敌人的技能（含被动技）以原耗气、可重复使用出现在卫宫技能列表中
@@ -1319,7 +1326,8 @@ func _apply_actions() -> void:
 			if skill_idx < 0 or skill_idx >= all_skills.size():
 				_enter_phase(GamePhase.ELIMINATION)
 				return
-			var skill := ActionRules.effective(winner,all_skills[skill_idx])
+			var selected := all_skills[skill_idx]
+			var skill := ActionRules.effective(winner, selected)
 
 			# 血付机制：可血付技能气不足时，用HP补足气（在能量校验前执行）
 			if skill.can_pay_with_hp and winner.pending_hp_payment > 0 \
@@ -1371,6 +1379,8 @@ func _apply_actions() -> void:
 
 			var targets       := _build_skill_targets(winner, skill)
 			var splash_targets := _build_splash_targets(winner, skill)
+			# 出招已通过校验，特殊技能和拦截可能提前返回。
+			_consume_projection(winner, selected)
 
 			# ── 宇智波止水技能特殊处理 ──────────────────────────────
 			# 日晕舞：预选中断点（人类弹窗/AI自动），中断后衔接九十九
@@ -1698,14 +1708,6 @@ func _apply_actions() -> void:
 			skill_applied.emit(logs)
 			player_charged.emit(_sole_winner_id, winner.energy)
 			_record_action(winner, skill, logs)
-
-			# ── 卫宫·投影技能使用后消失 ────────────────────────────
-			# 投影技能是一次性的：使用后立即从技能列表中移除
-			if winner.projected_skill != null and skill.skill_name == winner.projected_skill.skill_name:
-				var lost_name: String = winner.projected_skill.skill_name
-				winner.projected_skill = null
-				winner.projected_used_this_round = false
-				projected_skill_lost.emit(winner.player_id, lost_name)
 
 			# ── 泉奈·荣耀使用 ─────────────────────────────────────
 			# 荣耀在准备阶段触发（行动权转移），此处仅标记"本回合已使用"防止重复
@@ -3632,8 +3634,7 @@ func _process_pilgrimage(player: PlayerState, cost: int) -> void:
 
 ## ── 阿尔托莉雅·卡斯特·圣剑锻造 ─────────────────────────────────
 ## 使目标无消耗释放一次任意需耗气的技能（无视释放条件）
-## 决策权归目标：目标人类→弹窗选技能+攻击对象；目标AI→自动决策
-## 注意：铸造目标不可选自己（已在 _build_skill_targets 中保证）
+## 卡斯特决定技能和目标，被指定角色负责施放。
 func _process_sword_forge(caster: PlayerState, target: PlayerState) -> void:
 	if caster == null or target == null:
 		return
@@ -3660,14 +3661,12 @@ func _process_sword_forge(caster: PlayerState, target: PlayerState) -> void:
 		print("[卡斯特] %s 圣剑锻造→%s 无可用技能，%s获得3气" % [caster.player_name, target.player_name, target.player_name])
 		return
 
-	# 存在可用技能：由目标自己决策
 	_sword_forge_pending = {
 		"caster_id": caster.player_id,
 		"target_id": target.player_id,
 		"target_skills": target_skills,
 	}
-	if target.chooses_actions():
-		# 目标是人类：弹窗让目标选技能 + 攻击对象
+	if caster.chooses_actions():
 		var skill_names: Array[String] = []
 		for s in target_skills:
 			skill_names.append(s.skill_name)
@@ -3676,8 +3675,7 @@ func _process_sword_forge(caster: PlayerState, target: PlayerState) -> void:
 		for p in get_alive_players():
 			if p.untargetable_turns <= 0:
 				attack_target_ids.append(p.player_id)
-		sword_forge_required.emit(target.player_id, skill_names, attack_target_ids)
-		# 测试中由 submit_sword_forge 直接指定 skill_index + attack_target_id
+		sword_forge_required.emit(caster.player_id, target.player_id, skill_names, attack_target_ids)
 	else:
 		finish_forge_automatically(false)
 
@@ -3723,6 +3721,7 @@ func _execute_sword_forge(caster: PlayerState, target: PlayerState, chosen_skill
 				forge_targets.append(p)
 	elif ActionRules.needs_target(chosen_skill) and victim:
 		forge_targets.append(victim)
+	_consume_projection(target, chosen_skill)
 	var free_skill := _copy_skill_zero_cost(chosen_skill)
 	var splash := _build_splash_targets(target,chosen_skill,attack_target_id)
 	var logs: Array[Dictionary] = []
@@ -3758,16 +3757,15 @@ func _execute_sword_forge(caster: PlayerState, target: PlayerState, chosen_skill
 	print("[卡斯特] %s 圣剑锻造：%s 无消耗释放了 %s" % [caster.player_name, target.player_name, chosen_skill.skill_name])
 	_sword_forge_pending = {}
 
-## 目标玩家圣剑锻造决策入口（由UI调用）
-## target_id: 被锻造的目标（自己选择释放什么技能）
+## 卡斯特提交圣剑锻造选择，施放者由首次指定的角色确定。
 ## skill_index: 在 target_skills 列表中的索引
 ## attack_target_id: 攻击目标ID（无敌方效果的技能传-1）
-func submit_sword_forge(target_id: int, skill_index: int, attack_target_id: int) -> void:
-	if _current_phase != GamePhase.APPLYING or _sword_forge_pending.get("target_id", -1) != target_id:
+func submit_sword_forge(caster_id: int, skill_index: int, attack_target_id: int) -> void:
+	if _current_phase != GamePhase.APPLYING or _sword_forge_pending.get("caster_id") != caster_id:
 		return
 	var ctx := _sword_forge_pending
-	var caster := get_player(ctx.caster_id)
-	var target := get_player(target_id)
+	var caster := get_player(caster_id)
+	var target := get_player(ctx.target_id)
 	var skills: Array = ctx.target_skills
 	if target == null or caster == null or skill_index < 0 or skill_index >= skills.size():
 		return

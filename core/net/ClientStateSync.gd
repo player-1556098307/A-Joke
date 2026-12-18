@@ -86,6 +86,11 @@ static func apply_action_result(data: Dictionary) -> void:
 				p.burning = true
 				p.berserker = true
 				p.lost_skills.append("八门遁甲")
+		"projected_skill_lost":
+			var p := GameManager.get_player(data.player_id)
+			if p:
+				p.projected_skill = null
+				p.projected_used_this_round = false
 		"skill_lost":
 			var p := GameManager.get_player(data.get("player_id", -1))
 			if p:

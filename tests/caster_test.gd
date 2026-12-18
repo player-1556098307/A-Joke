@@ -240,8 +240,12 @@ func _test_sword_forge(caster_char: CharacterData, naruto_char: CharacterData, s
 	var p1: PlayerState = arr[2]  # 鸣人（被锻造目标）
 	var p2: PlayerState = arr[3]  # 佐助（攻击目标）
 
-	# 先解锁圣剑锻造
+	# 即使鸣人是零气的 AI，也应先等卡斯特选技能。
+	p1.is_human = false
 	cs.sword_forge_unlocked = true
+	var ui: GameUI = preload("res://scenes/game_ui.tscn").instantiate()
+	add_child(ui)
+	ui.setup_players(gm._players)
 
 	# R1：卡斯特赢
 	cs.current_gesture = PlayerState.Gesture.ROCK
@@ -254,29 +258,29 @@ func _test_sword_forge(caster_char: CharacterData, naruto_char: CharacterData, s
 	var sf_used_sig: Array = []
 	gm.sword_forge_used.connect(func(cid: int, tid: int, sname: String): sf_used_sig.append([cid, tid, sname]))
 
-	var sf_req_sig: Array = []
-	gm.sword_forge_required.connect(func(pid: int, snames: Array[String], ttids: Array[int]): sf_req_sig.append([pid, snames, ttids]))
-
+	var p2_hp_before := p2.hp
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, _find_skill_index(cs, "圣剑锻造"), 1)
 
 	_assert(cs.energy == 2, "6a: 圣剑锻造消耗3气后剩2（实际=%d）" % cs.energy)
-	_assert(gm._current_phase == GameManager.GamePhase.APPLYING and gm._lake_blessing_pending.is_empty(), "6a2: 等待锻造目标，不提前触发回合末加护")
-	# 弹窗发给目标(p1=鸣人)而非卡斯特
-	_assert(sf_req_sig.size() >= 1, "6b: sword_forge_required信号（发给目标）")
-	if sf_req_sig.size() >= 1:
-		_assert(sf_req_sig[0][0] == 1, "6b2: 弹窗发给目标player_id=1（实际=%d）" % sf_req_sig[0][0])
-
-	# 目标(鸣人)提交选择第0个技能（普攻），攻击p2(佐助)
-	var p2_hp_before: float = p2.hp
-	var saved_p1_energy := p1.energy
-	gm.submit_sword_forge(3, 0, 2)
-	_assert(sf_used_sig.is_empty() and p2.hp == p2_hp_before, "6b3: 无关玩家不能代选")
-	gm.submit_sword_forge(1, 0, 2)
-	_assert(gm._current_phase == GameManager.GamePhase.END_PHASE, "6b4: 锻造完成才进入回合末")
-
-	_assert(sf_used_sig.size() >= 1, "6c: sword_forge_used信号触发")
-	_assert(p1.energy == saved_p1_energy, "6d: 目标能量不消耗（实际=%d）" % p1.energy)
-	_assert(p2.hp < p2_hp_before, "6e: 攻击目标受伤（%.1f→%.1f）" % [p2_hp_before, p2.hp])
+	_assert(gm._current_phase == GameManager.GamePhase.APPLYING and sf_used_sig.is_empty(), "6b: 指定 AI 后不自动普攻")
+	_assert(is_instance_valid(ui._sword_forge_dialog), "6c: 卡斯特收到技能选择弹窗")
+	if ui._sword_forge_dialog:
+		for button: Button in ui._sword_forge_dialog.find_children("*", "Button", true, false):
+			if button.accessibility_name.begins_with("螺旋丸"):
+				button.pressed.emit()
+				break
+	_assert(is_instance_valid(ui._sword_forge_dialog_step2) and sf_used_sig.is_empty(), "6d: 选螺旋丸后等待指定攻击目标")
+	if ui._sword_forge_dialog_step2:
+		for button: Button in ui._sword_forge_dialog_step2.find_children("*", "Button", true, false):
+			if button is BattleChoices.Target and button.actor == p2:
+				button.pressed.emit()
+				break
+	_assert(sf_used_sig == [[0, 1, "螺旋丸"]], "6e: 鸣人只释放一次选中的螺旋丸")
+	_assert(p1.energy == 0 and cs.energy == 2, "6f: 只有卡斯特消耗3气")
+	_assert(p2.hp == p2_hp_before and p2.delayed_damages.size() == 1, "6g: 佐助只受到螺旋丸延迟伤害")
+	_assert(gm._current_phase == GameManager.GamePhase.END_PHASE, "6h: 锻造完成才进入回合末")
+	ui.queue_free()
+	await get_tree().process_frame
 
 ## ═════════ 测试7：圣剑锻造 fallback（无可用技能→3气） ════════
 func _test_sword_forge_fallback(caster_char: CharacterData, naruto_char: CharacterData, sasuke_char: CharacterData, sakura_char: CharacterData) -> void:
@@ -295,25 +299,17 @@ func _test_sword_forge_fallback(caster_char: CharacterData, naruto_char: Charact
 		p.current_gesture = PlayerState.Gesture.SCISSORS
 	gm.call("_resolve_round")
 
-	# 使用圣剑锻造（3气）选择p1（鸣人，有耗气技能→走正常路径）
+	# 鸣人没有可用技能时直接获得3气，不等待选择。
+	p1.lost_skills.assign(["普攻", "螺旋丸", "影分身"])
 	cs.energy = 5
 	var fb_sig: Array = []
 	gm.sword_forge_fallback.connect(func(cid: int, tid: int): fb_sig.append([cid, tid]))
 
-	var sf_req_sig: Array = []
-	gm.sword_forge_required.connect(func(pid: int, snames: Array[String], ttids: Array[int]): sf_req_sig.append([pid, snames, ttids]))
-
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, _find_skill_index(cs, "圣剑锻造"), 1)
 
-	# p1(鸣人)有普攻（耗气），走正常路径→目标人类弹窗等待 submit_sword_forge
 	_assert(cs.energy == 2, "7a: 圣剑锻造消耗3气后剩2（实际=%d）" % cs.energy)
-	_assert(sf_req_sig.size() >= 1, "7b: sword_forge_required信号（发给目标）")
-
-	# 目标提交选择第0个技能（普攻），攻击p2(佐助=2)
-	var saved_p1_energy := p1.energy
-	gm.submit_sword_forge(1, 0, 2)
-	_assert(p1.energy == saved_p1_energy, "7c: 目标能量不消耗（实际=%d）" % p1.energy)
-	_assert(fb_sig.size() == 0, "7d: 有可用技能时不触发fallback")
+	_assert(fb_sig == [[0, 1]] and p1.energy == 3, "7b: 无可用技能时鸣人获得3气")
+	_assert(gm._sword_forge_pending.is_empty() and gm._current_phase == GameManager.GamePhase.END_PHASE, "7c: 无需选择，直接进入回合末")
 
 ## ═════════ 测试8：AI策略 ═══════════════════════════════════
 func _test_ai(caster_char: CharacterData, naruto_char: CharacterData, sasuke_char: CharacterData, sakura_char: CharacterData) -> void:
@@ -368,6 +364,14 @@ func _test_ai(caster_char: CharacterData, naruto_char: CharacterData, sasuke_cha
 	cs.energy = 0
 	result = ai.decide_action(cs, gm.get_alive_players(), gm.get("_distance_system"))
 	_assert(result.get("action") == PlayerState.ActionType.CHARGE or result.is_empty(), "8d: 0气时充能")
+
+	cs.energy = 5
+	cs.sword_forge_unlocked = true
+	cs.current_gesture = PlayerState.Gesture.ROCK
+	gm.get_player(1).current_gesture = PlayerState.Gesture.SCISSORS
+	gm.get_player(2).current_gesture = PlayerState.Gesture.SCISSORS
+	gm.call("_resolve_round")
+	_assert(gm._sword_forge_pending.is_empty() and gm._current_round_number == 2, "8e: AI卡斯特指定真人时自行完成锻造")
 
 ## ═════════ 辅助函数 ═════════════════════════════════════════
 func _setup4(caster_char: CharacterData, naruto_char: CharacterData, sasuke_char: CharacterData, sakura_char: CharacterData):

@@ -100,5 +100,23 @@ func _ready() -> void:
 	check(clock.kind=="action" and clock.owner_id==4 and clock.waiting_for(4),"sole survivor gets action without a gesture")
 	check(clock.submit(4,clock.ticket,"action",[Action.CHARGE,-1,-1,0]),"sole survivor can act")
 	check(gm._current_round_number==2 and clock.kind=="palm","next palm window starts after action")
+
+	gm.setup_game({"players":[party[1],party[0]]})
+	await get_tree().process_frame
+	var caster := gm.get_player(1)
+	caster.sword_forge_unlocked = true
+	clock.submit(0,clock.ticket,"gesture",[Gesture.SCISSORS])
+	clock.submit(1,clock.ticket,"gesture",[Gesture.ROCK])
+	gm._resolve_timer.stop()
+	gm._on_resolve_timer_timeout()
+	var forge := caster.get_all_skills().find(gm._get_skill_by_name(caster,"圣剑锻造"))
+	check(clock.submit(1,clock.ticket,"action",[Action.USE_SKILL,forge,0,0]),"forge begins on another human")
+	check(clock.kind=="forge" and clock.owner_id==1 and clock.args[2]==0,"caster receives the other player's skill list")
+	var clone: int = clock.args[0].find("影分身")
+	stamp = clock.ticket
+	check(not clock.submit(0,stamp,"forge",[clone,-1]),"the selected player cannot choose")
+	check(clock.submit(1,stamp,"forge",[clone,-1]),"caster chooses a free skill")
+	check(gm.get_player(0).clone_count==1 and gm.get_player(0).energy==0 and clock.kind=="lake","selected player casts before lake blessing")
+	check(not clock.submit(1,stamp,"forge",[clone,-1]),"cannot replay the free cast")
 	print("PASS=%d FAIL=%d" % [passed,failed])
 	get_tree().quit(1 if failed else 0)

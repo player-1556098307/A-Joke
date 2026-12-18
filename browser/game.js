@@ -455,7 +455,8 @@ function promptChoice(d){
     list=d.options.map(([id,path,name])=>[who(id)+' · '+name,[id,path]])
     list.push(['跳过投影',[-1,'']])
   }else if(d.kind==='forge'){
-    title='圣剑锻造'
+    title='圣剑锻造 · '+who(c)
+    help='为该角色选择免费施放的技能和目标。'
     list=d.options.map(([i,id,name])=>[name+(id===-1?' · 释放':' → '+who(id)),[i,id]])
   }else{
     title=d.kind==='dream'?'梦之终结 · 选择目标':'湖之加护 · 选择目标'

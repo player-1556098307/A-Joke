@@ -80,22 +80,24 @@ func check_forge() -> void:
 		match scenario:
 			"self":
 				gm.submit_sword_forge(1,slot,-1)
+				check(ally.clone_count == 0 and not gm._sword_forge_pending.is_empty(),"only the caster can pick a skill")
+				gm.submit_sword_forge(0,slot,-1)
 				check(ally.clone_count == 1,"self forge does not require enemy")
 			"range","instant":
 				var hp := gm.get_player(3).hp
-				gm.submit_sword_forge(1,slot,0)
+				gm.submit_sword_forge(0,slot,0)
 				check(not gm._sword_forge_pending.is_empty(),"forge cannot attack ally")
-				gm.submit_sword_forge(1,slot,3)
+				gm.submit_sword_forge(0,slot,3)
 				if scenario == "instant":
 					check(gm.get_player(3).hp == hp - 3,"forge ignores distance")
 				else:
 					var hits := gm.get_player(3).delayed_damages
 					check(gm.get_player(3).hp == hp and hits.size()==1 and hits[0].damage==3,"delayed variation retains timing beyond normal range")
 			"support":
-				gm.submit_sword_forge(1,slot,1)
+				gm.submit_sword_forge(0,slot,1)
 				check(ally.shield == -1 and ally.damage_double_next,"free shield applies both effects")
 			"splash":
-				gm.submit_sword_forge(1,slot,2)
+				gm.submit_sword_forge(0,slot,2)
 				check(gm.get_player(3).knockdown_turns > 0,"splash reaches adjacent player")
 		check(ally.energy == energy and caster.energy == 2,"only caster pays")
 		check(gm._sword_forge_pending.is_empty() and gm._lake_blessing_pending.get("player_id",-1)==0,"returns to independent blessing")

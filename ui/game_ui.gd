@@ -2917,21 +2917,18 @@ func _on_lake_blessing_used(caster_id: int, target_id: int) -> void:
 	_refresh_player_card(target_id)
 
 
-# ── 圣剑锻造（卡斯特）目标决策弹窗 ──
+# ── 圣剑锻造（卡斯特）技能与目标选择 ──
 
 var _sword_forge_dialog: PanelContainer = null
 var _sword_forge_dialog_step2: PanelContainer = null
-var _sword_forge_ctx: Dictionary = {}  # {player_id, skill_names, attack_target_ids, chosen_index}
+var _sword_forge_ctx: Dictionary = {}
 
-## 圣剑锻造弹窗：被锻造的目标人类玩家选择释放哪个技能+攻击谁
-## player_id = 被锻造目标（自己选）
-## skill_names = 可选技能名列表
-## attack_target_ids = 可选攻击目标ID列表
-func _on_sword_forge_required(player_id: int, skill_names: Array[String], attack_target_ids: Array[int]) -> void:
-	if player_id != _human_player_id:
+func _on_sword_forge_required(caster_id: int, target_id: int, skill_names: Array[String], attack_target_ids: Array[int]) -> void:
+	if caster_id != _human_player_id:
 		return
 	_sword_forge_ctx = {
-		"player_id": player_id,
+		"caster_id": caster_id,
+		"target_id": target_id,
 		"skill_names": skill_names,
 		"attack_target_ids": attack_target_ids,
 		"chosen_index": -1,
@@ -2946,9 +2943,9 @@ func _show_sword_forge_skill_select() -> void:
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation",8)
 	_sword_forge_dialog.add_child(vbox)
-	var p := GameManager.get_player(_sword_forge_ctx.player_id)
-	BattleChoices.header(vbox,GameManager.get_player(GameManager._sole_winner_id),"圣剑锻造",
-		"圣剑锻造   /   " + p.character.character_name,"选择一次免费施放。无需消耗气，也不占用限定次数。")
+	var p := GameManager.get_player(_sword_forge_ctx.target_id)
+	BattleChoices.header(vbox,GameManager.get_player(_sword_forge_ctx.caster_id),"圣剑锻造",
+		"圣剑锻造   /   " + p.character.character_name,"为该角色选择一个技能，免费施放一次，不占用限定次数。")
 	var list := BattleChoices.list(vbox)
 	var names: Array = _sword_forge_ctx.skill_names
 	for i in names.size():
@@ -2970,7 +2967,7 @@ func _choose_forge_skill(index: int, skill: SkillData) -> void:
 	if not ActionRules.needs_target(skill):
 		_submit_sword_forge_choice()
 		return
-	var p := GameManager.get_player(_sword_forge_ctx.player_id)
+	var p := GameManager.get_player(_sword_forge_ctx.target_id)
 	var ids: Array = _sword_forge_ctx.attack_target_ids.filter(func(id):
 		return ActionRules.target_issue(p,skill,GameManager.get_player(id),GameManager._distance_system,true).is_empty())
 	_sword_forge_dialog_step2 = PanelContainer.new()
@@ -2978,7 +2975,7 @@ func _choose_forge_skill(index: int, skill: SkillData) -> void:
 	body.add_theme_constant_override("separation",8)
 	_sword_forge_dialog_step2.add_child(body)
 	BattleChoices.header(body,p,skill.skill_name,SkillArt.short_name(skill)+"   /   选择目标","本次免费，不受距离限制。")
-	BattleChoices.targets(body,ids,p.player_id,func(id):
+	BattleChoices.targets(body,ids,_sword_forge_ctx.caster_id,func(id):
 		_sword_forge_ctx.attack_target_id = id
 		_sword_forge_dialog_step2.queue_free()
 		_sword_forge_dialog_step2 = null
@@ -2990,16 +2987,16 @@ func _choose_forge_skill(index: int, skill: SkillData) -> void:
 	_center_overlay(_sword_forge_dialog_step2)
 
 func _submit_sword_forge_choice() -> void:
-	var player_id: int = _sword_forge_ctx.get("player_id", -1)
+	var caster_id: int = _sword_forge_ctx.get("caster_id", -1)
 	var skill_index: int = _sword_forge_ctx.get("chosen_index", -1)
 	var attack_target_id: int = _sword_forge_ctx.get("attack_target_id", -1)
 	_sword_forge_ctx.clear()
-	if player_id < 0 or skill_index < 0:
+	if caster_id < 0 or skill_index < 0:
 		return
 	if net_client:
-		net_client.submit_sword_forge(player_id, skill_index, attack_target_id)
+		net_client.submit_sword_forge(caster_id, skill_index, attack_target_id)
 	else:
-		GameManager.submit_sword_forge(player_id, skill_index, attack_target_id)
+		GameManager.submit_sword_forge(caster_id, skill_index, attack_target_id)
 
 
 # ── 卡斯特 完成事件日志 ──
