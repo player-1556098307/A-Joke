@@ -47,7 +47,7 @@ func _ready() -> void:
 	_settings.pressed.connect(func(): SceneManager.go_to("res://scenes/settings.tscn"))
 	_quit.name = "BtnQuit"
 	_quit.tooltip_text = "退出游戏"
-	_quit.visible = not OS.has_feature("mobile")
+	_quit.visible = not OS.has_feature("mobile") and not OS.has_feature("web")
 	_quit.pressed.connect(func():
 		Soundscape.stop_audio()
 		get_tree().quit())
@@ -58,6 +58,10 @@ func _ready() -> void:
 	S.reveal(_brand,.42,.055)
 	for i in _buttons.size():
 		S.reveal(_buttons[i],.29,.09+i*.075)
+	if OS.has_feature("web") and OS.has_feature("web_packs"):
+		var selected := int(JavaScriptBridge.get_interface("window").ajoke.takeMode())
+		if selected >= 0 and selected < MODES.size():
+			SceneManager.go_to.call_deferred(MODES[selected][4])
 
 func _make_entry(i: int) -> void:
 	var item: Array = MODES[i]

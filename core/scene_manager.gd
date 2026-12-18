@@ -11,6 +11,8 @@ var last_hgw_config: Dictionary = {}
 var last_tower_config: Dictionary = {}
 ## 慈悲尖塔累计死亡次数（死亡对话用，神官会记住你死了几次）
 var tower_death_count: int = 0
+var _mounted := {}
+var _loading := false
 
 func _ready() -> void:
 	if DisplayServer.get_name() != "headless" and not OS.has_feature("dedicated_server") and not OS.get_cmdline_user_args().has("--server"):
@@ -35,4 +37,24 @@ func _reveal_scene() -> void:
 
 ## 切换场景到指定文件路径
 func go_to(path: String) -> void:
+	if OS.has_feature("web") and OS.has_feature("web_packs"):
+		if _loading:
+			return
+		var tower := path.begins_with("res://scenes/tower/")
+		if tower or path in ["res://scenes/character_select.tscn", "res://scenes/net/room.tscn"]:
+			_loading = true
+			var loader = JavaScriptBridge.get_interface("window").ajoke
+			for pack in (["battle", "tower"] if tower else ["battle"]):
+				if _mounted.has(pack):
+					continue
+				loader.loadPack(pack)
+				while loader.busy:
+					await get_tree().process_frame
+				if not loader.ok or not ProjectSettings.load_resource_pack("/tmp/" + pack + ".zip"):
+					loader.failed()
+					_loading = false
+					return
+				_mounted[pack] = true
+			loader.finish()
+			_loading = false
 	get_tree().change_scene_to_file(path)

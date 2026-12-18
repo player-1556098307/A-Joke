@@ -165,7 +165,7 @@ func _play_settings() -> void:
 			SettingsManager.save_settings()
 			_show_tab(1))
 	_toggle(_row("简化特效"),SettingsManager.reduced_fx,func(v): SettingsManager.reduced_fx = v)
-	if not OS.has_feature("mobile"):
+	if not OS.has_feature("mobile") and not OS.has_feature("web"):
 		_toggle(_row("全屏显示"),SettingsManager.fullscreen,func(v):
 			SettingsManager.fullscreen = v
 			SettingsManager.apply_fullscreen())
@@ -173,6 +173,9 @@ func _play_settings() -> void:
 func _network() -> void:
 	_help.text = "地址留空沿用默认服务器。局域网联机时填写房主服务器的 IP，双方使用 2.0 客户端和 UDP 7778。以下时限在创建房间时生效。"
 	var address := _row("服务器地址")
+	if OS.has_feature("web"):
+		address.hide()
+		_help.text = "网页版使用默认服务器。与好友分享六位房间码即可联机。以下时限在创建房间时生效。"
 	var line := S.input(address,"默认服务器",128)
 	line.name = "Address"
 	line.size_flags_horizontal = SIZE_EXPAND_FILL

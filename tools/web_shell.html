@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<base href="./">
+<title>猜拳对战 · 多元宇宙交汇</title>
+<link rel="icon" href="icon.webp">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1b38;color:#fff7e3;font:16px system-ui,sans-serif;overflow:hidden;touch-action:manipulation}
+#canvas{display:block;outline:0}
+[hidden]{display:none!important}
+#launch,#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
+#launch{background:linear-gradient(90deg,#04163477,transparent 59%),url(sky.webp) center/cover}
+main{position:absolute;left:6vw;width:min(34vw,63vh,490px);font-size:min(1.65vw,3.1vh,24px)}
+#logo{display:block;width:100%}
+header{font:bold .8em Georgia;letter-spacing:.45em;text-align:center;color:#ffdc99;margin:-.2em 0 1.9em}
+header:before,header:after{content:"";display:inline-block;width:24%;margin:0 6% .3em;border-top:1px solid #d8b476}
+button{cursor:pointer;font:inherit;color:inherit}
+.mode{position:relative;display:flex;align-items:center;width:95%;height:3.5em;margin:0 0 1em;border:1px solid #e3bd785c;
+background:#0a234be8;border-radius:2em .7em .7em 2em;text-align:left;padding:0;transition:.15s}
+.mode:is(:hover,:focus-visible,[aria-pressed=true]){color:#10234a;background:linear-gradient(100deg,#ffdfa1,#ddad5d);transform:translateX(.4em)}
+.mode:after{content:'›';margin-left:auto;margin-right:.85em;font-size:1.65em}
+.mode:before{content:"";border-radius:50%;border:1px solid #f2cb81;width:3.7em;height:3.7em;
+margin-left:-.1em;margin-right:.7em;background:#091a31 url(seals.webp) 1% 1%/204%}
+.mode:nth-of-type(2):before{background-position:99% 1%}
+.mode:nth-of-type(3):before{background-position:1% 96%}
+strong{display:block;font:700 1.32em serif}
+small{font-size:.77em}
+footer{font-size:.84em;min-height:3em;width:95%;text-shadow:0 1px 3px #04152b}
+progress{display:block;height:5px;width:100%;border:0;border-radius:5px;overflow:hidden;background:#35506b;margin-top:.7em;accent-color:#f1cc86}
+progress::-webkit-progress-bar{background:#35506b}
+progress::-webkit-progress-value{background:#f1cc86}
+#loading{background:#06152fa8;z-index:4}
+#loading div{border:1px solid #b49763;border-radius:10px;background:#102549;padding:1.3em;width:min(82vw,360px)}
+#retry{margin-top:1em;background:#f3cc86;color:#0b203f;padding:.45em 1.3em;border-radius:6px;border:none}
+@media(orientation:portrait){#launch{background-position:30% 50%}main{width:min(80vw,48vh);font-size:min(4vw,2.45vh);left:9vw}}
+</style>
+</head>
+<body>
+<canvas tabindex="0" id="canvas"></canvas>
+<section id="launch">
+<main>
+<img id="logo" src="title.webp" width="480" style="height:auto;aspect-ratio:1.95" alt="猜拳对战">
+<header>A-JOKE</header>
+<button class="mode"><span><strong>经典对战</strong><small>1–7 名 AI 对手</small></span></button>
+<button class="mode"><span><strong>联机对战</strong><small>自由混战　/　2 对 2</small></span></button>
+<button class="mode"><span><strong>慈悲尖塔</strong><small>单人或组队闯关</small></span></button>
+<footer><span id="progress">可先选择模式，载入后自动进入</span><progress id="bar" max="100"></progress></footer>
+</main>
+</section>
+<div id="loading" hidden><div><span id="message"></span><progress id="stage" max="100"></progress><button id="retry" hidden>重新载入</button></div></div>
+<script>
+const byId = id => document.getElementById(id);
+const modes = [...document.querySelectorAll('.mode')];
+let choice = -1, percent = 0;
+function update() {
+    const action = choice < 0 ? '请选择模式' : '即将进入' + modes[choice].querySelector('strong').textContent;
+    byId('progress').textContent = action + (percent < 100 ? '　·　载入 ' + percent + '%' : '　·　正在启动');
+    byId('bar').value = percent;
+}
+modes.forEach((button, index) => button.onclick = () => {
+    choice = index;
+    modes.forEach((b, i) => b.setAttribute('aria-pressed', i === index));
+    update();
+});
+byId('retry').onclick = () => location.reload();
+function failure(error) {
+    console.error(error);
+    byId('loading').hidden = false;
+    byId('message').textContent = '载入失败，请检查网络或浏览器的 WebGL 2 支持。';
+    byId('stage').hidden = true;
+    byId('retry').hidden = false;
+}
+const sizes = $SIZES;
+window.ajoke = {
+    takeMode() { const selected = choice; choice = -1; return selected; },
+    finish() { byId('loading').hidden = true; byId('canvas').focus(); },
+    failed() { failure('Resource pack failed'); },
+    async loadPack(name) {
+        this.busy = true;
+        this.ok = false;
+        byId('loading').hidden = false;
+        const message = name === 'tower' ? '正在载入尖塔' : '正在载入对战资源';
+        byId('message').textContent = message;
+        byId('stage').value = 0;
+        try {
+            const r = await fetch(name + '.zip');
+            if (!r.ok) throw Error(r.status);
+            const reader = r.body.getReader();
+            const bytes = new Uint8Array(sizes[name]);
+            let offset = 0;
+            while (true) {
+                const {value, done} = await reader.read();
+                if (done) break;
+                bytes.set(value, offset);
+                offset += value.length;
+                const pct = Math.floor(100 * offset / bytes.length);
+                byId('stage').value = pct;
+                byId('message').textContent = message + '　' + pct + '%';
+            }
+            if (offset !== bytes.length) throw Error('Incomplete pack');
+            engine.copyToFS('/tmp/' + name + '.zip', bytes.buffer);
+            this.ok = true;
+        } catch (error) { console.error(error); }
+        finally { this.busy = false; }
+    }
+};
+</script>
+<script src="index.js" onerror="failure('Engine unavailable')"></script>
+<script>
+const engine = new Engine($CONFIG);
+// 部分浏览器的 HTTP 缓存放不下解压后的引擎。只在启动期间缓存当前版本的 wasm。
+const originalFetch = window.fetch;
+const wasm = new URL('index.wasm', document.baseURI).href;
+window.fetch = async (file, options) => {
+    if (typeof file !== 'string' || new URL(file, document.baseURI).href !== wasm || options) {
+        return originalFetch(file, options);
+    }
+    let cache;
+    try {
+        cache = await caches.open('a-joke-wasm');
+        const hit = await cache.match(wasm);
+        if (hit) return hit;
+    } catch { /* 隐私模式可正常走网络 */ }
+    const response = await originalFetch(file);
+    if (cache && response.ok) cache.put(wasm, response.clone()).catch(() => {});
+    return response;
+};
+engine.startGame({onProgress(done, total) {
+    if (total > 0) { percent = Math.min(100, Math.floor(100 * done / total)); update(); }
+}}).then(() => {
+    byId('launch').hidden = true;
+    byId('canvas').focus();
+}).catch(failure).finally(() => { window.fetch = originalFetch; });
+</script>
+</body>
+</html>

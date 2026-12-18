@@ -68,7 +68,7 @@ func load_settings() -> void:
 
 ## 根据设置切换全屏/窗口模式
 func apply_fullscreen() -> void:
-	if OS.has_feature("mobile") or DisplayServer.get_name() == "headless":
+	if OS.has_feature("mobile") or OS.has_feature("web") or DisplayServer.get_name() == "headless":
 		return
 	if fullscreen:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)

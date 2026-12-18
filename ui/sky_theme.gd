@@ -33,7 +33,8 @@ static func font(weight := 500, serif := false) -> Font:
 static func seal(index: int) -> AtlasTexture:
 	var icon := AtlasTexture.new()
 	icon.atlas = SEALS
-	icon.region = Rect2(12+(index%2)*618,(index/2)*602,607,601)
+	var scale := SEALS.get_width() / 1254.0
+	icon.region = Rect2((12+(index%2)*618)*scale,(index/2)*602*scale,607*scale,601*scale)
 	icon.filter_clip = true
 	return icon
 

@@ -1,4 +1,4 @@
-## NetworkManager — 管理 Nakama 会话和 ENet 游戏连接
+## NetworkManager — 管理 Nakama 会话和游戏连接
 extends Node
 
 # ── 配置（开发/生产分离）─────────────────────────────────────
@@ -26,8 +26,8 @@ var _client: NakamaClient
 var _session: NakamaSession
 var _socket: NakamaSocket
 
-# ── ENet 游戏层 ────────────────────────────────────────────────
-var _enet_peer: ENetMultiplayerPeer
+# ── 游戏层 ─────────────────────────────────────────────────────
+var _game_peer: MultiplayerPeer
 var is_connected_to_game = false
 var my_game_peer_id: int = 0
 
@@ -108,7 +108,7 @@ func _on_nakama_match_state(event) -> void:
 	game_message_received.emit(op, data)
 
 # ─────────────────────────────────────────────────────────────
-# ENet 游戏连接
+# 公网通过 WSS 接入，局域网和自建服保留 ENet 直连。
 # ─────────────────────────────────────────────────────────────
 
 func connect_to_game_server(ip: String, port: int, token: String) -> void:
@@ -118,9 +118,8 @@ func connect_to_game_server(ip: String, port: int, token: String) -> void:
 	_last_address = ip
 	_last_port = port
 	# 断开旧 peer 与信号，防止重复连接
-	if _enet_peer != null:
-		_enet_peer.close()
-	_enet_peer = ENetMultiplayerPeer.new()
+	if _game_peer != null:
+		_game_peer.close()
 	var mp = get_tree().get_multiplayer()
 	if mp.connected_to_server.is_connected(_on_game_connected):
 		mp.connected_to_server.disconnect(_on_game_connected)
@@ -128,12 +127,21 @@ func connect_to_game_server(ip: String, port: int, token: String) -> void:
 		mp.server_disconnected.disconnect(_on_game_disconnected)
 	if mp.connection_failed.is_connected(_on_connection_failed):
 		mp.connection_failed.disconnect(_on_connection_failed)
-	var err := _enet_peer.create_client(_resolve_server_ip(ip), port)
+	var address := _resolve_server_ip(ip)
+	var err: Error
+	if OS.has_feature("web") or address == GAME_SERVER_IP:
+		var socket := WebSocketMultiplayerPeer.new()
+		_game_peer = socket
+		err = socket.create_client("wss://%s:8443/a-joke/ws" % GAME_SERVER_IP)
+	else:
+		var enet := ENetMultiplayerPeer.new()
+		_game_peer = enet
+		err = enet.create_client(address, port)
 	if err != OK:
 		_on_connection_failed.call_deferred(_connection_generation)
 		return
 	mp.connection_failed.connect(_on_connection_failed)
-	mp.multiplayer_peer = _enet_peer
+	mp.multiplayer_peer = _game_peer
 	mp.connected_to_server.connect(_on_game_connected)
 	mp.server_disconnected.connect(_on_game_disconnected)
 	get_tree().create_timer(9.0,true,false,true).timeout.connect(_on_connection_failed.bind(_connection_generation),CONNECT_ONE_SHOT)
@@ -155,13 +163,14 @@ func _on_game_connected() -> void:
 	connected_to_game_server.emit()
 
 func _on_connection_failed(attempt := -1) -> void:
-	if (attempt>=0 and attempt!=_connection_generation) or is_connected_to_game or _enet_peer==null:
+	if (attempt>=0 and attempt!=_connection_generation) or is_connected_to_game or _game_peer==null:
 		return
 	_connection_generation += 1
-	_enet_peer.close()
-	_enet_peer = null
+	var secure := _game_peer is WebSocketMultiplayerPeer
+	_game_peer.close()
+	_game_peer = null
 	get_tree().get_multiplayer().multiplayer_peer = null
-	connection_failed.emit("无法连接游戏服务器，请核对地址和端口 %d。" % _last_port)
+	connection_failed.emit("无法连接游戏服务器，请检查网络后重试。" if secure else "无法连接游戏服务器，请核对地址和端口 %d。" % _last_port)
 	if _reconnect_attempt > 0:
 		_attempt_reconnect()
 
@@ -286,9 +295,9 @@ func disconnect_from_game() -> void:
 	_reconnect_attempt = 0
 	reconnect_token = ""
 	my_game_peer_id = 0
-	if _enet_peer != null:
-		_enet_peer.close()
-	_enet_peer = null
+	if _game_peer != null:
+		_game_peer.close()
+	_game_peer = null
 	is_connected_to_game = false
 	get_tree().get_multiplayer().multiplayer_peer = null
 	for child in get_children():

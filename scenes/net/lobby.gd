@@ -73,7 +73,7 @@ func _ready() -> void:
 	var join := S.button(_left,"加入",true)
 	S.place(join,198,207,95,44)
 	join.pressed.connect(_join_code)
-	S.place(S.label(_left,"服务器   /   UDP %d" % NetworkProtocol.PORT,14,S.MIST),18,272,260,27)
+	S.place(S.label(_left,"游戏服务器",14,S.MIST),18,272,260,27)
 	_host = S.input(_left,"留空使用默认服务器",128)
 	S.place(_host,18,306,275,43)
 	_host.text = SettingsManager.server_address
@@ -81,6 +81,11 @@ func _ready() -> void:
 		_rooms.clear()
 		_render_rooms())
 	var tip := S.label(_left,"与好友填写相同的服务器地址。房主可在房间内设置每步时限。",13,S.MIST)
+	if OS.has_feature("web"):
+		_host.text = ""
+		_host.editable = false
+		_host.placeholder_text = "默认服务器 · 加密连接"
+		tip.text = "创建房间后，将六位房间码发给好友。房主可在房间内设置每步时限。"
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	S.place(tip,18,352,272,51)
 	_right = S.frame(self)
@@ -117,7 +122,14 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_layout()
 	_render_rooms()
-	if NetworkManager.is_authenticated() and _host.text.is_empty() and OS.get_environment("GAME_SERVER_IP").is_empty():
+	if OS.has_feature("web"):
+		_search.hide()
+		_mode_btn.hide()
+		_refresh.hide()
+		_message.text = "和好友一起玩"
+		_page_label.text = "输入房间码加入"
+		_status.text = "选择左侧模式建房，或输入好友分享的六位房间码。"
+	elif NetworkManager.is_authenticated() and _host.text.is_empty() and OS.get_environment("GAME_SERVER_IP").is_empty():
 		_refresh_rooms()
 
 func _layout() -> void:

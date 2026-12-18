@@ -69,15 +69,35 @@ func apply_levels() -> void:
 		DisplayServer.tts_stop()
 
 func _loop(name_: String, bus: String, gain: float) -> AudioStreamPlayer:
-	var audio := load("res://assets/audio/score/%s.ogg" % name_) as AudioStreamOggVorbis
-	audio.loop = true
 	var p := AudioStreamPlayer.new()
-	p.stream = audio
 	p.bus = bus
 	p.volume_db = gain
 	add_child(p)
+	if OS.has_feature("web") and OS.has_feature("web_packs"):
+		_web_music(p, name_)
+		return p
+	var audio := load("res://assets/audio/score/%s.ogg" % name_) as AudioStreamOggVorbis
+	audio.loop = true
+	p.stream = audio
 	p.play()
 	return p
+
+## 网页端切场景时再取音乐。随播放器释放请求，避免旧场景的音乐晚到。
+func _web_music(p: AudioStreamPlayer, track: String) -> void:
+	var request := HTTPRequest.new()
+	p.add_child(request)
+	var base: String = JavaScriptBridge.get_interface("document").baseURI
+	if request.request(base + track + ".ogg") != OK:
+		return
+	var response: Array = await request.request_completed
+	request.queue_free()
+	if response[1] != 200 or not current:
+		return
+	var audio := AudioStreamOggVorbis.load_from_buffer(response[3])
+	if audio:
+		audio.loop = true
+		p.stream = audio
+		p.play()
 
 func select(track: String) -> void:
 	duck_boss(false)

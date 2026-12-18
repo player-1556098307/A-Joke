@@ -52,6 +52,10 @@ enabled=PackedStringArray("res://addons/character_wizard/plugin.cfg", "res://add
 
 import/blender/enabled=false
 
+[gui]
+
+theme/custom_font.web="res://assets/sky/interface/fonts/A-Joke-Sans.ttf"
+
 [physics]
 
 3d/physics_engine="Jolt Physics"
