@@ -68,12 +68,15 @@ func _floor_snapshot() -> Dictionary:
 		"seed":_run_seed, "enemy_buffs":_enemy_buffs, "buffs_per_player":_buffs_per_player,
 		"choosing_rewards":_reward_phase}
 
-func start_run() -> void:
+func start_run(checkpoint: Dictionary = {}) -> void:
 	_tm = TowerManager.new()
 	_tm.battle = game_host._game_manager
 	_tm.name = "TowerMgr"
 	_tm.set_auto_advance(false)
-	_run_seed = _meta_rng.randi()
+	_run_seed = checkpoint.get("run_seed", _meta_rng.randi())
+	if not checkpoint.is_empty():
+		_buffs_per_player = checkpoint.tower_buffs_per_player
+		_tower_stats = checkpoint.stats
 	_tm.set_seed(_run_seed)
 	add_child(_tm)
 	_tm.floor_changed.connect(_on_floor_changed)
@@ -87,7 +90,7 @@ func start_run() -> void:
 		party_lite.append({"character": p["character"], "is_human": p["is_human"]})
 	print("[TowerHost] %s 开局：party=%d 人" % [room_code, _party.size()])
 	_tm.battle.game_over.connect(func(_winner,record): _tm.accumulate_totals(_tower_stats,record))
-	_tm.start_tower(party_lite)
+	_tm.start_tower(party_lite, checkpoint.get("floor", 1))
 
 
 # ─────────────────────────────────────────────────────────────

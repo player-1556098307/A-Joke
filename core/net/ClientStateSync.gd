@@ -156,9 +156,9 @@ static func apply_action_result(data: Dictionary) -> void:
 			pass  # 回溯状态恢复由 FULL_STATE_SYNC 处理
 
 ## 将 FULL_STATE_SYNC 数据写入已存在的 GameManager._players（断线重连/再同步）
-static func apply_full_sync(players: Array) -> void:
+static func apply_full_sync(players: Array, session_players: Dictionary = {}) -> void:
 	for ps_data in players:
-		var gm := GameManager.get_player(ps_data["id"])
+		var gm: PlayerState = GameManager.get_player(ps_data["id"]) if session_players.is_empty() else session_players.get(ps_data["id"])
 		if gm == null:
 			continue
 		for key in NetworkProtocol.TRAITS:

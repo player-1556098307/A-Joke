@@ -8,6 +8,9 @@ const MAX_PEERS := 64
 func _ready() -> void:
 	if not OS.has_feature("dedicated_server") and not DisplayServer.get_name() == "headless":
 		return
+	if OS.get_cmdline_user_args().has("--browser"):
+		add_child(load("res://server/browser_service.gd").new())
+		return
 	if OS.get_cmdline_user_args().has("--web-bridge"):
 		add_child(load("res://server/web_bridge.gd").new())
 		return

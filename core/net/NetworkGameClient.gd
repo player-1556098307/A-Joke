@@ -2,6 +2,9 @@
 class_name NetworkGameClient
 extends Node
 
+## 无界面网页接入服务订阅原始事件，跳过本机界面和会话文件。
+signal browser_packet(op: int, data: Dictionary)
+
 ## 透传给 UI 层的信号（与 GameManager 信号名一致，方便 UI 兼容）
 signal phase_changed(phase: int, data: Dictionary)
 signal gestures_revealed(gestures: Dictionary, result: Dictionary)
@@ -53,6 +56,8 @@ var frame: Dictionary = {}
 var _latency_monitor  # LatencyMonitor
 
 func _ready() -> void:
+	if browser_packet.has_connections():
+		return
 	_latency_monitor = LatencyMonitor.new()
 	_latency_monitor.set_client(self)
 	add_child(_latency_monitor)
@@ -62,6 +67,9 @@ func _ready() -> void:
 ## 服务器调用此 RPC 将消息推送到客户端
 @rpc("authority", "reliable")
 func server_broadcast(op: int, data: Dictionary) -> void:
+	if browser_packet.has_connections():
+		browser_packet.emit(op, data)
+		return
 	match op:
 		NetworkProtocol.SrvOp.GESTURE_DECIDED:
 			gesture_decided.emit(data.get("player_id", -1))
@@ -160,6 +168,8 @@ func _prompt(pid: int, args: Array) -> void:
 ## 服务器调用：确认加入成功，返回 token 和 player_id
 @rpc("authority", "reliable")
 func receive_join_ack(info: Dictionary) -> void:
+	if browser_packet.has_connections():
+		return
 	my_player_id = info.get("player_id", -1)
 	reconnect_token = info.get("token", "")
 	room_id = info.get("room_id", "")

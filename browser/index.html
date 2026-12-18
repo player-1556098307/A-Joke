@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#091b3a">
+<base href="./">
+<title>猜拳对战 · 多元宇宙交汇</title>
+<link rel="icon" href="icon.webp">
+<link rel="stylesheet" href="game.css">
+<script defer src="game.js"></script>
+</head>
+<body>
+<main id="game">
+  <section id="home" class="sky">
+    <div class="tools"><button data-do="fullscreen" aria-label="全屏" class="circle">⛶</button><button data-do="settings" aria-label="设置" class="circle">⚙</button></div>
+    <nav>
+      <img class="logo" src="title.webp" alt="猜拳对战" fetchpriority="high">
+      <p class="brand">A - J O K E</p>
+      <button class="portal" data-do="classic"><i class="seal"></i><span>经典对战<small>1–7 名 AI 对手</small></span></button>
+      <button class="portal" data-do="online"><i class="seal s1"></i><span>联机对战<small>自由混战　/　2 对 2</small></span></button>
+      <button class="portal" data-do="tower"><i class="seal s2"></i><span>慈悲尖塔<small>单人或组队闯关</small></span></button>
+    </nav>
+    <small class="version">v2.0　/　Web</small>
+  </section>
+  <section id="screen" hidden></section>
+  <div id="modal" hidden></div>
+  <output id="toast" role="status" hidden></output>
+</main>
+<aside id="rotate">横屏体验更佳</aside>
+</body>
+</html>
