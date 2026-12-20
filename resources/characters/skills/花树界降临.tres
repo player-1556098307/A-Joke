@@ -43,7 +43,7 @@ target = 3
 [resource]
 script = ExtResource("2_skill")
 skill_name = "仙法·花树界降临"
-description = "对主目标造成2点伤害+禁锢2回合，并对主目标范围1内所有其他玩家造成1点伤害+禁锢2回合。"
+description = "对主目标造成2点伤害+禁锢2回合，并对主目标范围1内的其他玩家（含队友，自己除外）造成1点伤害+禁锢2回合。"
 energy_cost = 2
 min_range = 1
 max_range = 1

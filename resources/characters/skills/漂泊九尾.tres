@@ -11,7 +11,7 @@ target = 2
 [resource]
 script = ExtResource("2_skill")
 skill_name = "漂泊九尾"
-description = "限定技：进入无敌状态。立即对所有玩家造成0.5x3伤害；下回合结束对范围2内所有玩家造成1x2伤害；下下回合结束对所有其他玩家造成4伤害，然后退出无敌。"
+description = "进入无敌状态。立即攻击全场3次，每次0.5点伤害。下回合结束时攻击范围2内的玩家2次，每次1点伤害。再下一回合结束时对全场造成4点伤害并退出无敌。各段均波及队友，自己除外。"
 energy_cost = 5
 min_range = 0
 max_range = 0

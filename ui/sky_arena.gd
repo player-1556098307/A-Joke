@@ -79,15 +79,31 @@ func arrange() -> void:
 	pivot_offset = size*.5
 	_layout_seats(_current_order(),false)
 
-func sync_seats() -> void:
-	if cards.is_empty(): return
+## 返回成员或角色是否改变，供界面刷新角色筛选项。
+func sync_seats() -> bool:
+	if cards.is_empty(): return false
+	var changed := false
+	# 回溯撤销新增召唤物时，该 ID 会从对局中消失。已淘汰的原成员仍需保留以便复活。
+	for id in cards.keys():
+		var player := GameManager.get_player(id)
+		if player == null:
+			cards[id].hide()
+			cards[id].queue_free()
+			cards.erase(id)
+			changed = true
+		elif cards[id].player != player:
+			# 同一席位更换角色，保留站位与移动中的卡片。
+			cards[id].player = player
+			changed = true
 	for p in GameManager._players:
 		# 宙斯召唤物使用独立 ID，插入实际相邻位置。
 		if p.is_alive and not cards.has(p.player_id):
 			_add_unit(p)
+			changed = true
 	var living := _current_order()
 	if living!=seats:
 		_layout_seats(living,not SettingsManager.reduced_fx and is_visible_in_tree())
+	return changed
 
 func _layout_seats(order: Array[int], animate: bool) -> void:
 	var safe := S.safe_area(size)

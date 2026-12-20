@@ -12,7 +12,7 @@ target = 1
 [resource]
 script = ExtResource("2_skill")
 skill_name = "仙法·真数千手"
-description = "对所有玩家（含队友）造成6点伤害，然后本回合无敌。"
+description = "对所有其他玩家（含队友）造成6点伤害，然后本回合无敌。"
 energy_cost = 4
 min_range = 1
 max_range = 999

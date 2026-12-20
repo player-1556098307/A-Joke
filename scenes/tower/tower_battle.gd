@@ -16,7 +16,7 @@ var _glow_timer: float = 0.0
 var _phase: String = "idle"  ## "idle", "transition", "entry_dialogue", "battle", "exit_dialogue", "reward", "result"
 
 ## 跨层战报统计累积器：每层结束时从 MatchRecord 收集 team_id=1 的玩家统计
-## key = 角色名，value = { char_name, is_human, damage_dealt, damage_taken, damage_blocked, healing, win_count }
+## 统计按开局席位累积，同名角色不共用记录。
 var _tower_stats: Dictionary = {}
 var checkpoint := TowerCheckpoint.new()
 var _save_enabled := false
@@ -148,7 +148,6 @@ func _ready() -> void:
 	tower_mgr.set_auto_advance(false)
 
 	# 监听 game_over 信号：每层结束时累积战报统计
-	GameManager.game_over.connect(_on_game_over_for_stats)
 
 	# 连接 GameManager 战斗中信号（剧情触发）
 	GameManager.player_eliminated.connect(_on_player_eliminated)
@@ -157,6 +156,7 @@ func _ready() -> void:
 	GameManager.zeus_phase_transition_required.connect(_on_zeus_phase_transition)
 	# 免死金牌/涅槃触发 → 在持久化 buff 条目上标记已消耗（一次性祝福用完回池的依据）
 	GameManager.tower_blessing_triggered.connect(_on_tower_blessing_triggered)
+	GameManager.backtrack_performed.connect(_restore_passives.unbind(2))
 
 	# 二阶段BGM播放器（默认静音，仅在阶段转换时播放）
 	_bgm_player = AudioStreamPlayer.new()
@@ -189,9 +189,7 @@ func _ready() -> void:
 	var pending: int = config.get("reward",-1) if _save_enabled else -1
 	if pending >= 0:
 		# 在奖励界面退出过，重建楼层记录时不运行出拳与 AI。
-		tower_mgr.config_overrides = {"mirror_only":true}
-		tower_mgr.start_tower(config.players,first)
-		tower_mgr.config_overrides.clear()
+		tower_mgr.start_tower(config.players,first,_tower_stats,TowerManager.Entry.PENDING_REWARD)
 		_party_size = config.players.size()
 		_reward_player_index = pending
 		_phase = "reward"
@@ -222,14 +220,9 @@ func _finish_checkpoint() -> void:
 ## 接入网络：NetworkGameClient 节点路径与服务器 NetworkGameHost 一致（同 main.gd 模式）
 func _setup_net_mode() -> void:
 	var config := SceneManager.last_game_config
-	var room_code: String = config.get("room_code", "")
-	_my_player_index = int(config.get("my_player_id", 0))
-	_net_client = NetworkGameClient.new()
-	_net_client.name = "Room_" + room_code if room_code != "" else "CurrentGameHost"
-	_net_client.my_player_id = _my_player_index
-	_net_client.reconnect_token = config.get("token", "")
-	_ui.bind_client(_net_client)
-	RoomManager.add_child(_net_client)
+	_my_player_index = int(config.get("my_player_id",0))
+	_net_client = NativeMatchConnection.attach(_ui,config)
+	_net_client.full_state_received.connect(_restore_passives.unbind(3))
 	_net_client.tower_floor_start_received.connect(_on_net_floor_start)
 	_net_client.tower_floor_cleared_received.connect(_on_net_floor_cleared)
 	_net_client.tower_reward_offer_received.connect(_on_net_reward_offer)
@@ -237,27 +230,23 @@ func _setup_net_mode() -> void:
 	_net_client.tower_run_ended_received.connect(_on_net_run_ended)
 	_net_client.tower_run_sync_received.connect(_on_net_run_sync)
 	# 断线重连
-	NetworkManager.connected_to_game_server.connect(_on_net_reconnected)
+	_net_client.resume_started.connect(_on_net_reconnected)
 	NetworkManager.disconnected_from_game_server.connect(_on_net_disconnected_in_battle)
 	_net_client.player_disconnected_notice.connect(_on_net_player_disconnected)
 	_net_client.player_reconnected_notice.connect(_on_net_player_reconnected)
 	# 本地镜像与服务器保持一致的输入策略（出拳由真人提交，AI 由服务器代打）
-	tower_mgr.config_overrides = {"mirror_only": true}
 
 func _exit_tree() -> void:
 	_stop_bgm()
-	GameManager.game_over.disconnect(_on_game_over_for_stats)
 	GameManager.player_eliminated.disconnect(_on_player_eliminated)
 	GameManager.round_resolved.disconnect(_on_round_resolved)
 	GameManager.zeus_phase_transition_required.disconnect(_on_zeus_phase_transition)
 	GameManager.tower_blessing_triggered.disconnect(_on_tower_blessing_triggered)
-	if NetworkManager.connected_to_game_server.is_connected(_on_net_reconnected):
-		NetworkManager.connected_to_game_server.disconnect(_on_net_reconnected)
+	GameManager.backtrack_performed.disconnect(_restore_passives.unbind(2))
 	if NetworkManager.disconnected_from_game_server.is_connected(_on_net_disconnected_in_battle):
 		NetworkManager.disconnected_from_game_server.disconnect(_on_net_disconnected_in_battle)
-	if _net_client != null and is_instance_valid(_net_client):
-		_net_client.queue_free()
-		_net_client = null
+	NativeMatchConnection.detach(_net_client)
+	_net_client = null
 
 ## 传输层断开：显示重连遮罩（NetworkManager 自动指数退避重连，不踢回主菜单）
 func _on_net_disconnected_in_battle() -> void:
@@ -265,17 +254,7 @@ func _on_net_disconnected_in_battle() -> void:
 
 ## 传输层重连成功：凭 token 请求重回对局，服务器会重绑 peer 并补发快照
 func _on_net_reconnected() -> void:
-	if _net_client == null or not is_instance_valid(_net_client):
-		return
-	var token: String = _net_client.reconnect_token
-	if token == "":
-		token = NetworkManager._load_pref("reconnect_token", "")
-	if token == "":
-		return
 	_show_net_waiting("已重连，正在同步战斗状态...")
-	await get_tree().create_timer(0.5).timeout
-	if _net_client != null and is_instance_valid(_net_client):
-		_net_client.rpc_id(1, "on_player_join", multiplayer.get_unique_id(), token)
 
 ## 重连后：以服务器快照重建本地塔镜像
 func _on_net_run_sync(floor_num: int, enemy_name: String, seed_val: int, buffs_per_player: Array) -> void:
@@ -336,23 +315,13 @@ func _on_net_reward_offer(player_index: int, char_name: String, choices: Array) 
 
 ## 服务器广播权威祝福结果（含他人/AI）→ 镜像到本地持久化
 func _on_net_reward_picked(player_index: int, buff: Dictionary) -> void:
-	if player_index == _my_player_index:
-		SFXManager.play("reward")
-	if player_index == _my_player_index:
-		_reward_ui.close()
-		_reward_until = 0
 	if buff.is_empty():
 		return
-	var per_player: Array = SceneManager.last_tower_config.get("tower_buffs_per_player", [])
-	while per_player.size() <= player_index:
-		per_player.append([])
-	if per_player[player_index] is Array:
-		(per_player[player_index] as Array).append(buff)
-	else:
-		per_player[player_index] = [buff]
-	SceneManager.last_tower_config["tower_buffs_per_player"] = per_player
+	_grant_reward(player_index,buff)
 	if player_index == _my_player_index:
-		_reward_ui.visible = false
+		SFXManager.play("reward")
+		_reward_ui.close()
+		_reward_until = 0
 		_phase = "reward_wait"
 		_show_net_waiting("等待其他成员选择祝福...")
 
@@ -412,9 +381,11 @@ func _begin_floor_battle(floor_num: int) -> void:
 	_phase = "battle"
 	_enemy_hp50_triggered = false
 	_player_eliminated_triggered = false
-	if _is_net or not tower_mgr.is_running():
-		var party: Array = SceneManager.last_tower_config.get("players", [])
-		tower_mgr.start_tower(party,floor_num)
+	var party: Array = SceneManager.last_tower_config.get("players", [])
+	if _is_net:
+		tower_mgr.start_tower(party,floor_num,{},TowerManager.Entry.MIRROR)
+	elif not tower_mgr.is_running():
+		tower_mgr.start_tower(party,floor_num,_tower_stats)
 	else:
 		tower_mgr.start_next_floor()
 	_rng.seed = tower_mgr.run_seed + tower_mgr.get_current_floor()*104729
@@ -439,82 +410,16 @@ func _inject_tower_buffs() -> void:
 			SceneManager.last_tower_config["tower_buffs_per_player"] = per_player
 		SceneManager.last_tower_config.erase("tower_buffs")
 	# 按队伍顺序注入各自 buff
-	var per_player_buffs: Array = SceneManager.last_tower_config.get("tower_buffs_per_player", [])
-	for p in GameManager.get_alive_players():
-		if p.team_id==1 and p.player_id<per_player_buffs.size() and per_player_buffs[p.player_id] is Array:
-			for b in per_player_buffs[p.player_id]:
-				_apply_buff(p,b)
-	# 后期小怪攻击力强化（第3-4轮 +1/+2 普攻增伤）
-	_inject_enemy_attack_bonus()
-	# 后期小怪自带祝福：联机模式应用服务器下发的分配（保证双端一致），单机本地随机
-	if _is_net:
-		for entry in _net_floor_enemy_buffs:
-			var ep := GameManager.get_player(entry.get("player_id", -1))
-			if ep == null:
-				continue
-			for b in entry.get("buffs", []):
-				_apply_buff(ep, b)
-	else:
-		_inject_enemy_buffs()
+	var party_buffs: Array = SceneManager.last_tower_config.get("tower_buffs_per_player",[])
+	var enemies := _net_floor_enemy_buffs if _is_net else TowerRewards.enemy_rolls(tower_mgr.get_current_floor(),GameManager.get_alive_players(),_rng)
+	TowerBuffs.apply_floor(tower_mgr,party_buffs,enemies)
 
 const TowerBuffs := preload("res://scenes/tower/tower_buffs.gd")
-
-func _apply_buff(p: PlayerState, buff: Dictionary) -> void:
-	TowerBuffs.apply_buff(p, buff)
-
-## 后期小怪攻击力强化：第3-4轮小怪普攻增伤
-func _inject_enemy_attack_bonus() -> void:
-	var floor_num := tower_mgr.get_current_floor()
-	var atk_bonus := tower_mgr.get_small_enemy_attack_bonus(floor_num)
-	if atk_bonus <= 0:
-		return
-	for p in GameManager.get_alive_players():
-		if p.team_id != 2:
-			continue
-		p.damage_bonus_basic += atk_bonus
-
-## 后期小怪自带祝福：第3-4轮（cycle≥3）的小怪层，敌人随机获得 0-2 个普通祝福
-## 仅对小怪层生效，精英层和Boss层不加（它们有自己的技能体系）
-func _inject_enemy_buffs() -> void:
-	var floor_num := tower_mgr.get_current_floor()
-	# 精英层（第4/8/12/16层）和Boss层不加祝福
-	if floor_num > 0 and floor_num <= TowerManager.MAX_FLOORS and floor_num % 4 == 0:
-		return
-	# 计算循环轮次（1-4）：ceili(floor / 4)
-	var cycle := ceili(float(floor_num) / 4.0)
-	if cycle < 3:
-		return
-	# 从 REWARD_POOL 中筛选普通祝福（tier=normal，排除一次性消耗品 soul_slash/spring/immortal_medal）
-	var normal_pool: Array[Dictionary] = []
-	for reward in TowerRewardUI.REWARD_POOL:
-		if reward.get("tier", "normal") != "normal":
-			continue
-		var rid: String = reward.get("id", "")
-		# 排除一次性消耗品（小怪不适合拥有一次性技能/被动）
-		if rid in ["soul_slash", "spring", "immortal_medal"]:
-			continue
-		normal_pool.append(reward)
-	if normal_pool.is_empty():
-		return
-	# 为每个敌人随机分配 0-2 个祝福
-	for p in GameManager.get_alive_players():
-		if p.team_id != 2:
-			continue
-		var buff_count := _rng.randi_range(0, 2)
-		var chosen: Array = []
-		# 不重复选取
-		var pool_copy := normal_pool.duplicate(true)
-		TowerManager.shuffle_with(pool_copy,_rng)
-		for i in range(min(buff_count, pool_copy.size())):
-			chosen.append(pool_copy[i])
-		for buff in chosen:
-			_apply_buff(p, buff)
-
-## 换层前清理已消耗的一次性祝福
-## 斩魂/回春是消耗品：用完一次永久失效，从持久化 buff 列表移除 → 祝福池可再次随机到
-## 免死金牌/涅槃是一次性被动：触发后消费（_consumed 标记）同样移除回池
 func _cleanup_consumed_limited_buffs() -> void:
 	TowerBuffs.clean_spent(GameManager._players,SceneManager.last_tower_config.get("tower_buffs_per_player",[]))
+
+func _restore_passives() -> void:
+	TowerBuffs.restore_passives(GameManager._players,SceneManager.last_tower_config.get("tower_buffs_per_player",[]))
 
 func _on_tower_blessing_triggered(player_id: int, blessing_name: String) -> void:
 	TowerBuffs.consume_passive(SceneManager.last_tower_config.get("tower_buffs_per_player",[]),player_id,blessing_name)
@@ -615,10 +520,7 @@ func _refresh_buff_panel() -> void:
 
 ## 根据 buff id 从奖励池查找完整信息（图标/名称/效果）
 func _find_reward_by_id(buff_id: String) -> Dictionary:
-	for reward in TowerRewardUI.REWARD_POOL:
-		if reward.get("id", "") == buff_id:
-			return reward
-	return {}
+	return TowerRewards.lookup(buff_id)
 
 ## 隐藏 buff 面板（奖励选择/对话/过渡等阶段时调用）
 func _hide_buff_panel() -> void:
@@ -643,6 +545,8 @@ func _on_floor_changed(floor_num: int, enemy_name: String) -> void:
 
 ## 层胜利：显示退场对话 → 奖励选择 → 推进下一层
 func _on_floor_cleared(floor_num: int, _label: String) -> void:
+	if _is_net:
+		return
 	if _dialogue_box.is_active():
 		_dialogue_box.force_finish()
 	_cleanup_consumed_limited_buffs()
@@ -702,103 +606,58 @@ func _show_reward_selection() -> void:
 
 ## 为当前角色弹出祝福选择（人类手动选 / AI自动选）
 func _show_reward_for_current_player() -> void:
+	if _is_net:
+		return
 	var floor_num := tower_mgr.get_current_floor()
-	_reward_ui._rng.seed = tower_mgr.run_seed + floor_num*8191 + _reward_player_index
 	if floor_num < TowerManager.MAX_FLOORS:
 		_save_checkpoint(floor_num,_reward_player_index)
 	if fast_mode:
-		# fast_mode：自动选择第一个奖励（测试用）
-		var pool := TowerRewardUI.REWARD_POOL
-		var buff: Dictionary = pool[0]
-		_on_reward_selected(buff)
+		_on_reward_selected(TowerRewards.POOL[0])
 		return
-	# 判断当前角色是否为AI
-	var party: Array = SceneManager.last_tower_config.get("players", [])
-	var is_ai: bool = false
-	if _reward_player_index < party.size():
-		var entry = party[_reward_player_index]
-		if entry is Dictionary:
-			is_ai = not entry.get("is_human", true)
-	if is_ai:
-		# AI队友自动选祝福：从可选池中随机选一个
-		var cleared_floor: int = tower_mgr.get_current_floor()
-		var is_elite_floor: bool = cleared_floor > 0 and cleared_floor < TowerManager.MAX_FLOORS and cleared_floor % 4 == 0
-		var obtained_ids: Array = _get_all_obtained_ids()
-		var choices: Array[Dictionary] = _reward_ui._pick_random_rewards(3, is_elite_floor, obtained_ids)
-		if choices.is_empty():
-			_on_reward_selected({})
-			return
-		TowerManager.shuffle_with(choices,_reward_ui._rng)
-		var ai_buff: Dictionary = choices[0]
-		# AI选择日志
-		var ai_name: String = "AI队友"
-		if _reward_player_index < party.size():
-			var e = party[_reward_player_index]
-			if e is Dictionary and e.has("character"):
-				ai_name = (e["character"] as CharacterData).character_name
-		print("[塔] %s（AI）自动选择祝福：%s" % [ai_name, ai_buff.get("name", "?")])
-		_on_reward_selected(ai_buff)
+	var config := SceneManager.last_tower_config
+	var party: Array = config.get("players",[])
+	var entry: Dictionary = party[_reward_player_index] if _reward_player_index < party.size() else {}
+	var owned := TowerRewards.collected(config.get("tower_buffs_per_player",[]))
+	_rng.seed = tower_mgr.run_seed + floor_num*8191 + _reward_player_index
+	var choices := TowerRewards.draw(_rng,3,TowerRewards.elite_allowed(floor_num),owned)
+	if choices.is_empty():
+		_on_reward_selected({})
 		return
-	# 人类玩家：弹窗手动选
-	# 更新副标题显示当前选祝福的角色名
-	var char_name: String = "角色%d" % (_reward_player_index + 1)
-	if _reward_player_index < party.size():
-		var entry = party[_reward_player_index]
-		if entry is Dictionary and entry.has("character"):
-			char_name = (entry["character"] as CharacterData).character_name
+	if not entry.get("is_human",true):
+		# 单机 AI 对三项候选再洗一次，与合作模式的随机流分开。
+		TowerManager.shuffle_with(choices,_rng)
+		_on_reward_selected(choices[0])
+		return
+	var char_name: String = entry.character.character_name if entry.has("character") else "角色%d" % (_reward_player_index+1)
 	_reward_ui.set_subtitle("%s   /   第 %d 层通关" % [char_name,floor_num])
-	_reward_ui.visible = true
-	var cleared_floor2: int = tower_mgr.get_current_floor()
-	var is_elite_floor2: bool = cleared_floor2 > 0 and cleared_floor2 < TowerManager.MAX_FLOORS and cleared_floor2 % 4 == 0
-	# 已获取的 buff id 列表（所有角色的 unique 奖励全局不重复）
-	var obtained_ids2: Array = _get_all_obtained_ids()
-	_reward_ui.start(is_elite_floor2, obtained_ids2)
+	_reward_ui.start_with_choices(choices)
 
-## 获取所有角色已获取的 buff id 列表（unique 奖励全局不重复）
-func _get_all_obtained_ids() -> Array:
-	var ids: Array = []
-	var per_player_buffs: Array = SceneManager.last_tower_config.get("tower_buffs_per_player", [])
-	for buffs in per_player_buffs:
-		if buffs is Array:
-			for b in buffs:
-				if b is Dictionary and b.has("id"):
-					ids.append(b.get("id"))
-	return ids
+func _grant_reward(seat: int, buff: Dictionary) -> void:
+	var per_player: Array = SceneManager.last_tower_config.get("tower_buffs_per_player",[])
+	TowerRewards.grant(per_player,seat,buff)
+	SceneManager.last_tower_config["tower_buffs_per_player"] = per_player
 
-## 奖励选择完成 → 保存 buff 到当前角色的列表 → 下一个角色选 / 推进下一层
 func _on_reward_selected(buff: Dictionary) -> void:
+	if _phase != "reward":
+		return
 	_reward_ui.visible = false
 	if _is_net:
-		# 联机：提交给服务器，等待权威回执（TOWER_REWARD_PICKED）后再镜像
-		_net_client.submit_reward_pick(_my_player_index, buff)
 		_phase = "reward_wait"
 		_show_net_waiting("等待其他成员选择祝福...")
+		_net_client.submit_reward_pick(_my_player_index,buff)
 		return
-	# 持久化 buff 到 SceneManager（按角色索引存储）
-	var per_player: Array = SceneManager.last_tower_config.get("tower_buffs_per_player", [])
-	# 确保数组足够大
-	while per_player.size() <= _reward_player_index:
-		per_player.append([])
-	if per_player[_reward_player_index] is Array:
-		(per_player[_reward_player_index] as Array).append(buff)
-	else:
-		per_player[_reward_player_index] = [buff]
-	SceneManager.last_tower_config["tower_buffs_per_player"] = per_player
-	# 下一个角色选祝福
+	_grant_reward(_reward_player_index,buff)
 	_reward_player_index += 1
 	if _reward_player_index < _party_size:
 		_show_reward_for_current_player()
 	else:
-		# 所有角色选完 → 推进下一层
 		_proceed_to_next_floor()
 
-## 推进到下一层（正常模式=过渡动画，fast_mode=直接启动）
-## 联机模式下永远不由本地推进（由服务器 TOWER_FLOOR_START 驱动）
 func _proceed_to_next_floor() -> void:
 	if _is_net:
 		return
 	if tower_mgr.get_current_floor() >= TowerManager.MAX_FLOORS:
-		tower_mgr.tower_victory.emit()
+		tower_mgr.start_next_floor()
 		return
 	var next_floor: int = tower_mgr.get_current_floor() + 1
 	_save_checkpoint(next_floor)
@@ -814,10 +673,6 @@ func _proceed_to_next_floor() -> void:
 #  跨层战报统计
 # ============================================================
 
-## 每层 game_over 信号触发时：收集 team_id=1 玩家统计到累积器
-func _on_game_over_for_stats(_winner_id: int, record: MatchRecord) -> void:
-	if not _is_net:
-		tower_mgr.accumulate_totals(_tower_stats,record)
 
 func _build_tower_stats_array() -> Array:
 	var result: Array = []

@@ -44,27 +44,11 @@ func _init_network_mode(is_host: bool) -> void:
 	if is_host:
 		return
 
-	var config = SceneManager.last_game_config
-	var room_code: String = config.get("room_code", "")
-
-	_net_client = NetworkGameClient.new()
-	# 节点名与服务器端 NetworkGameHost 保持一致，保证 RPC 路径匹配
-	# 服务器：/root/RoomManager/Room_XXXXXX  客户端：/root/RoomManager/Room_XXXXXX
-	_net_client.name = "Room_" + room_code if room_code != "" else "CurrentGameHost"
-	_net_client.my_player_id = config.get("my_player_id", 0)
-	_net_client.reconnect_token = config.get("token", "")
-	$GameUI.bind_client(_net_client)
-	RoomManager.add_child(_net_client)
-	NetworkManager.connected_to_game_server.connect(_reconnect)
-
-func _reconnect() -> void:
-	if is_instance_valid(_net_client) and not _net_client.reconnect_token.is_empty():
-		_net_client.rpc_id(1, "on_player_join", multiplayer.get_unique_id(), _net_client.reconnect_token)
+	_net_client = NativeMatchConnection.attach($GameUI,SceneManager.last_game_config)
 
 func _exit_tree() -> void:
-	if _net_client != null and is_instance_valid(_net_client):
-		_net_client.queue_free()
-		_net_client = null
+	NativeMatchConnection.detach(_net_client)
+	_net_client = null
 	var host_node = NetworkManager.get_node_or_null("CurrentGameHost")
 	if host_node and host_node is NetworkGameHost:
 		host_node.queue_free()

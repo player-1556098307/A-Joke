@@ -91,6 +91,7 @@ func _check_mirror(party: Array, floor_data: Dictionary, frames: Array) -> void:
 	view.tower_mgr.config_overrides = {"mirror_only":true}
 	var client := NetworkGameClient.new()
 	view._net_client = client
+	view._ui.bind_client(client)
 	client.tower_floor_start_received.connect(view._on_net_floor_start)
 	client.tower_run_sync_received.connect(view._on_net_run_sync)
 	client.server_broadcast(NetworkProtocol.SrvOp.TOWER_FLOOR_START,floor_data)
@@ -98,10 +99,10 @@ func _check_mirror(party: Array, floor_data: Dictionary, frames: Array) -> void:
 	check(GameManager.get_player(0).charge_bonus==1 and GameManager.get_player(1).regen_per_round==1,"team blessings in correct seats")
 	check(GameManager.get_player(2).regen_per_round==1,"enemy roll synchronized")
 	if frames.all(func(f): return not f.char_id.is_empty()):
-		view._ui._on_full_state_sync(frames,BattleSession.GamePhase.GESTURE_INPUT,3)
+		client.full_state_received.emit(frames,BattleSession.GamePhase.GESTURE_INPUT,3)
 		var enemy := GameManager.get_player(2)
 		check(enemy.hp==frames[2].hp and enemy.get_max_hp()==frames[2].max_hp,"mirror uses original stats plus bonus only once")
-		view._ui._on_full_state_sync(frames,BattleSession.GamePhase.GESTURE_INPUT,3)
+		client.full_state_received.emit(frames,BattleSession.GamePhase.GESTURE_INPUT,3)
 		check(enemy==GameManager.get_player(2),"repeat snapshot keeps current player nodes")
 	floor_data.choosing_rewards = true
 	client.server_broadcast(NetworkProtocol.SrvOp.TOWER_RUN_SYNC,floor_data)

@@ -63,6 +63,7 @@ func _ready() -> void:
 	_assert(minato.energy == 3, "1f: dodge counter costs 2 energy, remaining 3, actual=" + str(minato.energy))
 	_assert(naruto.hp == 10 - 3, "1g: rasengan counter deals 3 dmg, Naruto HP=7, actual=" + str(naruto.hp))
 	_assert(skill_applied_signals.size() >= 1, "1h: skill_applied signal emitted (rasengan counter)")
+	_assert(gm._match_record.player_stats[0].total_damage_dealt == 3 and gm._match_record.player_stats[1].total_damage_taken == 3, "1i: automatic counter credited to Minato")
 
 	# ── Test 2: AI swap ───────────────────────────────────────
 	minato.hp = 8

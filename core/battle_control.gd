@@ -81,8 +81,9 @@ func _perform(pid: int, expected_phase: int, rev: int) -> void:
 func should_prompt(player: PlayerState) -> bool:
 	if player.gate_count == 7 or player.energy >= player.max_energy:
 		return true
-	for skill in player.get_all_skills():
-		if skill.skill_name in ["普攻", "投影"] or player.energy < skill.energy_cost:
+	for base in player.get_all_skills():
+		var skill := ActionRules.effective(player, base)
+		if skill.rule_name() in ["普攻", "投影"]:
 			continue
 		if ActionRules.available(player, skill, battle.get_alive_players(), battle._distance_system):
 			return true

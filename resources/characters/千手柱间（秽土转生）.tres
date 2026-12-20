@@ -33,7 +33,7 @@ target = 2
 [sub_resource type="Resource" id="SD_xr"]
 script = ExtResource("2_skill")
 skill_name = "仙人之力"
-description = "锁定技：气上限为6。跺脚（被动）：释放普攻后，本回合与下回合内受到伤害时获得1气并取消猜拳直接获得下回合。"
+description = "锁定技：气上限为6。跺脚（被动）：释放普攻后，本回合与下回合内受到伤害时每段实际伤害获得1气，下次猜拳必赢，麻痹期间顺延。"
 energy_cost = 0
 max_range = 999
 is_passive = true

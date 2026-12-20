@@ -12,7 +12,7 @@ target = 0
 [resource]
 script = ExtResource("2_skill")
 skill_name = "别天神"
-description = "自己回合准备阶段消耗1气：全体玩家状态回滚到上一行动玩家回合开始前（上回合不能是自己）。每回合准备阶段均可使用。"
+description = "自己回合准备阶段消耗1气：全体玩家状态和已消耗的保命祝福回滚到上一行动玩家回合开始前（上回合不能是自己）。每回合准备阶段均可使用。"
 energy_cost = 1
 min_range = 1
 max_range = 999

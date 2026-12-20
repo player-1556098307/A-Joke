@@ -1,5 +1,5 @@
 ## TowerManager — 慈悲尖塔 PvE 闯关模式核心
-## 16层闯关：3层小怪+1层精英怪循环，第16层为大Boss（暂未实现=通关）
+## 16 层闯关，4、8、12 层为精英层，第 16 层为双阶段首领。
 ## 小怪随机生成（同层不重复），精英怪固定顺序不重复
 ## 玩家队（team=1）vs 敌人（team=2）；全员死亡=失败，通关16层=胜利
 class_name TowerManager
@@ -46,6 +46,10 @@ var _current_floor: int = 0
 var _current_enemy_name: String = ""
 var _current_enemy_chars: Array[CharacterData] = []
 var _running: bool = false
+enum Entry { BATTLE, PENDING_REWARD, MIRROR }
+var _entry := Entry.BATTLE
+var _totals := {}
+var _floor_settled := false
 ## 队伍配置：Array[Dictionary]，每项 { character: CharacterData, is_human: bool }
 var _party: Array[Dictionary] = []
 ## 是否自动推进到下一层（true=层胜后立即start_next_floor，false=仅emit floor_cleared等外部调用）
@@ -235,7 +239,7 @@ func _generate_small_enemies_with_indices(indices: Array[int]) -> Array[Characte
 # ============================================================
 
 ## 开始闯关：传入队伍配置（1-3人，每项含角色与控制者类型）
-func start_tower(party: Array, initial_floor := 1) -> void:
+func start_tower(party: Array, initial_floor := 1, totals: Dictionary = {}, entry_mode := Entry.BATTLE) -> void:
 	if party.is_empty():
 		return
 	_party.clear()
@@ -244,6 +248,12 @@ func start_tower(party: Array, initial_floor := 1) -> void:
 			_party.append(entry)
 	if _party.is_empty():
 		return
+	# 新挑战或读档不继承上一局的席位设置，正常换层仍沿用本次选择。
+	# 新挑战和读档建立新的控制上下文。同局换层与服务端镜像刷新均保留当前控制权。
+	if entry_mode != Entry.MIRROR or not _running:
+		battle.controls.modes.clear()
+	_entry = entry_mode
+	_totals = totals
 	_current_floor = clampi(initial_floor,1,MAX_FLOORS)-1
 	_used_elite_count = _current_floor / 4
 	_running = true
@@ -255,6 +265,9 @@ func _start_first_floor() -> void:
 
 ## 启动下一层战斗（或通关判定）
 func start_next_floor() -> void:
+	if not _running or _entry == Entry.MIRROR:
+		return
+	_entry = Entry.BATTLE
 	_start_next_floor_impl()
 
 ## 实际推进逻辑
@@ -263,6 +276,7 @@ func _start_next_floor_impl() -> void:
 		_running = false
 		tower_victory.emit()
 		return
+	_floor_settled = false
 	_current_floor += 1
 	_rng.seed = run_seed + _current_floor*7919
 
@@ -327,6 +341,8 @@ func _start_next_floor_impl() -> void:
 
 	var cfg := { "players": players, "tower_mode": true }
 	cfg.merge(config_overrides, true)
+	if _entry != Entry.BATTLE:
+		cfg.mirror_only = true
 	battle.setup_game(cfg)
 	if not battle.game_over.is_connected(_on_game_over):
 		battle.game_over.connect(_on_game_over)
@@ -351,14 +367,16 @@ func accumulate_totals(stats: Dictionary, record: MatchRecord) -> void:
 		row.win_count += ps.win_count
 
 ## 每层对局结束：存活队伍判定胜负
-func _on_game_over(_winner_id: int, _record: MatchRecord) -> void:
-	if not _running:
+func _on_game_over(_winner_id: int, record: MatchRecord) -> void:
+	if not _running or _entry != Entry.BATTLE or _floor_settled or record != battle._match_record:
 		return
+	_floor_settled = true
+	accumulate_totals(_totals,record)
 	var alive := battle.get_alive_players()
 	if alive.size() > 0 and alive[0].team_id == 1:
 		# 玩家队存活 → 层胜利
 		floor_cleared.emit(_current_floor, _current_enemy_name)
-		if _auto_advance:
+		if _auto_advance and _floor_settled:
 			_start_next_floor_impl()
 	else:
 		_running = false

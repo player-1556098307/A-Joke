@@ -47,7 +47,7 @@ target = 2
 [sub_resource type="Resource" id="SD_shell"]
 script = ExtResource("2_skill")
 skill_name = "壳"
-description = "消耗 2 气，为自己获得 1 个圣盾（宙斯护盾由系统额外处理）。"
+description = "消耗 2 气，为自己和同队的宙斯各增加 1 点数值护盾。"
 energy_cost = 2
 min_range = 0
 max_range = 0

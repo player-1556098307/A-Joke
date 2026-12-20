@@ -1,9 +1,13 @@
 param([int]$Port = 8080)
 
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
 
 $TARGET_BASE = "https://api.deepseek.com/anthropic"
-$API_KEY     = "sk-9c91b48aef564e7da39b7da989d24371"
+$API_KEY = $env:AJOKE_PROXY_API_KEY
+if ([string]::IsNullOrWhiteSpace($API_KEY)) {
+    throw 'Set AJOKE_PROXY_API_KEY before starting the local proxy.'
+}
 
 $listener = [System.Net.HttpListener]::new()
 $listener.Prefixes.Add("http://localhost:$Port/")
@@ -72,7 +76,7 @@ try {
                 }
             } while ($n -gt 0)
         }
-        catch { Write-Warning "Error: $_"; try { $res.StatusCode = 502 } catch {} }
+        catch { Write-Warning 'Upstream request failed.'; try { $res.StatusCode = 502 } catch {} }
         finally { try { $res.OutputStream.Close() } catch {} }
     }
 }

@@ -58,9 +58,6 @@ func load_run() -> Dictionary:
 		return {}
 	if not data.get("reward") is int or data.reward < -1 or data.reward >= data.people.size() or not data.get("stats") is Dictionary:
 		return {}
-	var rewards := {}
-	for b in TowerRewardUI.REWARD_POOL:
-		rewards[b.id] = b
 	var players := []
 	var buffs := []
 	var humans := 0
@@ -74,9 +71,12 @@ func load_run() -> Dictionary:
 		humans += int(entry.human)
 		var own := []
 		for id in entry.buffs:
-			if not rewards.has(id):
+			if not id is String:
 				return {}
-			own.append(rewards[id].duplicate(true))
+			var reward := TowerRewards.lookup(id)
+			if reward.is_empty():
+				return {}
+			own.append(reward.duplicate(true))
 		buffs.append(own)
 	if humans != 1:
 		return {}

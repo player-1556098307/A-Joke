@@ -19,6 +19,7 @@ var _missed := {}
 var _absent := {}
 var _timer := Timer.new()
 var _deadline_ms := 0
+var _resolving := {}
 
 static func normalize(settings: Dictionary) -> Dictionary:
 	var result := DEFAULTS.duplicate()
@@ -112,6 +113,16 @@ func submit(pid: int, stamp: int, command: String, data: Array) -> bool:
 	return accepted
 
 func _resolve(pid: int, data: Array) -> bool:
+	# 同栈信号可立即应答新窗口，也可能重发旧提交。只锁住当前票号与玩家。
+	var key := Vector2i(ticket,pid)
+	if _resolving.has(key):
+		return false
+	_resolving[key] = true
+	var accepted := _dispatch(pid,data)
+	_resolving.erase(key)
+	return accepted
+
+func _dispatch(pid: int, data: Array) -> bool:
 	match kind:
 		"gesture", "tiebreak":
 			if data.size() != 1 or data[0] not in [1, 2, 3]:

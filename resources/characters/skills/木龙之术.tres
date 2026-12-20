@@ -13,7 +13,7 @@ bonus_if_paralyzed = 2
 [resource]
 script = ExtResource("2_skill")
 skill_name = "木龙之术"
-description = "对范围2内所有其他玩家造成3点伤害，目标被禁锢（麻痹）则额外2点伤害。"
+description = "对范围2内所有其他玩家（含队友）造成3点伤害，目标被禁锢（麻痹）则额外2点伤害。"
 energy_cost = 2
 min_range = 1
 max_range = 2

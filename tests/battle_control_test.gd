@@ -44,6 +44,17 @@ func _ready() -> void:
 	gm.set_control_mode(0,Mode.AUTO)
 	await get_tree().create_timer(0.45).timeout
 	check(p.gate_count == 8 and p.burning and gm._current_round_number == 2, "auto triggers gate only once")
+	gm.set_control_mode(0,Mode.MANUAL)
+	p.energy = 0
+	p.hp = 11
+	win()
+	var night := gm._get_skill_by_name(p,"夜凯")
+	check(ActionRules.hp_cost(p,night) == 5 and gm.controls.should_prompt(p),"零气仍可血付夜凯")
+	gm.set_control_mode(0,Mode.ASSIST)
+	await get_tree().create_timer(.5).timeout
+	check(gm._current_phase == gm.GamePhase.ACTION_INPUT and p.hp == 11 and p.energy == 0,
+		"半自动不抢聚气，不代扣生命")
+	check(gm.submit_action(0,PlayerState.ActionType.USE_SKILL,p.get_all_skills().find(night),1,5),"玩家仍能自行支付生命")
 	p = await duel("caster")
 	gm.set_control_mode(0, Mode.AUTO)
 	win()

@@ -77,7 +77,7 @@ static func blessing(id: String) -> AtlasTexture:
 	return _cell(DIR+("cel_%02d.png" % (1+i/4)),i%4,2,2)
 
 static func icon(cd: CharacterData, skill: SkillData = null, awakened := false) -> Texture2D:
-	return named(cd,skill.skill_name if skill else "聚气",awakened,CharacterRegistry.skill_owner(cd,skill))
+	return named(cd,skill.rule_name() if skill else "聚气",awakened,CharacterRegistry.skill_owner(cd,skill))
 
 static func named(cd: CharacterData, key: String, awakened := false, id := "") -> Texture2D:
 	if id.is_empty():
@@ -167,9 +167,9 @@ static func _draw_frame(art: Control, tex: Texture2D) -> void:
 
 static func cost(actor: PlayerState, skill: SkillData) -> String:
 	var parts := PackedStringArray()
-	if skill.skill_name=="夜之帷幕": return "准备 · 可选"
-	if skill.skill_name=="梦之终结": return "夜幕结束"
-	if skill.is_passive and skill.skill_name != "双龙戏珠":
+	if skill.rule_name()=="夜之帷幕": return "准备 · 可选"
+	if skill.rule_name()=="梦之终结": return "夜幕结束"
+	if skill.is_passive and skill.rule_name() != "双龙戏珠":
 		return "被动"
 	var hp := ActionRules.hp_cost(actor,skill) if actor else 0
 	if skill.energy_cost > hp:

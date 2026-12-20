@@ -106,6 +106,24 @@ func _ready() -> void:
 	check(field.court.material!=null and field.court._next!=null,"sweep active midway")
 	field._shift(1.0)
 	check(field.court.material==null and field.court.texture.resource_path.ends_with("stellar_court.png"),"sweep ends on one night field")
+	gm._prev_round_pre_snapshot = gm._last_round_pre_snapshot
+	gm._apply_backtrack(gm.get_player(0))
+	check(not field.cards.has(103) and field.seats == [0,1,2,3],"rewind removes a newly summoned station")
+	# 覆盖大坐标下的火花和命中特效末帧，渲染器报错由回归脚本检查。
+	for family in ["strike","ember"]:
+		var target := Vector2(800,400) if family=="strike" else Vector2(3530,1700)
+		var fx := ArenaFX.new(Vector2(40,40),target,Color.WHITE,family,0.03)
+		view.add_child(fx)
+		fx.set_process(false)
+		var frames: Array[float] = []
+		fx.draw.connect(func(): frames.append(fx.elapsed))
+		for progress in [0.857,0.999992,1.0]:
+			frames.clear()
+			fx.elapsed = fx.delay + fx.duration * progress
+			fx.queue_redraw()
+			await settle()
+			check(frames.has(fx.elapsed),"%s draws at %s" % [family,progress])
+		fx.queue_free()
 	SettingsManager.reduced_fx=reduced
 	gm.end_session()
 	print("PASS=%d FAIL=%d" % [passed,failed])

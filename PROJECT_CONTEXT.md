@@ -12,18 +12,16 @@ AIGC:
 # A-Joke Test 项目上下文
 
 > 本文件供 AI Agent 快速理解项目全貌，无需重复探索即可开始开发/测试/运维。
-> 最后更新：2026-08-28
+> 最后更新于 2026-12-20。运行入口、规则和测试以仓库内可执行文件为准。
 
 ---
 
 ## 1. 项目概况
 
-- **项目名称**: A Joke Test — 回合制石头剪刀布 + 角色对战游戏
-- **引擎**: Godot 4.7.1 stable（Forward+ 渲染，D3D12；实际运行 v4.7.2）
-- **项目路径**: `E:\ajoke-g\A-Joke`
-- **Godot 可执行文件**: `D:\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe`（不在 PATH，必须全路径调用）
+- A-Joke 是回合制猜拳与技能对战游戏。当前版本号由 `project.godot` 的 `config/version` 定义。
+- 工程使用 Godot 4.7 的 GL Compatibility 渲染器，回归环境为 Godot 4.7.2。下文命令从含 `project.godot` 的仓库根目录运行，Godot 路径由环境变量 `GODOT` 提供。
 - **Git 远端**: `https://github.com/player-1556098307/A-Joke.git`（main 分支）
-- **游戏模式**: 单机 PvE（vs AI） + 联机 PvP（Nakama + ENet） + HGW 大逃杀（独立子系统）
+- 主菜单由 `scenes/main_menu.gd` 的 `MODES` 定义，包含经典对战、联机对战和慈悲尖塔。HGW 与冬木战棋保留测试，正式导出排除这些资源。
 - **IP**: 不限于火影忍者（线下版多 IP），当前线上版以火影角色为主
 - **设计理念**: 灵感来源于三国杀（座位距离机制）+ 石头剪刀布 + 角色技能对战
 
@@ -38,15 +36,19 @@ A-Joke/
 ├── PROJECT_CONTEXT.md         # ← 本文件
 ├── icon.svg
 ├── export_presets.cfg         # 导出预设
-├── deploy_server.py           # 服务器部署脚本
+├── deploy_server.py           # 先校验 Linux 导出，再按需切换服务
 ├── proxy.ps1                  # 网络代理脚本
 ├── test_rpc.py                # RPC 测试脚本
 │
 ├── core/                      # 核心逻辑（所有autoload单例+游戏机制）
-│   ├── game_manager.gd        # 游戏主循环状态机（~4690行）★最核心
-│   ├── player_state.gd        # 玩家运行时状态（~611行）★
+│   ├── game_manager.gd        # BattleSession 阶段驱动和战斗结算
+│   ├── action_rules.gd        # 技能变招、代价、目标和可执行条件
+│   ├── battle_control.gd      # 手动、辅助和自动控制
+│   ├── battle_backtrack.gd    # 成员、离场记录及座位快照
+│   ├── damage_hit.gd          # 防御和首次致死归属
+│   ├── player_state.gd        # 玩家状态、夺舍体及原身快照
 │   ├── round_resolver.gd      # 手势结算 + 技能效果执行
-│   ├── ai_controller.gd       # AI 决策逻辑（~1078行）
+│   ├── ai_controller.gd       # AI 决策
 │   ├── distance_system.gd     # 环形座位距离计算
 │   ├── action_log.gd          # 行动日志
 │   ├── match_record.gd        # 对局记录
@@ -58,7 +60,8 @@ A-Joke/
 │   ├── settings_manager.gd    # 设置持久化（autoload）
 │   ├── net/                   # 联机层
 │   │   ├── NetworkManager.gd  # Nakama 认证 + ENet 连接（autoload）
-│   │   ├── NetworkProtocol.gd # 协议定义 SrvOp(61种) + CliOp(5种)
+│   │   ├── NetworkProtocol.gd # 协议 2 与公开玩家字段
+│   │   ├── room_turns.gd      # 输入票号与服务端截止时间
 │   │   ├── NetworkGameHost.gd # 主机：GameManager 信号→RPC 广播
 │   │   ├── NetworkGameClient.gd # 客户端：RPC→信号映射
 │   │   ├── ClientStateSync.gd # 状态同步
@@ -86,21 +89,21 @@ A-Joke/
 │   ├── character_data.gd      # CharacterData 类定义
 │   ├── skill_data.gd          # SkillData 类定义
 │   ├── skill_effect.gd        # SkillEffect 类定义（含 EffectType 枚举）
-│   ├── characters/            # 17+2个角色 .tres 文件
+│   ├── characters/            # 19 个可选角色及独立尖塔模板
 │   │   ├── 漩涡鸣人.tres / 宇智波佐助.tres / 宇智波佐助（疾风传）.tres
 │   │   ├── 春野樱.tres / 春野樱（疾风传）.tres / 漩涡鸣人（疾风传）.tres
 │   │   ├── 千手柱间.tres / 千手柱间（秽土转生）.tres / 迈特凯.tres
 │   │   ├── 希耶尔.tres / 卫宫.tres / 宇智波泉奈.tres
 │   │   ├── 宇智波止水（须佐能）.tres / 宇智波止水（天劫）.tres
-│   │   ├── 波风水门.tres      # 仅在 character_select.gd preload，未注册到 LIST
+│   │   ├── 波风水门.tres      # minato
 │   │   ├── 黑塔.tres / 大黑塔.tres
 │   │   ├── 奥伯龙.tres / 阿尔托莉雅·卡斯特.tres
 │   │   ├── portraits/         # 角色立绘图片
 │   │   └── skills/            # 止水技能独立资源文件
-│   └── portaits/              # （拼写如此，旧目录）
+│   └── portraits/             # 其他立绘
 │
 ├── ui/
-│   ├── game_ui.gd             # 主游戏界面（~4365行）★
+│   ├── game_ui.gd             # 展示已还原的状态及输入窗口
 │   └── references/            # UI 参考资源
 │
 ├── scenes/                    # 场景文件
@@ -110,15 +113,18 @@ A-Joke/
 │   ├── game_ui.tscn           # 游戏界面场景
 │   ├── game_over.gd/.tscn     # 游戏结束
 │   ├── settings.gd/.tscn      # 设置
-│   ├── tower/                 # 慈悲尖塔模式（10个脚本，详见第17章）
+│   ├── tower/                 # 慈悲尖塔，详见第 16 节
 │   ├── net/                   # 联机场景
 │   └── hgw/                   # HGW 场景
 │
-├── tests/                     # 测试套件（40个）
+├── tests/                     # 场景、联机、网页和部署测试
 │   ├── *.gd                   # 测试脚本（extends Node）
 │   └── *.tscn                 # 测试场景
 │
+├── browser/                   # 网页前端
 ├── server/
+│   ├── browser_session.gd     # 网页会话与消息桥接
+│   ├── browser_solo.gd        # 网页单机对战和尖塔存档
 │   └── server_main.gd/.tscn   # 服务端入口（导出为二进制部署）
 │
 ├── addons/
@@ -131,21 +137,23 @@ A-Joke/
 
 ---
 
-## 3. Autoload 单例（7个）
+## 3. Autoload 单例（9 个）
 
 在 `project.godot` 的 `[autoload]` 段定义，全局可直接用类名访问：
 
 | 单例名 | 脚本 | 职责 |
 |---|---|---|
-| `GameManager` | `core/game_manager.gd` | 游戏主循环状态机（~4690行），管理所有玩家/回合/结算/淘汰 |
+| `GameManager` | `core/game_manager.gd` | 本地战斗和联机镜像，独立房间各有自己的 BattleSession |
 | `SceneManager` | `core/scene_manager.gd` | 跨场景数据传递 |
 | `SettingsManager` | `core/settings_manager.gd` | 设置持久化（ConfigFile → user://settings.cfg） |
-| `NetworkManager` | `core/net/NetworkManager.gd` | Nakama 会话 + ENet 游戏连接 |
+| `Soundscape` | `core/soundscape.gd` | 场景音乐与战况反馈 |
+| `SFXManager` | `core/sfx_manager.gd` | 音效与网络事件 |
+| `NetworkManager` | `core/net/NetworkManager.gd` | 连接和重连生命周期 |
 | `Nakama` | `addons/com.heroiclabs.nakama/Nakama.gd` | 在线后端 SDK |
-| `Characters` | `data/characters.gd` | 角色数据表（硬编码 LIST + get_by_id） |
+| `Characters` | `data/characters.gd` | 保留 LIST 和 get_by_id，数据来自 CharacterRegistry |
 | `RoomManager` | `core/net/RoomManager.gd` | 房间生命周期管理 |
 
-> **测试中直接用 `GameManager` 类名访问**，不需要实例化。
+独立战斗测试可创建 `BattleSession.new()`。只有测试全局场景和原生客户端镜像时才需要使用 `GameManager`。
 
 ---
 
@@ -183,7 +191,7 @@ SETUP → GESTURE_INPUT → RESOLVING → [TIEBREAK_INPUT → TIEBREAK_RESOLVING
 
 ## 5. 核心数据模型
 
-### 5.1 PlayerState（`core/player_state.gd`，~450行）
+### 5.1 PlayerState（`core/player_state.gd`）
 
 存储单个玩家一局完整状态。`class_name PlayerState extends RefCounted`。
 
@@ -290,10 +298,10 @@ lose_skill_name: String = ""# LOSE_SKILL用
 | 4 | HEAL | 治疗，value=回复量 |
 | 5 | DELAYED_DAMAGE | 延迟伤害，duration回合后触发 |
 | 6 | UNLOCK_SKILL | 永久解锁技能 |
-| 7 | CLONE_SHIELD | 影分身（全挡+充能加成） |
+| 7 | CLONE_SHIELD | 鸣人影分身可叠加，每个抵挡一次伤害，聚气时每个额外提供1气 |
 | 8 | DISABLE_SKILL | 失去技能，value=回合数 |
 | 9 | COUNTER_STANCE | 防反姿态 |
-| 10 | TRUE_DAMAGE | 真实伤害（无视盾/分身/防反/无敌） |
+| 10 | TRUE_DAMAGE | 绕过数值盾与圣盾，仍受无敌、分身、招架和单次免疫影响 |
 | 11 | LOSE_SKILL | 永久移除指定技能 |
 | 12 | FTG_MARK | 飞雷神标记（value=0.5伤害+标记） |
 | 13 | FTG_CHARGE | 飞雷神聚气（自身+1标记） |
@@ -301,8 +309,8 @@ lose_skill_name: String = ""# LOSE_SKILL用
 | 15 | NINE_TAILS | 漂泊九尾（三段延迟攻击） |
 | 16 | PIERCE_DAMAGE | 穿透伤害（无视盾/无敌/圣盾） |
 | 17 | DEATH_SENTENCE | 断罪死（7次猜拳，赢≥4即死） |
-| 18 | PROJECT_SKILL | 投影（复制他人技能一次） |
-| 19 | BINDING_FIELD | 无限剑制（下次必赢+结界5回合） |
+| 18 | PROJECT_SKILL | 投影消耗1气，复制其他存活玩家的一个可选主动技能，按原消耗使用一次 |
+| 19 | BINDING_FIELD | 无限剑制锁定距离1以内的敌人，仅复制主动技能。持续施放当轮及之后5轮，下次猜拳必赢，当轮不追加行动 |
 | 20 | UNTARGETABLE | 无法选择，value=回合数 |
 | 21 | GLORY_TAKEOVER | 荣耀夺取 |
 | 22 | UCHIHA_STANCE | 宇智波流招架 |
@@ -347,7 +355,7 @@ lose_skill_name: String = ""# LOSE_SKILL用
 
 ## 6. 信号驱动架构
 
-GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI 零直接状态查询。
+GameManager 通过信号驱动界面。`ui/game_ui.gd` 读取玩家状态，联机完整帧与增量由 `ClientStateSync` 先还原再展示。
 
 **信号分类**:
 - **通用**: `phase_changed`, `round_resolved`, `action_required`, `skill_applied`, `player_charged`, `player_eliminated`, `game_over`, `player_skipped`, `player_paralyzed`, `player_knocked_down`, `player_shielded`, `distance_changed`, `delayed_damage_triggered`, `clone_destroyed`, `skill_unlocked`, `skill_disabled`
@@ -363,14 +371,14 @@ GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI �
 
 ---
 
-## 7. 角色列表（17+2个）
+## 7. 角色列表（19 个）
 
 | ID | 角色名 | HP | 定位 | grade | 核心技能 |
 |---|---|---|---|---|---|
 | naruto | 漩涡鸣人 | 6 | 战士 | - | 螺旋丸·影分身 |
 | sasuke | 宇智波佐助 | 6 | 法师 | - | 豪火球·千鸟 |
-| sasuke2 | 宇智波佐助（疾风传） | 6 | 刺客 | - | 火遁·铁锤 |
-| sakura | 春野樱 | 8 | 坦克 | - | 蓄力拳·治疗 |
+| sasuke2 | 宇智波佐助（疾风传） | 6 | 刺客 | - | 火遁·豪龙火、千鸟锐枪、麒麟 |
+| sakura | 春野樱 | 8 | 坦克 | - | 铁锤、治疗 |
 | hashirama | 千手柱间（侠影江湖） | 10 | 坦克/法师 | S | 砸钟·招架·木龙之术 |
 | mightgai | 迈特凯（夏日限定） | 16 | 战士 | - | 八门遁甲·昼虎·夜凯·夕象 |
 | xiye | 希耶尔 | 6 | 战士/刺客 | - | 代行者·相位滑剑·断头台·断罪死 |
@@ -381,15 +389,16 @@ GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI �
 | shisui_new | 宇智波止水（天劫） | 6 | 刺客 | A | 幻影瞬身·日影舞·别天神(回溯) |
 | sakura_fy | 春野樱（疾风传） | 8 | 战士/坦克 | - | 怪力·恢复 |
 | naruto_fy | 漩涡鸣人（疾风传） | 8 | 法师/刺客 | - | 螺旋丸·螺旋手里剑·影分身 |
-| minato | 波风水门 | - | - | - | 飞雷神·螺旋丸·九尾（仅在 character_select.gd preload，未注册到 LIST） |
+| minato | 波风水门（漂泊寻者） | 8 | 刺客 | - | 飞雷神、飞雷神聚、飞雷神拔除、螺旋丸、漂泊九尾 |
 | herta | 黑塔 | 6 | 法师 | B | 普攻·送你钻石(被动)·genjutsu(被动) — EffectType 32/33 |
 | big_herta | 大黑塔 | 8 | 法师 | A | 普攻·解读(被动)·格局打开(被动)·魔法 — EffectType 34/35/36 |
 | oberon | 奥伯龙 | 8 | 法师 | S | 夜之帷幕(被动)·梦之终结·仲夏夜之梦·于彼方点缀的梦之童话 — EffectType 49/50/51/52 |
 | caster | 阿尔托莉雅·卡斯特 | 6 | 法师 | S | 乐园妖精(被动)·巡礼(被动)·Around Caliburn·湖之加护·圣剑锻造 — EffectType 53/54/55/56 |
 
-> **慈悲尖塔专属角色**（`resources/characters/tower/`，仅塔模式使用，11个敌人）:
+> 慈悲尖塔在 `resources/characters/tower/` 下另有 15 个模板。
 > - 司马懿（狂）、漩涡鸣人（仙人模式）、破败王者（怒）— Boss/特殊敌人
 > - 医疗兵、影刃、术师、爆破手、狂战士、石像鬼、训练兵、铁盾兵 — 8种小怪
+> - 宙斯（幻象）一、二阶段各一份，异种和克罗狄亚各一份。
 
 ### 角色注册（唯一数据源 CharacterRegistry）
 
@@ -409,26 +418,24 @@ GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI �
 | 猜拳 | 自动SKIP，不参与 | 正常猜拳，可获胜获得回合 |
 | 行动 | 无回合 | 有回合但强制只能聚气 |
 | 技能 | **不可使用任何技能**（含幻影闪避等被动） | 仅强制聚气，技能不受额外限制 |
-| 递减 | `_end_round` 中递减 | 仅在本回合实际生效（强制聚气）后才递减 |
+| 递减 | `_end_round` 中递减 | 施加当轮不递减，之后每个全局回合结束时递减，无须获得行动权 |
 
 > **易错**: 麻痹状态下不可使用任何技能——包括新止水的幻影闪避。所有检查技能可用性的地方都要加 `paralyze_turns > 0` 校验。
+
+麻痹期间无法发动荣耀、飞雷神拦截或螺旋丸反击。跺脚与无限剑制的必赢保留至恢复后的下一次判胜。飞雷神聚只增加标记。
 
 ### 8.2 钟机制（仅千手柱间·侠影江湖）
 
 - **钟获取**: 回合结束时，本回合造成过伤害（`dealt_damage_this_round == true`）且有钟机制的角色 +1 钟
 - **钟消耗技能**: 砸钟（`bell_cost=1`）和招架（`bell_cost=1`）
-- **砸钟不获钟**: `bell_cost > 0` 的技能造成的伤害**不计入** `dealt_damage_this_round`，防止砸钟回钟循环。判定位置：`game_manager.gd` 中4处伤害标记处均包 `if skill.bell_cost <= 0:`
-- **招架**: END_PHASE阶段，胜者有钟时被询问是否招架（人类发信号等UI回复）
+- 消耗钟的技能不回钟。结算使用 `bell_cost` 与实际伤害判断。
+- **招架**在结束阶段消耗1个钟，触发一次或到自己下次行动开始时解除。首段减伤、回气和反击各一次，免疫同次攻击附带的控制，不受效果排列顺序影响。纯控制不触发也不消耗招架，受控期间不触发防反。
 
-### 8.3 伤害标记（dealt_damage_this_round）
+### 8.3 命中与统计
 
-在 `game_manager.gd` 中有 **4处** 伤害标记位置，所有位置都需检查 `bell_cost <= 0`：
-1. `_apply_actions` 主流程（约1102行）
-2. `_finalize_skill_use`（约1495行）
-3. `_resume_phantom_dodge_action`（约3046行）
-4. `_resume_ftg_action`（约3130行）
-
-标记条件：效果类型为 DAMAGE / TRUE_DAMAGE / FTG_MARK / PIERCE_DAMAGE / DEATH_SENTENCE，且 `result.damage_dealt > 0`。
+- `DamageHit` 处理招架、盾吸收和首次致死来源。招架伤害减半后向上取整，最高为原伤。无敌挡住直接反击。荣耀独立夺权并封技，目标无敌时保留分身与盾。神大罚是设血，穿透有自身的防御规则。
+- `_process_hit_effects` 与 `_on_damage_taken` 按有效命中触发跺脚和格局打开。独立多段逐段结算，同一群攻或主伤与溅射因换位重复覆盖时只命中一次。群攻可波及队友。
+- `MatchRecord` 分别写入攻击方与受击方。召唤物没有独立战报行，受击玩家仍计承伤。授盾不直接累计格挡，只有数值盾或圣盾实际吸收才计一次。回复按实际增加的生命记录。
 
 ### 8.4 新旧止水区分
 
@@ -436,7 +443,7 @@ GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI �
 |---|---|---|
 | 角色名 | `宇智波止水（天劫）` | `宇智波止水（须佐能）` |
 | ID | `shisui_new` | `shisui` |
-| 判断依据 | 技能含"日影舞"→ `_is_new_shisui` | 技能含"须佐能乎·斩"→ `_is_shisui` |
+| 判断依据 | CharacterRegistry 的 shisui_new | CharacterRegistry 的 shisui |
 | 别天神 | "别天神"（回溯） | "别天神·夺舍" |
 | 核心机制 | 幻影瞬身+日影舞+回溯 | 日晕舞+须佐能乎链+夺舍 |
 
@@ -445,16 +452,9 @@ GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI �
 - **触发时机**: 准备阶段（PREPARATION），新止水回合开始时
 - **条件**: 有1气 + 上回合不是自己回合（`_prev_round_winner_id != 自己`）+ 上回合快照存在
 - **快照滚动**: `_capture_round_pre_snapshot()` 在每次唯一胜者确定后调用，`_prev_round_pre_snapshot = _last_round_pre_snapshot`（旧快照滚动为"上回合快照"），新快照存入 `_last_round_pre_snapshot`
-- **恢复逻辑** (`_apply_backtrack`):
-  1. 先恢复全体玩家状态（`restore_from_backtrack_snapshot`）
-  2. 恢复距离系统（`_distance_system.restore_from_snapshot`）
-  3. 重新加入存活但不在座位表的玩家
-  4. **最后**扣1气（扣气在恢复之后，不会被快照覆盖）
-  5. 清空 `_prev_round_pre_snapshot`
-- **快照字段**: ~40个字段（hp/energy/shield/paralyze/knockdown/clone_count/is_alive/phantom_count/consecutive_rounds 等）
-- **注意**: `delayed_damages` **不在** backtrack 快照中（仅在 pre_takeover_snapshot 中）
-- **跳过处理**: `submit_backtrack_decision(pid, false)` → 清空快照 + 继续推进准备阶段（不耗气）
-- **死亡复活**: 回溯恢复已死亡玩家时，由 GameManager 重新加入距离系统
+- `BattleBacktrack.capture/restore` 保存成员、距离和当前离场轮次及原因。恢复 `PlayerState.BACKTRACK_FIELDS` 时包含延迟队列、限定技与夺舍前快照，继续保留历史行为、累计统计和当前控制权。
+- 先恢复上轮开始状态，再扣回溯的 1 气。回溯撤销免死金牌、涅槃消耗时，同步按原席位更新跨层记录。跳过回溯不扣气。
+- 原版止水在双亡时无法从零血夺舍。夺舍体按新角色重建可用技能与气上限。原身技能冻结至回退，塔内道具和整局限定消耗跟随席位。
 
 ### 8.6 幻影瞬身（新止水被动）
 
@@ -486,22 +486,19 @@ GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI �
 | 层 | 文件 | 职责 |
 |---|---|---|
 | 顶层 | `NetworkManager.gd` | Nakama认证 + ENet连接 |
-| 协议 | `NetworkProtocol.gd` | SrvOp(61种) + CliOp(5种)，JSON序列化 |
+| 协议 | `NetworkProtocol.gd` | 保留版本 2 的回合摘要，完整帧包含玩家、座次与距离偏移 |
 | 服务器 | `NetworkGameHost.gd` | 包装GameManager→RPC广播 |
 | 客户端 | `NetworkGameClient.gd` | 接收RPC→映射同名信号 |
-| 状态同步 | `ClientStateSync.gd` | 写入本地GameManager缓存 |
+| 状态同步 | `ClientStateSync.gd` | 恢复完整帧并逐字段核对，再派发阶段和展示事件 |
 | 房间 | `RoomManager.gd` | lobby+game生命周期 |
 
-**网络适配新角色/新机制时需同步**（奥伯龙/卡斯特示例）:
-- `NetworkProtocol.gd` — 新增 SrvOp（DREAM_END_REQUIRED=59 / LAKE_BLESSING_REQUIRED=60 / SWORD_FORGE_REQUIRED=61）
-- `NetworkGameHost.gd` — 信号→RPC广播
-- `NetworkGameClient.gd` — RPC→信号映射
-- `ClientStateSync.gd` — 状态字段同步
-- `game_ui.gd` — UI弹窗/显示
+房间的 `RoomTurns` 维护输入票号与截止时间。服务端的已提交消息只包含席位和票号。原生和网页切换控制模式时保留已提交状态，重复绘制不延长输入时间。
+
+新连接收到席位暂忙时在原 9 秒窗口内重试，过期凭据直接失败。终局重放按尖塔楼层、完整战斗帧、结算顺序发送。增加公开状态时同步更新序列化、还原和 `tests/client_state_sync_test.gd`。
 
 ---
 
-## 10. 冬木战棋模式（HGW · 2026-08-31 重写；2026-09-01 玩法闭环重构 + UI重设计）
+## 10. 冬木战棋（HGW 历史模块，仅保留开发与回归资料）
 
 `core/hgw/` 是独立的圣杯战争**双单位战棋**模式，规则权威文档：`.md/冬木战棋玩法设计_v1.0.md`
 - **双单位**：每名玩家 = 御主（**固定模板**：4血/移动3/不可攻击，注魔+2·侦察·入教会；**阵亡=整队败北**）+ 从者（按 kit 改编的主力=所选角色）。六边形城镇地图移动作战，攻击需**猜拳攻门**（同手势=擦伤半伤；普攻**免费**2伤，Miss 只浪费行动；技能2-3伤耗魔）
@@ -522,51 +519,28 @@ GameManager 通过 **40+ 信号** 驱动 UI（`ui/game_ui.gd` ~3316行），UI �
 
 ## 11. 测试规范
 
-### 11.1 命令格式
+### 11.1 本地回归
+
+从仓库根目录运行。将环境变量 `GODOT` 设为本机 Godot 4.7.2 可执行文件的路径。运行器还使用 Python 3 和带 WebSocket 的 Node.js。
 
 ```powershell
-& "D:\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path "E:\ajoke-g\A-Joke" res://tests/xxx_test.tscn
+python -B tools/regression.py "$env:GODOT"
 ```
 
-**关键规则**:
-- **必须用场景运行**（`res://tests/xxx_test.tscn`），**不能用 `--script`**（autoload 会挂起）
-- Godot 不在 PATH 中，必须用全路径
-- `--headless` 无头模式
-- 单个测试超时设 90 秒（大部分 5-10 秒完成）
+脚本创建独立工程副本和用户目录，启动仅限本机的房间与网页测试。默认输出在 `.temp/regression/` 的新子目录。用 `--out` 指定新目录，用 `--baseline` 指向一次已通过的输出目录以追加结构化差异检查。
 
-### 11.2 后台运行并落盘日志（避免超时）
+### 11.2 单独复现
 
 ```powershell
-$p = Start-Process -FilePath "D:\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" `
-    -ArgumentList '--headless','--path','E:\ajoke-g\A-Joke','res://tests/xxx_test.tscn' `
-    -RedirectStandardOutput "E:\ajoke-g\.temp\test_out.log" `
-    -RedirectStandardError "E:\ajoke-g\.temp\test_err.log" `
-    -PassThru -NoNewWindow
-if (-not $p.WaitForExit(90000)) { $p.Kill(); "TIMEOUT_KILLED" }
-else { "EXIT_CODE=$($p.ExitCode)" }
-Get-Content "E:\ajoke-g\.temp\test_out.log" -Tail 30
+& $env:GODOT --headless --path . res://tests/reaudit_rules_test.tscn
+node tests/browser_events.mjs
+python -B -m unittest discover -s tests -p test_deploy_server.py
 ```
 
-### 11.3 批量回归测试
+### 11.3 通过条件
 
-```powershell
-$tests = @('bugfix_test','new_shisui_test','ui_popup_smoke_test','naruto_fy_test',
-            'shisui_test','izuna_test','emiya_test','edo_hashirama_test',
-            'xiye_test','ftg_intercept_test','minato_test','might_gai_fix_test',
-            'might_gai_e2e_test','might_gai_test','core_logic_test','crossover_scenario_test')
-$results = @()
-foreach ($t in $tests) {
-    $out = "E:\ajoke-g\.temp\reg_$t.log"
-    $err = "E:\ajoke-g\.temp\reg_${t}_err.log"
-    $p = Start-Process -FilePath "D:\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" `
-        -ArgumentList '--headless','--path','E:\ajoke-g\A-Joke',("res://tests/$t.tscn") `
-        -RedirectStandardOutput $out -RedirectStandardError $err -PassThru -NoNewWindow
-    $ok = $p.WaitForExit(90000)
-    if (-not $ok) { $p.Kill(); $results += "$t : TIMEOUT" }
-    else { $tail = Get-Content $out -Tail 5 | Out-String; $results += "$t : EXIT=$($p.ExitCode) :: $($tail.Trim())" }
-}
-$results
-```
+Godot 的退出码可能为 0 但日志中有脚本错误。检查标准输出及引擎日志里的 `SCRIPT ERROR`、`ERROR`、失败断言和同步差异，还要校验每个场景的结束标志及模拟局数。以运行器的 `REGRESSION_OK` 和 `summary.json` 中的 `ok` 为准。布局故障注入需要对应的失败原因和非零退出码。
+
 
 ### 11.4 测试编写规范
 
@@ -598,62 +572,20 @@ script = ExtResource("1_test")
 | `_process_end_phase` | **不要手动调用**，END_PHASE阶段会自动执行。手动调用可能触发招架弹窗导致挂起 |
 | 多段伤害 | 日影舞等多段技能需逐段提交目标 |
 
-**断言计数**：每个测试文件末尾输出 `=== xxx测试结束：PASS=NN FAIL=0 ===`，退出码 0=全过，1=有失败。
+### 11.5 常用回归入口
 
-### 11.5 现有测试套件（40个）
+`tools/regression.py` 自动发现 `tests/` 顶层的场景。运行结果中的 `scenes` 列表给出本次实际范围。另有独立的终局重连、房间服务、客户端、网页、布局故障和部署检查。
 
-**核心对战测试**:
+| 文件 | 验证内容 |
+|---|---|
+| `tests/reaudit_rules_test.gd` | 双亡、夺舍、反击归属、真实换形后的控制、投影、换位、回溯与受击统计 |
+| `tests/damage_accounting_test.gd` | 分段伤害、格挡、治疗及设血的统计口径 |
+| `tests/tower_run_flow_test.gd` | 16 层推进、选奖冲突、保命祝福回溯和跨层统计 |
+| `tests/reconnect_lifecycle_test.gd` | 建房取消、连接重叠、重入和终局回放 |
+| `tests/client_state_sync_test.gd` | 无界面还原、逐字段对比、原生与网页镜像 |
+| `tests/presentation_state_test.gd`、`tests/browser_events.mjs` | 票号、迟到事件、计时、小数血量和日志筛选 |
+| `tests/test_deploy_server.py` | 隔离测试本地校验、上传、服务切换和失败回退 |
 
-| 文件 | 角色/功能 | 断言数 |
-|---|---|---|
-| `bugfix_test` | 通用bug修复（钟获取+麻痹禁技） | 22 |
-| `new_shisui_test` | 新止水（天劫）完整机制 | 87 |
-| `ui_popup_smoke_test` | UI弹窗冒烟 | 22 |
-| `naruto_fy_test` | 鸣人（疾风传） | 43 |
-| `shisui_test` | 旧止水（须佐能） | 65 |
-| `izuna_test` | 泉奈 | 62 |
-| `emiya_test` | 卫宫 | 72 |
-| `edo_hashirama_test` | 秽土柱间 | 126 |
-| `xiye_test` | 希耶尔 | 469 |
-| `ftg_intercept_test` | 飞雷神拦截 | 57 |
-| `minato_test` | 波风水门 | 61 |
-| `might_gai_fix_test` | 迈特凯修复 | 21 |
-| `might_gai_e2e_test` | 迈特凯端到端 | 59 |
-| `might_gai_test` | 迈特凯基础 | 55 |
-| `core_logic_test` | 底层逻辑专项（状态机/手势/状态字段） | 56 |
-| `crossover_scenario_test` | 多角色组合场景 | 57 |
-| `herta_test` | 黑塔完整机制 | 37 |
-| `big_herta_test` | 大黑塔完整机制 | 48 |
-| `oberon_test` | 奥伯龙完整机制 | - |
-| `caster_test` | 阿尔托莉雅·卡斯特完整机制 | 59 |
-
-**慈悲尖塔测试**:
-
-| 文件 | 功能 | 断言数 |
-|---|---|---|
-| `tower_mode_test` | 塔模式基础流程 | 15 |
-| `tower_select_test` | 角色选择 | 21 |
-| `tower_team_test` | 队伍编成 | 7 |
-| `tower_gate_test` | 塔门交互 | 16 |
-| `tower_enemy_test` | 敌人生成 | 28 |
-| `tower_battle_test` | 塔内战斗（含 buff 查看浮窗 18 断言） | 18 |
-| `tower_battle_floor_test` | 楼层推进 | 4 |
-| `tower_battle_layout_test` | 布局验证 | 18 |
-| `tower_mingemon_test` | 明怪机制 | 11 |
-| `tower_floor_gen_test` | 关卡生成 | 111 |
-| `tower_reward_test` | 层间奖励选择（8种buff） | 167 |
-| `mingemon_test` | 明怪独立测试 | 12 |
-| `shisui_bt_pve_test` | 新止水PvE回溯测试 | 69 |
-| `shisui_bt_pvp_test` | 新止水PvP回溯测试 | 64 |
-| `elimination_effect_test` | 淘汰特效 | 7 |
-| `hp50_dialogue_integration_test` | Boss半血对话 | 8 |
-| `sfx_manager_test` | 战斗音效系统 | 49 |
-| `tower_stats_test` | 塔模式战报统计 | - |
-| `tower_zeus_test` | 宙斯Boss机制 | - |
-| `odd_even_test` | 奇偶机制 | - |
-| `grail_war_test` | 冬木战棋全流程（kit/双单位/令咒/教会/阵地/小圣杯终局/AI） | 51 |
-
-> 断言数取自最近一次全量回归（2026-08-27，40 套件 0 FAIL，仅 crossover_scenario_test 3 个已知旧失败）。2026-09-01 回归：42 套件全部 0 FAIL（冬木战棋重写后）。
 
 ### 11.6 常见测试问题排查
 
@@ -669,78 +601,31 @@ script = ExtResource("1_test")
 
 ## 12. Git 提交规范
 
-```powershell
-cd E:\ajoke-g\A-Joke
-git add <修改的文件>
-git commit -m "fix/feat/test: 简要描述"
-git push origin main
-```
-
-**提交信息格式**:
-- `fix: 修复描述` — bug修复
-- `feat: 新功能描述` — 新功能/新角色
-- `test: 测试描述` — 新增测试
-- 可多行，首行简短
-
-**最近提交记录**:
-```
-d8eb044 feat: UI层+网络层适配奥伯龙/卡斯特决策弹窗
-1f53683 feat: 添加卡斯特立绘（220x220裁剪）并引用至角色资源
-b99bdf5 refactor: 圣剑锻造决策权改为目标自主选择
-7548898 feat: 新增角色阿尔托莉雅·卡斯特（S级法师6血）
-470950f feat: 奥伯龙立绘导入（花之魔术师风格半身像）
-57753a5 feat: 新增角色奥伯龙（S级法师）
-4eb531b feat(tower): 慈悲尖塔战报统计系统——跨层累积伤害/抵挡/治疗/猜拳胜场
-794c03f feat: 黑白配系统自动进行+保留动画，修复塔跨关自动出拳按钮状态残留
-```
-
-> **Git 状态**: 截至 2026-08-28，工作区有 2 个未提交修改：`export_presets.cfg`、`project.godot`（Android 打包 ETC2/SDK 设置）。慈悲尖塔与奥伯龙/卡斯特相关开发全部已 commit（未 push）。
-
-### 12.1 未提交变更
-
-> 截至 2026-08-28：工作区有 **2 个未提交变更**（`export_presets.cfg`、`project.godot`）——即 Android 打包所需的 ETC2 纹理压缩 + min/target SDK 清空设置，**建议保留并随下次 commit 提交**。
-
-**.gitignore**: `.godot/`、`.claude/`、`.temp/`、`/android/`、`builds/` 被忽略。
+提交前用 `git status --short` 和 `git diff --cached --check` 复核范围与空白错误。按具体文件暂存源代码、资源、测试和文档。个人配置、密钥、缓存、临时证明文件和导出包留在本地。实际分支与提交记录以 Git 为准。
 
 ---
 
 ## 13. 部署规范
 
-### 13.1 部署决策
+### 13.1 发布检查
 
-- **游戏逻辑改动**（game_manager/player_state/角色资源等）：需重新导出服务端二进制后部署，**通常暂缓**，由用户确认
-- **部署前确认**: 询问用户是否需要部署
+`export_presets.cfg` 的 Linux Headless 预设导出 `builds/A-Joke-2.0/server/ajoke.x86_64` 和 `ajoke.pck`。完整打包后用 `python -B tools/verify_game_packages.py` 核对三端资源并生成校验清单。单独使用 `python -B deploy_server.py --check-only` 会校验 Linux 文件、包内容及可用的校验清单，全程离线。
 
-### 13.2 服务器信息
+### 13.2 服务更新
 
-- **服务器**: 122.51.184.165（SSH端口22）
-- **晨会平台路径**: /opt/morning-meeting/（这是另一个独立项目，不在本游戏项目中）
-- **游戏服务器**: 独立部署（需导出 Godot 服务端二进制到 `server/` 目录）
+提交 Git 不会执行线上更新。部署工具在核对本地文件后才连接主机，要求已验证的 SSH 主机密钥。可交互输入密码或使用 `AJOKE_SSH_PASSWORD`。先上传到独立目录并比对校验值，保留已安装的 `game_server.x86_64` 和 `game_server.pck`，再切换和检查服务状态。更新失败时尝试恢复原文件和服务，首次安装没有旧版本可恢复。
 
-### 13.3 Git 三端同步
-
-```
-本地 ↔ GitHub (origin/main) ↔ 服务器
-```
-- GitHub不通时用 SFTP 回退
-- 服务器 fetch 受 packed-refs 缓存影响时用 `git reset --hard <hash>` 绕过
+本地辅助代理 `proxy.ps1` 通过 `AJOKE_PROXY_API_KEY` 获取密钥。密钥缺失时启动失败。发现历史凭据时由持有人在服务商处撤销或轮换，避免将值写入脚本、日志或提交。
 
 ---
 
 ## 13.5 Android 打包（调试版 APK）
 
-**已打通：v1.0.7 调试版 APK**（`E:\ajoke-g\A-Joke\builds\A-Joke-Test-v1.0.7.apk`，69.87MB，包名 `com.ajoke.test`，arm64-v8a+armeabi-v7a，minSdk 24/targetSdk 36，debug 签名）。
+当前 Android 预设输出 `builds/A-Joke-2.0/A-Joke-Android.apk`。使用与引擎版本匹配的导出模板及本机 Android SDK、JDK 和调试签名配置。
 
-**环境（Godot Steam 版自包含模式）**:
-- 编辑器设置：`D:\SteamLibrary\steamapps\common\Godot Engine\editor_data\editor_settings-4.7.tres`（.tres 格式，非 %APPDATA%\Godot）
-- 导出模板：`D:\SteamLibrary\steamapps\common\Godot Engine\editor_data\export_templates\4.7.2.stable\`
-- Android SDK：`D:\AndroidSDK`（platform-tools / build-tools 35.0.1 / platforms android-35 / cmdline-tools）；`ANDROID_HOME`/`ANDROID_SDK_ROOT` 已设用户级环境变量
-- Java 17：`D:\JAVA17`（JAVA_HOME）
-- Debug keystore：`D:\AndroidSDK\keystores\debug.keystore`（密码 android，别名 androiddebugkey）
-
-**导出命令**:  
 ```powershell
-& "D:\SteamLibrary\steamapps\common\Godot Engine\godot.windows.opt.tools.64.exe" --headless --path "E:\ajoke-g\A-Joke" --export-debug "Android" "E:\ajoke-g\A-Joke\builds\A-Joke-Test-vX.Y.Z.apk"
+& $env:GODOT --headless --path . --import
+& $env:GODOT --headless --path . --export-debug "Android"
 ```
 
 **三个关键修复（必做）**:
@@ -761,12 +646,12 @@ b99bdf5 refactor: 圣剑锻造决策权改为目标自主选择
 | 测试卡死 | 钟机制角色需连接 `end_phase_bell_decision_required` 信号 |
 | 砸钟回钟 | 4处伤害标记都加 `if skill.bell_cost <= 0` |
 | 麻痹可用技能 | 麻痹状态不可使用任何技能（含被动），所有触发点加 `paralyze_turns > 0` |
-| 新旧止水混淆 | 新止水按"日影舞"判断(`_is_new_shisui`)，旧止水按"须佐能乎·斩"(`_is_shisui`) |
+| 新旧止水混淆 | 按 CharacterRegistry 的角色 ID 判断，不能根据投影或解锁的技能推断身份 |
 | 角色不显示 | `data/character_registry.gd` ENTRIES 追加条目（唯一数据源，自动同步所有选择界面） |
 | `setup_game` 后直接测试 | 需 `await get_tree().process_frame` 等 `call_deferred` 执行 |
 | 手动调 `_process_end_phase` | 不要手动调用，END_PHASE会自动执行，手动调用可能触发招架弹窗挂起 |
 | 回溯扣气顺序 | 扣气在快照恢复**之后**，不会被快照覆盖 |
-| 回溯快照不含 delayed_damages | `delayed_damages` 仅在 pre_takeover_snapshot 中，backtrack 快照不含 |
+| 连续回溯离场错误 | 检查 `BattleBacktrack` 的成员与离场记录，以及 `BACKTRACK_FIELDS` 中的延迟队列 |
 | Android 非 Gradle 模式设置 min/target SDK | 报错 `"Min SDK" can only be overridden when "Use Gradle Build" is enabled`；将 `export_presets.cfg` 的 `gradle_build/min_sdk`、`gradle_build/target_sdk` 清空为空字符串 |
 | ETC2 纹理压缩路径 | 正确路径 `rendering/textures/vram_compression/import_etc2_astc=true`；旧路径 `rendering/vram_compression/...` 无效 |
 | 修改 ETC2 后未重新导入 | 必须先 `--import` 再 `--export-debug`，否则 APK 不含新纹理设置 |
@@ -784,14 +669,14 @@ b99bdf5 refactor: 圣剑锻造决策权改为目标自主选择
 6. **GameManager 适配**: 新机制需在 `game_manager.gd` 中添加处理逻辑
 7. **网络适配**: 新增 SrvOp/CliOp + Host/Client 信号映射 + 状态同步
 8. **专项测试**: 编写 `tests/xxx_test.gd + .tscn`
-9. **全量回归**: 运行全部40个套件确认 0 FAIL
+9. 运行 `tools/regression.py`，额外核对新角色能否通过正式选择和战斗入口。
 10. **Git 提交推送**: `git add → commit → push origin main`
 
 ---
 
 ## 16. 慈悲尖塔模式（Roguelike PvE）
 
-独立于对战模式的 PvE 爬塔玩法，肉鸽循环：选队→爬层→战斗→死亡→重来。暗色主题（背景 #0D0A08、边框 #8B2020、标题 #FAC775），UI 纯代码构建（StyleBoxFlat，无 .tscn 布局）。
+慈悲尖塔支持单人和组队。组队房主选角后可开始，未选角的队友随机分配角色，保留已选角色。
 
 **目录结构**:
 ```
@@ -800,7 +685,11 @@ scenes/tower/
 ├── tower_gate.gd/.tscn       # 塔门交互（神官·梅塔特隆对话）
 ├── tower_select.gd/.tscn     # 角色选择
 ├── tower_battle.gd/.tscn     # 塔内战斗（buff查看按钮+浮窗）
-├── tower_reward_ui.gd        # 层间奖励选择UI（红黑风格，8种奖励池）
+├── tower_reward_ui.gd        # 层间选择
+├── tower_rewards.gd          # 奖励资格、抽取和授予
+├── tower_buffs.gd            # 祝福注入及消耗状态
+├── tower_match_host.gd       # 联机楼层和选奖
+├── tower_checkpoint.gd       # 单人存档
 ├── tower_floor_transition.gd # 层间过渡动画
 ├── tower_result.gd/.tscn     # 通关/失败结算
 └── dialogue_box.gd/.tscn     # 剧情对话（进场/退场/战斗中）
@@ -809,17 +698,11 @@ resources/characters/tower/   # 塔模式专属敌人（8种小怪）
 ├── 司马懿（狂）.tres / 漩涡鸣人（仙人模式）.tres / 破败王者（怒）.tres
 ├── 医疗兵.tres / 影刃.tres / 术师.tres / 爆破手.tres
 ├── 狂战士.tres / 石像鬼.tres / 训练兵.tres / 铁盾兵.tres
+├── 宙斯（幻象）.tres / 宙斯（幻象·二阶段）.tres / 异种.tres / 克罗狄亚.tres
 ```
 
-**层间奖励 buff 系统**（P2-3层之间，`tower_reward_ui.gd` 的 `REWARD_POOL`）:
-- 8 种奖励池，3 选 1，红黑风格 UI（悬停特效+入场动画）
-- buff 存于 `SceneManager.last_tower_config["tower_buffs"]`，持久化到跨层
-- PlayerState 新增 4 个 buff 字段：`damage_bonus_basic` / `charge_bonus` / `damage_reduction` / `regen_per_round`
-- buff id 与效果：`blade_power`(增伤) / `charge_bonus`(聚气+) / `shield_wall`(减伤) / `regen`(回血) / `clone`(分身) / `swift`(起势) / `protect`(护盾) / `vitality`(上限+回满)
-- 祝福设定：回生/坚壁为精英层专属且获取后不再出现；蓄锐为唯一祝福；气上限祝福已删除
-- 一次性祝福（斩魂/回春/免死金牌/涅槃）触发后回到池中可再次抽取；回生普通层可刷出，再生不可叠加
-- 祝福卡片需标明类别（普通/精英）与是否可叠加
-- 新增：免死金牌（HP≤0→保留1血）、涅槃（HP≤0→半血重生）、破军、霸体（免疫控制）——统一经 `_try_tower_death_protection()` 接入
+奖励定义以 `TowerRewards.POOL` 为准。`tower_buffs_per_player` 使用原始席位保存队员祝福。每次确认要复核候选与唯一性，冲突重抽沿用原截止时间。选奖定时器只负责唤醒，到达服务端单调时钟截止点才可代选。
+单人模式按挑战种子与楼层确定敌人强化，网页和原生读档保持一致。组队使用服务端随机流，重连直接还原权威快照。
 
 **战斗中 buff 查看**（tower_battle.gd）:
 - 右下角"✦ 祝福"按钮（有祝福且在战斗阶段时显示）→ 点击弹出浮窗面板
@@ -837,4 +720,4 @@ resources/characters/tower/   # 塔模式专属敌人（8种小怪）
 
 本文件由 AI Agent（星辰超级智能体 TeleAgent）根据项目源码自动生成和维护，用于跨会话/跨 Agent 传递项目上下文。如需更新，可直接编辑本文件。
 
-对应的技能配置文件位于：`C:\Users\占子健\.config\TeleAgent\skills\ajoke-dev\`
+更新说明时请与 `project.godot`、`export_presets.cfg`、角色注册表和回归脚本核对。

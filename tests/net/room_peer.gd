@@ -13,6 +13,7 @@ var total := 0
 var mode := "ffa"
 var is_tower := false
 var checked_support := false
+var hash_count := 0
 var curtain_offers := 0
 var before_drop := []
 
@@ -110,6 +111,10 @@ func _start(config: Dictionary) -> void:
 	if tag=="P":
 		client.odd_even_received.connect(_palm_result)
 	client.phase_changed.connect(_phase)
+	client.state_hash_received.connect(func(expected: int):
+		if ui._compute_local_state_hash() != expected:
+			fail("state hash mismatch")
+		hash_count += 1)
 	client.player_reconnected_notice.connect(func(who: int):
 		if who == 1:
 			rejoined = true
@@ -208,10 +213,13 @@ func _drop() -> void:
 	NetworkManager.connect_to_game_server("127.0.0.1", NetworkProtocol.PORT, client.reconnect_token)
 
 func _over(winner: int, record: Dictionary) -> void:
+	if tag == "A" and (hash_count == 0 or hash_count != total - 1):
+		fail("missing or duplicate round-end hashes")
+		return
 	if record.is_empty() or winner != 0 or (tag == "B" and not rejoined) or (tag == "A" and seat == 0 and not checked_support):
 		fail("unexpected result")
 		return
-	print("V2_PASS ", tag, seat, " rounds=", total)
+	print("V2_PASS ", tag, seat, " rounds=", total, " hashes=", hash_count)
 	get_tree().quit()
 
 func _pick(idx: int, _character: String, choices: Array) -> void:

@@ -290,22 +290,35 @@ static func get_character(char_id: String) -> CharacterData:
 	return entry.get("resource", null)
 
 static func id_for(cd: CharacterData) -> String:
-	for entry in ENTRIES:
-		if entry.resource == cd:
+	if cd == null:
+		return ""
+	var path := cd.source_path()
+	for entry in list():
+		if entry.resource == cd or entry.res_path == path:
 			return entry.id
 	return ""
+
+## 塔内强化副本沿用模板文件的标识，不进入可选角色的 ID 空间。
+const TOWER_DIR := "res://resources/characters/tower/"
+
+static func tower_id(cd: CharacterData) -> String:
+	var path := cd.source_path() if cd else ""
+	return path.get_file().get_basename() if path.begins_with(TOWER_DIR) else ""
 
 const EXTRA_OWNERS := {"夜凯":"mightgai","夕象":"mightgai","双龙戏珠":"mightgai",
 	"仙法·花树界降临":"edohashirama","木龙之术":"edohashirama","麒麟":"sasuke2",
 	"须佐能乎·螺旋":"shisui","须佐能乎·九十九":"shisui","飞雷神拔除":"minato"}
 
 static func skill_owner(cd: CharacterData, skill: SkillData) -> String:
-	if skill and not skill in cd.skills:
-		if skill.skill_name in EXTRA_OWNERS:
-			return EXTRA_OWNERS[skill.skill_name]
+	if skill:
+		var source := skill.template()
+		if source in cd.skills:
+			return id_for(cd)
 		for entry in ENTRIES:
-			if skill in entry.resource.skills:
+			if source in entry.resource.skills:
 				return entry.id
+		if source.skill_name in EXTRA_OWNERS:
+			return EXTRA_OWNERS[source.skill_name]
 	return id_for(cd)
 
 static func get_character_by_path(resource_path: String) -> CharacterData:
@@ -313,6 +326,9 @@ static func get_character_by_path(resource_path: String) -> CharacterData:
 		var character := entry.get("resource", null) as CharacterData
 		if character != null and character.resource_path == resource_path:
 			return character
+	# 战报也包含尖塔敌人，只允许该模板目录下的直接资源。
+	if resource_path == TOWER_DIR + resource_path.get_file() and resource_path.ends_with(".tres") and ResourceLoader.exists(resource_path):
+		return load(resource_path) as CharacterData
 	return null
 
 ## 圣杯战争可用角色（主动技仅依赖 HGW 支持的效果类型）

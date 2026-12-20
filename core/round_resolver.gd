@@ -68,8 +68,7 @@ static func can_use_skill(
 		return false
 	if skill.is_limited and skill.skill_name in attacker.limited_skills_used:
 		return false
-	var dist := distance_system.get_distance(attacker.player_id, target.player_id)
-	return dist >= skill.min_range and dist <= skill.max_range
+	return ActionRules.in_range(attacker,skill,target,distance_system)
 
 ## 执行技能的所有效果，返回效果结算日志数组
 ## splash_targets 由 GameManager 按 splash_range 预计算后传入，避免重复计算
@@ -80,37 +79,25 @@ static func apply_effects(
 	distance_system: DistanceSystem,
 	splash_targets: Array[PlayerState] = []
 ) -> Array[Dictionary]:
-	attacker.energy -= skill.energy_cost
-	# 消耗钟
-	if skill.bell_cost > 0:
-		attacker.bell_count = max(0, attacker.bell_count - skill.bell_cost)
-	# 消耗飞雷神标记
-	if skill.ftg_cost > 0:
-		attacker.ftg_marks = max(0, attacker.ftg_marks - skill.ftg_cost)
-	# 记录限定技使用
-	if skill.is_limited:
-		if not skill.skill_name in attacker.limited_skills_used:
-			attacker.limited_skills_used.append(skill.skill_name)
+	SkillAction.pay_standard_cost(attacker,skill)
 	var logs: Array[Dictionary] = []
 
-	# 判断当前技能是否包含伤害效果（用于决定防反是否免疫同技能的控制效果）
-	# 防反规则：招架状态只免疫"伴随伤害的攻击"的控制效果；纯控制技能（无伤害）正常生效
-	var has_damage: bool = false
+	# 先按目标记录本次攻击的招架资格。伤害只触发一次防反，附带控制不受效果顺序影响。
+	var parrying := {}
 	for e in skill.effects:
-		match e.effect_type:
-			SkillEffect.EffectType.DAMAGE, \
-			SkillEffect.EffectType.TRUE_DAMAGE, \
-			SkillEffect.EffectType.PIERCE_DAMAGE, \
-			SkillEffect.EffectType.FTG_MARK, \
-			SkillEffect.EffectType.DEATH_SENTENCE, \
-			SkillEffect.EffectType.DELAYED_DAMAGE:
-				has_damage = true
-				break
+		if e.target == SkillEffect.EffectTarget.SELF or e.effect_type not in [
+			SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.TRUE_DAMAGE,
+			SkillEffect.EffectType.FTG_MARK, SkillEffect.EffectType.PERCENT_DAMAGE]:
+			continue
+		var recipients := splash_targets if e.target == SkillEffect.EffectTarget.ENEMY_SPLASH else targets
+		for defender in recipients:
+			if can_counter(defender):
+				parrying[defender.player_id] = true
 
 	for effect in skill.effects:
 		match effect.target:
 			SkillEffect.EffectTarget.SELF:
-				var res := _apply_single_effect(effect, attacker, attacker, distance_system, skill.bonus_if_paralyzed, has_damage)
+				var res := _apply_single_effect(effect, attacker, attacker, distance_system, skill.bonus_if_paralyzed)
 				logs.append({
 					"attacker_id": attacker.player_id,
 					"target_id":   attacker.player_id,
@@ -130,7 +117,7 @@ static func apply_effects(
 						var dist := distance_system.get_distance(attacker.player_id, tgt.player_id)
 						in_range = dist >= skill.min_range and dist <= skill.max_range
 					if in_range:
-						var res := _apply_single_effect(effect, attacker, tgt, distance_system, skill.bonus_if_paralyzed, has_damage, skill.skill_name)
+						var res := _apply_single_effect(effect, attacker, tgt, distance_system, skill.bonus_if_paralyzed, parrying.has(tgt.player_id), skill.skill_name)
 						logs.append({
 							"attacker_id": attacker.player_id,
 							"target_id":   tgt.player_id,
@@ -143,7 +130,7 @@ static func apply_effects(
 			SkillEffect.EffectTarget.ENEMY_SPLASH:
 				# 溵射目标由 game_manager 按 splash_range 预计算，此处直接应用
 				for tgt in splash_targets:
-					var res := _apply_single_effect(effect, attacker, tgt, distance_system, skill.bonus_if_paralyzed, has_damage, skill.skill_name)
+					var res := _apply_single_effect(effect, attacker, tgt, distance_system, skill.bonus_if_paralyzed, parrying.has(tgt.player_id), skill.skill_name)
 					logs.append({
 						"attacker_id": attacker.player_id,
 						"target_id":   tgt.player_id,
@@ -163,12 +150,12 @@ static func apply_effects(
 static func is_controlled(player: PlayerState) -> bool:
 	return player.paralyze_turns > 0 or player.skill_disabled_turns > 0 or player.knockdown_turns > 0
 
-## 判断角色是否为希耶尔（通过技能名判断）
+static func can_counter(player: PlayerState) -> bool:
+	return player.counter_stance and not is_controlled(player)
+
+## 只按当前角色的模板身份触发角色专属被动。
 static func is_xiye(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "相位滑剑" or skill.skill_name == "代行者":
-			return true
-	return false
+	return player != null and CharacterRegistry.id_for(player.character) == "xiye"
 
 ## 代行者：对带秽土转生/死徒/法师标签的敌人造成伤害+1
 static func agent_bonus(attacker: PlayerState, target: PlayerState) -> float:
@@ -179,23 +166,13 @@ static func agent_bonus(attacker: PlayerState, target: PlayerState) -> float:
 			return 1.0
 	return 0.0
 
-## 判断角色是否为大黑塔（通过技能名"解读"判断）
+## 解读标记按施法角色的模板区分。
 static func is_big_herta(player: PlayerState) -> bool:
-	if player == null or player.character == null:
-		return false
-	for skill in player.character.skills:
-		if skill.skill_name == "解读":
-			return true
-	return false
+	return player != null and CharacterRegistry.id_for(player.character) == "big_herta"
 
 ## 谋略（司马懿）：免疫判定效果（麻痹/封技/击飞/无法选择等控制）
 static func is_strategist(player: PlayerState) -> bool:
-	if player == null or player.character == null:
-		return false
-	for skill in player.character.skills:
-		if skill.skill_name == "谋略":
-			return true
-	return false
+	return player != null and CharacterRegistry.tower_id(player.character) == "司马懿（狂）"
 
 ## 解读（大黑塔）：目标带有【该大黑塔施加的】解标记时，伤害+1
 ## 按施法者区分：只有标记者本人享受增伤，其他同角色大黑塔不互通
@@ -251,17 +228,17 @@ static func apply_effect_standalone(
 	has_damage: bool = false,
 	p_skill_name: String = ""
 ) -> Dictionary:
-	return _apply_single_effect(effect, attacker, target, distance_system, bonus_if_paralyzed, has_damage, p_skill_name)
+	return _apply_single_effect(effect, attacker, target, distance_system, bonus_if_paralyzed, has_damage and can_counter(target), p_skill_name)
 
 ## 应用单个技能效果到目标，处理伤害吸收链：无敌 → 防反 → 影分身 → 无限盾 → 数值盾 → HP
-## has_damage：当前技能是否包含伤害效果（防反只免疫伴随伤害的攻击的控制，纯控制技能正常生效）
+## parry_blocks_control 仅在本次技能内有效，不影响下一次攻击。
 static func _apply_single_effect(
 	effect: SkillEffect,
 	attacker: PlayerState,
 	target: PlayerState,
 	distance_system: DistanceSystem,
 	bonus_if_paralyzed: int = 0,
-	has_damage: bool = false,
+	parry_blocks_control: bool = false,
 	p_skill_name: String = ""
 ) -> Dictionary:
 	match effect.effect_type:
@@ -322,63 +299,48 @@ static func _apply_single_effect(
 			if attacker.night_curtain_active:
 				raw = 0
 			var dmg: float = raw
-			var absorbed: float = 0.0
-			var clone_broken: bool = false
 			var counter_stance_triggered: bool = false
+			var counter_damage := 0.0
+			var uchiha_damage := 0.0
 			# ── 泉奈·宇智波流招架：独立招架状态 ──────────────────────
 			# 触发条件：处于 uchiha_stance 且未被控制（麻痹/封技）
 			# 效果：伤害减半 + 泉奈进入无法选择状态1回合 + 对攻击者造成1伤并使其本回合失去所有技能
 			var uchiha_counter_triggered: bool = false
 			if target.uchiha_stance and not is_controlled(target):
 				# 减半向上取整，不能把飞雷神的 0.5 伤害放大到 1。
-				dmg = minf(dmg, ceilf(dmg / 2.0))
+				dmg = DamageHit.parried(dmg)
 				uchiha_counter_triggered = true
 				# 泉奈进入无法选择状态1回合
 				target.untargetable_turns = max(target.untargetable_turns, 1)
 				# 对攻击者造成1点伤害并使其本回合失去所有技能
-				attacker.hp = max(0.0, attacker.hp - 1.0)
-				attacker.skill_disabled_turns = max(attacker.skill_disabled_turns, 1)
+				uchiha_damage = DamageHit.counter(target,attacker)
+				if uchiha_damage > 0 and not attacker.bati_active:
+					attacker.skill_disabled_turns = max(attacker.skill_disabled_turns, 1)
 				# 招架受击后解除
 				target.uchiha_stance = false
 			# 防反拦截：减半伤害+免疫控制+获得1气+反击1伤
 			## 防反触发后立即取消招架状态（一次性的防反）
 			## 被控制（麻痹/封技）期间：招架状态保留但不触发（不减伤、不得气、不反击）
-			if target.counter_stance and not is_controlled(target):
-				dmg = minf(dmg, ceilf(dmg / 2.0))
+			if can_counter(target):
+				dmg = DamageHit.parried(dmg)
 				counter_stance_triggered = true
 				target.add_energy(1)
-				attacker.hp = max(0.0, attacker.hp - 1.0)
+				counter_damage = DamageHit.counter(target,attacker)
 				target.counter_stance = false  # 触发后取消招架
-			if target.clone_count > 0:
-				target.clone_count -= 1
-				absorbed = dmg
-				dmg = 0
-				clone_broken = true
-			elif target.shield == -1:
-				absorbed = dmg
-				dmg = 0
-				target.shield = 0
-			elif target.shield > 0:
-				absorbed = minf(dmg, target.shield)
-				dmg -= absorbed
-				target.shield -= ceili(absorbed)
-			# ── 慈悲尖塔 buff：固定减伤（坚壁），吸收链后扣 HP 前应用 ──
-			dmg = max(0.0, dmg - target.damage_reduction)
-			target.hp = max(0.0, target.hp - dmg)
-			if dmg > 0:
-				target.took_damage_this_round = true
-				target.last_hit_by_id = attacker.player_id
-			# 伤害致目标濒死（HP归零）→ 置位可暴击
+			var impact := DamageHit.new(dmg)
+			impact.absorb(target)
+			dmg = maxf(0.0,impact.amount-target.damage_reduction)
+			DamageHit.direct(target,dmg,attacker)
 			if target.hp <= 0 and dmg > 0:
 				attacker.can_crit_next = true
 			# 慈悲尖塔 buff：吸血（嗜血，造成伤害后恢复生命）
-			var ls_heal := _apply_lifesteal(attacker, dmg)
-			var dmg_blocked := raw - dmg
+			var ls_heal := apply_lifesteal(attacker, dmg)
+			var dmg_blocked := maxf(0.0,raw - dmg)
 			hit.merge({
-				"damage_dealt": dmg, "shield_absorbed": absorbed, "damage_blocked": dmg_blocked,
-				"remaining_hp": target.hp, "remaining_shield": target.shield, "clone_destroyed": clone_broken,
+				"damage_dealt": dmg, "shield_absorbed": impact.absorbed, "shield_blocked": impact.shield_blocked(), "damage_blocked": dmg_blocked,
+				"remaining_hp": target.hp, "remaining_shield": target.shield, "clone_destroyed": impact.clone_broken,
 				"lifesteal_heal": ls_heal, "paralyze_bonus": paralyze_bonus,
-				"counter_stance_triggered": counter_stance_triggered, "counter_damage": 1 if counter_stance_triggered else 0,
+				"counter_stance_triggered": counter_stance_triggered, "counter_damage": counter_damage, "uchiha_counter_damage": uchiha_damage,
 				"uchiha_counter_triggered": uchiha_counter_triggered, "dream_end_doubled": dream_end_doubled,
 				"crit": crit["crit"] or pojun_crit, "multiplier": ps["multiplier"] * crit["multiplier"],
 				"energy_gained": ps["energy_gained"]
@@ -396,8 +358,9 @@ static func _apply_single_effect(
 				target.immune_next_attack = false
 				return { "damage_dealt": 0, "shield_absorbed": effect.value, "damage_blocked": float(effect.value), "remaining_hp": target.hp, "clone_destroyed": false, "counter_stance_triggered": false, "paralyze_bonus": 0, "counter_damage": 0, "true_damage": true, "immune_next_attack": true }
 			var tdmg: float = effect.value
-			var clone_broken: bool = false
 			var counter_stance_triggered: bool = false
+			var counter_damage := 0.0
+			var uchiha_damage := 0.0
 			# ── 奥伯龙·梦之终结：攻击者下次伤害x2（触发后清除标记）──
 			var dream_end_doubled: bool = false
 			if attacker.damage_double_next:
@@ -407,37 +370,36 @@ static func _apply_single_effect(
 			# ── 奥伯龙·夜幕降临：攻击者处于夜幕状态时伤害归零 ──
 			if attacker.night_curtain_active:
 				tdmg = 0
+			# 抵挡从增伤、夜幕生效后的数值起算，保留后续防御的原有取整。
+			var incoming := tdmg
 			# 宇智波流招架（泉奈）：伤害减半 + 反击封技（伤害减免状态照常生效）
 			var uchiha_counter_triggered: bool = false
 			if target.uchiha_stance and not is_controlled(target):
-				tdmg = ceilf(tdmg / 2.0)
+				tdmg = DamageHit.parried(tdmg)
 				uchiha_counter_triggered = true
 				target.untargetable_turns = max(target.untargetable_turns, 1)
-				attacker.hp = max(0.0, attacker.hp - 1.0)
-				attacker.skill_disabled_turns = max(attacker.skill_disabled_turns, 1)
+				uchiha_damage = DamageHit.counter(target,attacker)
+				if uchiha_damage > 0 and not attacker.bati_active:
+					attacker.skill_disabled_turns = max(attacker.skill_disabled_turns, 1)
 				target.uchiha_stance = false
 			# 防反：减半 + 获得1气 + 反击1伤（伤害减免状态照常生效）
 			## 触发后立即取消招架状态（一次性的防反）
-			if target.counter_stance and not is_controlled(target):
-				tdmg = ceilf(tdmg / 2.0)
+			if can_counter(target):
+				tdmg = DamageHit.parried(tdmg)
 				counter_stance_triggered = true
 				target.add_energy(1)
-				attacker.hp = max(0.0, attacker.hp - 1.0)
+				counter_damage = DamageHit.counter(target,attacker)
 				target.counter_stance = false  # 触发后取消招架
 			# 分身抵挡（防御机制照常生效）
-			if target.clone_count > 0:
-				target.clone_count -= 1
-				tdmg = 0
-				clone_broken = true
+			var impact := DamageHit.new(tdmg)
+			impact.absorb_clone(target)
+			tdmg = impact.amount
 			# 跳过护盾/圣盾：真实伤害无视护盾，直接扣HP
-			target.hp = max(0.0, target.hp - tdmg)
-			if tdmg > 0:
-				target.took_damage_this_round = true
-				target.last_hit_by_id = attacker.player_id
+			DamageHit.direct(target,tdmg,attacker)
 			# 慈悲尖塔 buff：吸血（嗜血，造成伤害后恢复生命）
-			var ls_heal := _apply_lifesteal(attacker, tdmg)
-			var tdmg_blocked := effect.value - tdmg
-			return { "damage_dealt": tdmg, "shield_absorbed": 0, "damage_blocked": tdmg_blocked, "lifesteal_heal": ls_heal, "remaining_hp": target.hp, "clone_destroyed": clone_broken, "counter_stance_triggered": counter_stance_triggered, "paralyze_bonus": 0, "counter_damage": 1 if counter_stance_triggered else 0, "true_damage": true, "uchiha_counter_triggered": uchiha_counter_triggered, "dream_end_doubled": dream_end_doubled }
+			var ls_heal := apply_lifesteal(attacker, tdmg)
+			var tdmg_blocked := maxf(0.0,incoming - tdmg)
+			return { "damage_dealt": tdmg, "shield_absorbed": 0, "damage_blocked": tdmg_blocked, "lifesteal_heal": ls_heal, "remaining_hp": target.hp, "clone_destroyed": impact.clone_broken, "counter_stance_triggered": counter_stance_triggered, "paralyze_bonus": 0, "counter_damage": counter_damage, "uchiha_counter_damage": uchiha_damage, "true_damage": true, "uchiha_counter_triggered": uchiha_counter_triggered, "dream_end_doubled": dream_end_doubled }
 
 		SkillEffect.EffectType.PIERCE_DAMAGE:
 			# 穿透伤害（断头台）：无视护盾(数值/全挡)、无敌、圣盾(全挡护盾)，直接扣HP
@@ -461,14 +423,11 @@ static func _apply_single_effect(
 			# ── 奥伯龙·夜幕降临：攻击者处于夜幕状态时伤害归零 ──
 			if attacker.night_curtain_active:
 				pdmg = 0
-			target.hp = max(0.0, target.hp - pdmg)
-			if pdmg > 0:
-				target.took_damage_this_round = true
-				target.last_hit_by_id = attacker.player_id
+			DamageHit.direct(target,pdmg,attacker)
 			if target.hp <= 0:
 				attacker.can_crit_next = true
 			# 慈悲尖塔 buff：吸血（嗜血，造成伤害后恢复生命）
-			var ls_heal := _apply_lifesteal(attacker, pdmg)
+			var ls_heal := apply_lifesteal(attacker, pdmg)
 			return { "damage_dealt": pdmg, "shield_absorbed": 0, "damage_blocked": 0.0, "lifesteal_heal": ls_heal, "remaining_hp": target.hp, "clone_destroyed": false, "counter_stance_triggered": false, "paralyze_bonus": 0, "counter_damage": 0, "pierce_damage": true, "crit": crit["crit"], "multiplier": ps["multiplier"] * crit["multiplier"], "dream_end_doubled": dream_end_doubled }
 
 		SkillEffect.EffectType.PERCENT_DAMAGE:
@@ -481,10 +440,8 @@ static func _apply_single_effect(
 				target.immune_next_attack = false
 				return { "damage_dealt": 0, "shield_absorbed": effect.value, "damage_blocked": float(effect.value), "remaining_hp": target.hp, "clone_destroyed": false, "counter_stance_triggered": false, "paralyze_bonus": 0, "counter_damage": 0, "percent_damage": true, "immune_next_attack": true }
 			var pct_raw: float = target.hp * effect.value
-			var pct_raw_init: float = pct_raw
-			var pct_absorbed: float = 0.0
-			var pct_clone_broken: bool = false
 			var pct_counter_triggered: bool = false
+			var counter_damage := 0.0
 			# ── 奥伯龙·梦之终结：攻击者下次伤害x2（触发后清除标记）──
 			var dream_end_doubled: bool = false
 			if attacker.damage_double_next:
@@ -494,36 +451,23 @@ static func _apply_single_effect(
 			# ── 奥伯龙·夜幕降临：攻击者处于夜幕状态时伤害归零 ──
 			if attacker.night_curtain_active:
 				pct_raw = 0
-			if target.counter_stance and not is_controlled(target):
-				pct_raw = ceilf(pct_raw / 2.0)
+			var pct_raw_init := pct_raw
+			if can_counter(target):
+				pct_raw = DamageHit.parried(pct_raw)
 				pct_counter_triggered = true
 				target.add_energy(1)
-				attacker.hp = max(0.0, attacker.hp - 1.0)
+				counter_damage = DamageHit.counter(target,attacker)
 				target.counter_stance = false
-			if target.clone_count > 0:
-				target.clone_count -= 1
-				pct_absorbed = pct_raw
-				pct_raw = 0.0
-				pct_clone_broken = true
-			elif target.shield == -1:
-				pct_absorbed = pct_raw
-				pct_raw = 0.0
-				target.shield = 0
-			elif target.shield > 0:
-				pct_absorbed = min(pct_raw, target.shield)
-				pct_raw = max(0.0, pct_raw - target.shield)
-				target.shield = max(0.0, target.shield - pct_raw)
-			pct_raw = max(0.0, pct_raw - target.damage_reduction)
-			target.hp = max(0.0, target.hp - pct_raw)
-			if pct_raw > 0:
-				target.took_damage_this_round = true
-				target.last_hit_by_id = attacker.player_id
+			var impact := DamageHit.new(pct_raw)
+			impact.absorb(target)
+			pct_raw = maxf(0.0, impact.amount - target.damage_reduction)
+			DamageHit.direct(target,pct_raw,attacker)
 			if target.hp <= 0 and pct_raw > 0:
 				attacker.can_crit_next = true
 			# 慈悲尖塔 buff：吸血（嗜血，造成伤害后恢复生命）
-			var ls_heal := _apply_lifesteal(attacker, pct_raw)
-			var pct_blocked := pct_raw_init - pct_raw
-			return { "damage_dealt": pct_raw, "shield_absorbed": pct_absorbed, "damage_blocked": pct_blocked, "lifesteal_heal": ls_heal, "remaining_hp": target.hp, "clone_destroyed": pct_clone_broken, "counter_stance_triggered": pct_counter_triggered, "paralyze_bonus": 0, "counter_damage": 1 if pct_counter_triggered else 0, "percent_damage": true, "dream_end_doubled": dream_end_doubled }
+			var ls_heal := apply_lifesteal(attacker, pct_raw)
+			var pct_blocked := maxf(0.0,pct_raw_init - pct_raw)
+			return { "damage_dealt": pct_raw, "shield_absorbed": impact.absorbed, "shield_blocked": impact.shield_blocked(), "remaining_shield":target.shield, "damage_blocked": pct_blocked, "lifesteal_heal": ls_heal, "remaining_hp": target.hp, "clone_destroyed": impact.clone_broken, "counter_stance_triggered": pct_counter_triggered, "paralyze_bonus": 0, "counter_damage": counter_damage, "percent_damage": true, "dream_end_doubled": dream_end_doubled }
 
 		SkillEffect.EffectType.DEATH_SENTENCE:
 			# 断罪死：与目标进行7次猜拳
@@ -551,16 +495,12 @@ static func _apply_single_effect(
 					total_heal += heal
 					rounds.append({ "win": false, "dmg": 0.0, "heal": heal, "crit": false })
 			var instant_kill: bool = win_count >= 4
-			if instant_kill:
-				target.hp = 0.0
-			elif total_dmg > 0:
-				target.hp = max(0.0, target.hp - total_dmg)
-				target.took_damage_this_round = true
+			DamageHit.direct(target,target.hp if instant_kill else total_dmg,attacker)
 			if target.hp <= 0:
 				attacker.can_crit_next = true
 			return { "damage_dealt": total_dmg, "damage_blocked": 0.0, "remaining_hp": target.hp, "rounds": rounds, "win_count": win_count, "lose_count": int(effect.value) - win_count, "total_heal": total_heal, "instant_kill": instant_kill }
 
-		SkillEffect.EffectType.PARALYZE:
+		SkillEffect.EffectType.PARALYZE, SkillEffect.EffectType.ZEUS_JUDGEMENT:
 			# 无敌状态：免疫控制
 			if target.invincible_turns > 0 or target.nine_tails_invincible:
 				return { "turns": target.paralyze_turns, "counter_immune": true, "invincible": true }
@@ -571,9 +511,12 @@ static func _apply_single_effect(
 			if is_strategist(target):
 				return { "turns": target.paralyze_turns, "counter_immune": true }
 			# 防反状态：只免疫伴随伤害的攻击的控制效果；纯控制技能（明神门等无伤害）正常生效
-			if target.counter_stance and has_damage:
+			if parry_blocks_control:
 				return { "turns": target.paralyze_turns, "counter_immune": true }
-			target.paralyze_turns += effect.value
+			if effect.effect_type == SkillEffect.EffectType.ZEUS_JUDGEMENT:
+				target.paralyze_turns = int(effect.value)
+			else:
+				target.paralyze_turns += effect.value
 			return { "turns": target.paralyze_turns }
 
 		SkillEffect.EffectType.DISABLE_SKILL:
@@ -587,7 +530,7 @@ static func _apply_single_effect(
 			if is_strategist(target):
 				return { "disabled_turns": target.skill_disabled_turns, "counter_immune": true }
 			# 防反状态：只免疫伴随伤害的攻击效果；纯控制技能正常生效
-			if target.counter_stance and has_damage:
+			if parry_blocks_control:
 				return { "disabled_turns": target.skill_disabled_turns, "counter_immune": true }
 			target.skill_disabled_turns += effect.value
 			return { "disabled_turns": target.skill_disabled_turns }
@@ -603,7 +546,7 @@ static func _apply_single_effect(
 			if is_strategist(target):
 				return { "knockdown_turns": target.knockdown_turns, "counter_immune": true }
 			# 防反状态：只免疫伴随伤害的攻击的控制效果；纯控制技能正常生效
-			if target.counter_stance and has_damage:
+			if parry_blocks_control:
 				return { "knockdown_turns": target.knockdown_turns, "counter_immune": true }
 			target.knockdown_turns += int(effect.value)
 			target.knockdown_applied_this_round = true
@@ -671,6 +614,8 @@ static func _apply_single_effect(
 
 		SkillEffect.EffectType.UNTARGETABLE:
 			# 无法选择：value=持续回合数，期间其他玩家任何技能无法指定该玩家为目标
+			if parry_blocks_control:
+				return { "untargetable_turns": target.untargetable_turns, "counter_immune": true }
 			# 霸体（慈悲尖塔祝福）：免疫一切控制效果
 			if target.bati_active:
 				return { "untargetable_turns": target.untargetable_turns, "counter_immune": true, "bati": true }
@@ -784,7 +729,7 @@ static func apply_multi_hit_damage(
 
 ## 慈悲尖塔 buff：吸血（嗜血祝福 — 造成伤害时恢复生命值）
 ## 在伤害结算后调用，按 attacker.lifesteal_per_hit 恢复（不超过最大生命值）
-static func _apply_lifesteal(attacker: PlayerState, damage_dealt: float) -> float:
+static func apply_lifesteal(attacker: PlayerState, damage_dealt: float) -> float:
 	if attacker == null or not attacker.is_alive:
 		return 0.0
 	if damage_dealt <= 0.0:

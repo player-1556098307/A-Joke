@@ -4,6 +4,8 @@ extends Node
 
 ## 无界面网页接入服务订阅原始事件，跳过本机界面和会话文件。
 signal browser_packet(op: int, data: Dictionary)
+signal resume_started
+signal resume_failed(reason: String)
 
 ## 透传给 UI 层的信号（与 GameManager 信号名一致，方便 UI 兼容）
 signal phase_changed(phase: int, data: Dictionary)
@@ -54,6 +56,20 @@ var ticket := -1
 var kind := ""
 var frame: Dictionary = {}
 var _latency_monitor  # LatencyMonitor
+var _finished := false
+var _resuming := false
+var _resume_peer := 0
+var _retry_busy := false
+var _deadline_ms := 0
+const RESUME_TIMEOUT := 9.0
+
+static func for_room(config: Dictionary) -> NetworkGameClient:
+	var client := NetworkGameClient.new()
+	client.room_id = config.get("room_code","")
+	client.name = "Room_" + client.room_id if not client.room_id.is_empty() else "CurrentGameHost"
+	client.my_player_id = config.get("my_player_id",0)
+	client.reconnect_token = config.get("token","")
+	return client
 
 func _ready() -> void:
 	if browser_packet.has_connections():
@@ -61,20 +77,95 @@ func _ready() -> void:
 	_latency_monitor = LatencyMonitor.new()
 	_latency_monitor.set_client(self)
 	add_child(_latency_monitor)
+	RoomManager.join_failed.connect(_resume_failed)
+	NetworkManager.connected_to_game_server.connect(_resume_current)
 	# 拉取状态：向主机请求同步（取代 push-based _send_initial_syncs）
 	rpc_id(1, "client_request_sync")
+
+func _resume_current() -> void:
+	var token := reconnect_token
+	if token.is_empty() and room_id == NetworkManager._load_pref("reconnect_room",""):
+		token = NetworkManager._load_pref("reconnect_token","")
+	resume(room_id,token)
+
+func resume(code: String, token: String) -> void:
+	if _finished or token.is_empty() or not multiplayer.has_multiplayer_peer():
+		return
+	var peer := multiplayer.multiplayer_peer.get_instance_id()
+	if _resume_peer == peer or multiplayer.multiplayer_peer.get_connection_status() != MultiplayerPeer.CONNECTION_CONNECTED:
+		return
+	_resume_peer = peer
+	_resuming = true
+	_retry_busy = false
+	var until := Time.get_ticks_msec() + int(RESUME_TIMEOUT * 1000)
+	if _latency_monitor:
+		_latency_monitor.set_process(false)
+	resume_started.emit()
+	# 原生与网页各用自己的大厅。只有明确收到暂忙响应才重试，不延长原截止。
+	var send := true
+	while _same_resume(peer):
+		var left := (until - Time.get_ticks_msec()) / 1000.0
+		if left <= 0:
+			_resume_failed(NetworkProtocol.RESUME_TIMEOUT)
+			return
+		if send or _retry_busy:
+			send = false
+			_retry_busy = false
+			get_parent().rpc_id(1,"join_room",code,"",NetworkProtocol.PROTOCOL_VERSION,token)
+		await get_tree().create_timer(minf(0.25,left),true,false,true).timeout
+
+func _same_resume(peer: int) -> bool:
+	return _resuming and not _finished and is_inside_tree() and _resume_peer == peer \
+		and multiplayer.has_multiplayer_peer() and multiplayer.multiplayer_peer.get_instance_id() == peer \
+		and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED
+
+func _resume_failed(reason: String) -> void:
+	if not _same_resume(_resume_peer):
+		return
+	if reason == NetworkProtocol.SEAT_BUSY:
+		_retry_busy = true
+		return
+	_resuming = false
+	_finished = true
+	resume_failed.emit(reason)
+
+func detach() -> void:
+	_finished = true
+	_resuming = false
+	if NetworkManager.connected_to_game_server.is_connected(_resume_current):
+		NetworkManager.connected_to_game_server.disconnect(_resume_current)
+	if RoomManager.join_failed.is_connected(_resume_failed):
+		RoomManager.join_failed.disconnect(_resume_failed)
+	queue_free()
+
+func remaining() -> float:
+	return maxf(0.0,(_deadline_ms-Time.get_ticks_msec())/1000.0)
 
 ## 服务器调用此 RPC 将消息推送到客户端
 @rpc("authority", "reliable")
 func server_broadcast(op: int, data: Dictionary) -> void:
+	if _finished:
+		return
+	if op in [NetworkProtocol.SrvOp.GAME_OVER_RESULT,NetworkProtocol.SrvOp.TOWER_RUN_ENDED]:
+		_finished = true
+	if op == NetworkProtocol.SrvOp.FULL_STATE_SYNC or _finished:
+		_resuming = false
+		if _latency_monitor:
+			_latency_monitor.set_process(not _finished)
 	if browser_packet.has_connections():
 		browser_packet.emit(op, data)
 		return
 	match op:
 		NetworkProtocol.SrvOp.GESTURE_DECIDED:
-			gesture_decided.emit(data.get("player_id", -1))
+			if data.get("ticket", ticket) != ticket:
+				return
+			var pid := int(data.player_id)
+			if pid not in frame.get("decided", []):
+				frame.get_or_add("decided", []).append(pid)
+				gesture_decided.emit(pid)
 		NetworkProtocol.SrvOp.PHASE_ENTER, NetworkProtocol.SrvOp.FULL_STATE_SYNC:
 			frame = data
+			_deadline_ms = Time.get_ticks_msec()+int(data.get("remaining",0.0)*1000)
 			ticket = data["ticket"]
 			kind = data["kind"]
 			if data.has("players"):
@@ -91,6 +182,7 @@ func server_broadcast(op: int, data: Dictionary) -> void:
 		NetworkProtocol.SrvOp.DECISION:
 			ticket = data.ticket
 			kind = data.kind
+			_deadline_ms = Time.get_ticks_msec()+int(data.remaining*1000)
 			prompt_received.emit(data.remaining)
 			_prompt(data.actor, data.args)
 		NetworkProtocol.SrvOp.GESTURES_REVEALED:

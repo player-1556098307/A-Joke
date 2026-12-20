@@ -46,9 +46,9 @@ static func role_for(cd: CharacterData) -> String:
 	if cd == null:
 		return "courier"
 	for s in cd.skills:
-		if s.skill_name in ["湖之加护","治疗","恢复"]:
+		if s.rule_name() in ["湖之加护","治疗","恢复"]:
 			return "bloom"
-		if s.skill_name == "跺脚":
+		if s.rule_name() == "跺脚":
 			return "warden"
 	return ROLES.get(cd.tags[0] if not cd.tags.is_empty() else "战士", "courier")
 

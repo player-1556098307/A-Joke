@@ -3,6 +3,8 @@ extends RefCounted
 
 const PROTOCOL_VERSION := 2
 const PORT := 7778
+const SEAT_BUSY := "座位仍在连接中，请稍后重试。"
+const RESUME_TIMEOUT := "服务器未能及时恢复对局，请稍后重试。"
 const CHEERS := ["精彩！","加油！","好险！","漂亮的反击！"]
 
 # ── 服务器 → 客户端 OpCode ────────────────────────────────────
@@ -68,12 +70,38 @@ static func decode(data: PackedByteArray) -> Dictionary:
 		return {}
 	return {"op": int(parsed["op"]), "d": parsed.get("d", {})}
 
-# 只传输公开的角色状态，快照与接收端共用同一份字段表。
-const TRAITS := [
-	"immune_next_attack","blade_stage","fury_marks","action_points","is_zeus","is_zeus_phase2",
-	"is_zeus_boss","zeus_judgement_used","damage_bonus_basic","charge_bonus","damage_reduction",
-	"regen_per_round","lifesteal_per_hit","immortal_medal","pojun_active","bati_active","niepan_active"
-]
+# 协议 2 的回合结束摘要。仅排序临时字符串，不改变玩家或座位顺序。
+static func compute_state_hash(players: Array[PlayerState]) -> int:
+	var parts: Array[String] = []
+	for p in players:
+		parts.append("%d:%.1f:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%s:%d:%d:%d:%d" % [
+			p.player_id, p.hp, p.energy, p.shield,
+			p.clone_count, p.paralyze_turns, p.knockdown_turns, p.bell_count,
+			1 if p.counter_stance else 0, p.skill_disabled_turns,
+			p.gate_count, p.invincible_turns,
+			1 if p.burning else 0, 1 if p.berserker else 0,
+			p.ftg_marks, p.nine_tails_stage,
+			p.max_energy, p.stomp_active,
+			p.projected_skill.resource_path if p.projected_skill != null else "",
+			1 if p.projected_used_this_round else 0,
+			p.binding_field_turns,
+			p.binding_field_targets.size() + p.binding_field_skills.size(),
+			p.phantom_count,
+		])
+	parts.sort()
+	return hash(",".join(PackedStringArray(parts)))
+
+# 快照与接收端共用公开特性表，精简帧缺失的特性恢复为新玩家的初值。
+const TRAITS := {
+	"uchiha_stance":false, "glory_unlocked":false, "glory_used_this_round":false,
+	"takeover_active":false, "kotoamatsukami_used":false, "has_kotoamatsukami_skill":false,
+	"susanoo_spiral_unlocked":false, "can_crit_next":false, "crit_checked_this_round":false,
+	"dealt_damage_this_round":false, "took_damage_this_round":false,
+	"immune_next_attack":false, "blade_stage":0, "fury_marks":0, "action_points":0,
+	"is_zeus":false, "is_zeus_phase2":false, "is_zeus_boss":false, "zeus_judgement_used":false,
+	"damage_bonus_basic":0.0, "charge_bonus":0, "damage_reduction":0.0, "regen_per_round":0.0,
+	"lifesteal_per_hit":0.0, "immortal_medal":false, "pojun_active":false, "bati_active":false, "niepan_active":false
+}
 
 # 将 PlayerState 序列化为可网络传输的 Dictionary
 static func serialize_player_state(p: PlayerState) -> Dictionary:
@@ -112,6 +140,7 @@ static func serialize_player_state(p: PlayerState) -> Dictionary:
 		"lost_skills":     p.lost_skills,
 		"ftg_marks":      p.ftg_marks,
 		"ftg_marked_by":   p.ftg_marked_by,
+		"jiedu_by":        p.jiedu_by,
 		"nine_tails_stage": p.nine_tails_stage,
 		"nine_tails_invincible": p.nine_tails_invincible,
 		"max_energy":       p.max_energy,

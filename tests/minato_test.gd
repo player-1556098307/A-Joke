@@ -216,6 +216,7 @@ func _ready() -> void:
 	attack_signals.clear()
 	# 记录当前鸣人HP
 	var naruto_hp3 := gm_naruto.hp
+	gm._current_round_number += 1
 	gm.call("_process_nine_tails_progress")
 
 	_assert(gm_minato.nine_tails_stage == 2, "14a: 九尾阶段推进到2实际=" + str(gm_minato.nine_tails_stage))
@@ -228,6 +229,7 @@ func _ready() -> void:
 	var invincible_ended_signals: Array = []
 	gm.nine_tails_invincible_ended.connect(func(pid: int): invincible_ended_signals.append(pid))
 	var naruto_hp4 := gm_naruto.hp
+	gm._current_round_number += 1
 	gm.call("_process_nine_tails_progress")
 
 	_assert(gm_minato.nine_tails_stage == 0, "15a: 九尾阶段回到0实际=" + str(gm_minato.nine_tails_stage))
@@ -261,8 +263,10 @@ func _ready() -> void:
 	gm_minato.nine_tails_stage = 0
 	gm.call("_process_nine_tails_release", gm_minato)
 	var hp_after_stage1 := gm_naruto.hp
+	gm._current_round_number += 1
 	gm.call("_process_nine_tails_progress")
 	var hp_after_stage2 := gm_naruto.hp
+	gm._current_round_number += 1
 	gm.call("_process_nine_tails_progress")
 	var hp_after_stage3 := gm_naruto.hp
 	var total_dmg := 20 - hp_after_stage3

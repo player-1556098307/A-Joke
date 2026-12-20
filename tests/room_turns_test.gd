@@ -118,5 +118,92 @@ func _ready() -> void:
 	check(clock.submit(1,stamp,"forge",[clone,-1]),"caster chooses a free skill")
 	check(gm.get_player(0).clone_count==1 and gm.get_player(0).energy==0 and clock.kind=="lake","selected player casts before lake blessing")
 	check(not clock.submit(1,stamp,"forge",[clone,-1]),"cannot replay the free cast")
+	await test_reclaim(gm,clock)
+	await test_reactions(gm,clock)
+	await test_counter_chain(gm,clock)
 	print("PASS=%d FAIL=%d" % [passed,failed])
 	get_tree().quit(1 if failed else 0)
+
+func test_reclaim(gm: BattleSession, clock: RoomTurns) -> void:
+	for kind in ["gesture","palm","tiebreak"]:
+		var players := []
+		for i in (5 if kind == "palm" else 3):
+			players.append({"name":str(i),"character":CharacterRegistry.get_character("naruto"),"is_human":true})
+		gm.setup_game({"players":players})
+		await get_tree().process_frame
+		for i in players.size():
+			if kind == "palm":
+				clock.submit(i,clock.ticket,"palm",[true])
+			else:
+				clock.submit(i,clock.ticket,"gesture",[Gesture.SCISSORS if kind == "tiebreak" and i == 2 else Gesture.ROCK])
+		clock.hand_off(0)
+		gm._resolve_timer.stop()
+		gm._on_resolve_timer_timeout()
+		clock.reclaim(0)
+		var ticket := clock.ticket
+		check(clock.kind == kind and clock.waiting_for(0), "09 reclaimed " + kind)
+		await get_tree().create_timer(SettingsManager.get_ai_delay()+0.1).timeout
+		check(clock.waiting_for(0) and clock.submit(0,ticket,kind,[true] if kind == "palm" else [Gesture.PAPER]),
+			"09 old AI cannot submit after reclaim " + kind)
+
+func test_reactions(gm: BattleSession, clock: RoomTurns) -> void:
+	for id in ["shisui_new","hashirama","caster"]:
+		var players := []
+		for hero in [id,"minato","shisui_new"]:
+			players.append({"name":hero,"character":CharacterRegistry.get_character(hero),"is_human":true})
+		gm.setup_game({"players":players})
+		await get_tree().process_frame
+		var actor := gm.get_player(0)
+		actor.energy = 4
+		actor.ftg_marked_by.append(1)
+		var defender := gm.get_player(2)
+		defender.energy = 1
+		defender.phantom_count = 1
+		for i in 3:
+			clock.submit(i,clock.ticket,"gesture",[Gesture.ROCK if i == 0 else Gesture.SCISSORS])
+		gm._resolve_timer.stop()
+		gm._on_resolve_timer_timeout()
+		var skill := "仙法·木龙覆花海" if id == "hashirama" else "普攻"
+		var idx := actor.get_all_skills().find(gm._get_skill_by_name(actor,skill))
+		check(clock.submit(0,clock.ticket,"action",[Action.USE_SKILL,idx,1,0]), "05 attack accepted " + id)
+		var ticket := clock.ticket
+		check(clock.submit(1,ticket,"ftg",[BattleSession.FTGChoice.SKIP,-1]), "05 skip teleport " + id)
+		check(not clock.submit(1,ticket,"ftg",[BattleSession.FTGChoice.SKIP,-1]), "05 cannot replay teleport")
+		match id:
+			"shisui_new":
+				check(actor.phantom_count == 1 and actor.energy == 3 and gm.get_player(1).hp == 7,
+					"05 hit after skip grants exactly one phantom")
+			"hashirama":
+				check(clock.submit(2,clock.ticket,"dodge",[true]), "05 other defender can still dodge")
+				check(defender.hp == 6 and defender.energy == 0 and defender.phantom_count == 0 and
+					gm.get_player(1).hp == 6 and actor.energy == 0, "05 one payment and one hit")
+			"caster":
+				check(actor.pilgrimage_count == 1 and actor.shield == -1 and actor.energy == 3,
+					"05 skipped teleport still triggers pilgrimage")
+
+func test_counter_chain(gm: BattleSession, clock: RoomTurns) -> void:
+	var players := []
+	for id in ["hashirama","minato","shisui_new","shisui_new"]:
+		players.append({"name":id,"character":CharacterRegistry.get_character(id),"is_human":true})
+	gm.setup_game({"players":players})
+	await get_tree().process_frame
+	var actor := gm.get_player(0)
+	actor.energy = 4
+	actor.ftg_marked_by.append(1)
+	gm.get_player(1).energy = 2
+	for i in [2,3]:
+		gm.get_player(i).energy = 1
+		gm.get_player(i).phantom_count = 1
+	for i in 4:
+		clock.submit(i,clock.ticket,"gesture",[Gesture.ROCK if i == 0 else Gesture.SCISSORS])
+	gm._resolve_timer.stop()
+	gm._on_resolve_timer_timeout()
+	var idx := actor.get_all_skills().find(gm._get_skill_by_name(actor,"仙法·木龙覆花海"))
+	check(clock.submit(0,clock.ticket,"action",[Action.USE_SKILL,idx,1,0]), "05 multi-defender attack")
+	check(clock.submit(1,clock.ticket,"ftg",[BattleSession.FTGChoice.DODGE,-1]), "05 teleport dodge")
+	check(clock.submit(1,clock.ticket,"counter",[true]), "05 counter before phantom decisions")
+	check(clock.submit(2,clock.ticket,"dodge",[false]), "05 first defender declines")
+	check(clock.submit(3,clock.ticket,"dodge",[true]), "05 second defender dodges")
+	check(actor.hp == 7 and actor.energy == 0 and gm.get_player(1).hp == 8 and
+		gm.get_player(2).hp == 4 and gm.get_player(3).hp == 6 and
+		gm._match_record.player_stats[0].skill_use_count == 1, "05 resolve counter and original skill once each")

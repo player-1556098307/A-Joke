@@ -13,6 +13,21 @@ static func consume_passive(per_player: Array, id: int, blessing: String) -> voi
 			buff["_consumed"] = true
 			break
 
+## 回溯可能撤销消耗，也可能撤销一次回溯。只对齐已持有道具的消费状态。
+static func restore_passives(players: Array, per_player: Array) -> void:
+	for p: PlayerState in players:
+		if p.team_id != 1 or p.player_id < 0 or p.player_id >= per_player.size():
+			continue
+		for buff in per_player[p.player_id]:
+			var id: String = buff.get("id","")
+			if id not in ["immortal_medal","niepan"]:
+				continue
+			var available := p.immortal_medal if id == "immortal_medal" else p.niepan_active
+			if available:
+				buff.erase("_consumed")
+			else:
+				buff["_consumed"] = true
+
 static func clean_spent(players: Array, per_player: Array) -> void:
 	for p: PlayerState in players:
 		var id := p.player_id
@@ -28,6 +43,26 @@ static func clean_spent(players: Array, per_player: Array) -> void:
 				"spring": spent = "回春" in p.limited_skills_used
 				"immortal_medal","niepan": spent = buff.get("_consumed",false)
 			if spent: buffs.remove_at(i)
+
+## 只在新一层的角色创建后注入。联机镜像直接应用收到的敌方列表，不再次抽取。
+static func apply_floor(tower: TowerManager, per_player: Array, enemy_rolls: Array) -> void:
+	var bonus := tower.get_small_enemy_attack_bonus(tower.get_current_floor())
+	for p in tower.battle.get_alive_players():
+		if p.team_id == 1 and p.player_id < per_player.size() and per_player[p.player_id] is Array:
+			for buff in per_player[p.player_id]:
+				apply_buff(p,buff)
+		elif p.team_id == 2 and bonus > 0:
+			p.damage_bonus_basic += bonus
+	for roll in enemy_rolls:
+		var enemy := tower.battle.get_player(roll.get("player_id",-1))
+		if enemy and enemy.team_id == 2:
+			for buff in roll.get("buffs",[]):
+				apply_buff(enemy,buff)
+	if tower.battle._match_record:
+		for p in tower.battle.get_alive_players():
+			var stats: PlayerMatchStats = tower.battle._match_record.player_stats.get(p.player_id)
+			if stats:
+				stats.max_hp = p.get_max_hp()
 
 ## 应用单个祝福到 PlayerState
 static func apply_buff(p: PlayerState, buff: Dictionary) -> void:

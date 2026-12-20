@@ -43,7 +43,7 @@ target = 2
 [sub_resource type="Resource" id="SD_fy"]
 script = ExtResource("2_skill")
 skill_name = "反馈"
-description = "被动：每次猜拳未获得回合时获得1个怒标记（至多4个）。你的下一次普攻造成伤害时附加怒标记数的真实伤害，然后失去所有怒标记。"
+description = "被动：每轮确定最终行动权后，若由他人行动，获得1个怒标记（至多4个）。平局和加赛过程不重复累计。你的下一次普攻造成伤害时附加怒标记数的真实伤害，然后失去所有怒标记。"
 energy_cost = 0
 is_passive = true
 effects = Array[ExtResource("1_effect")]([SubResource("SE_fy")])

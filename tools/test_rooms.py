@@ -1,4 +1,4 @@
-"""Local ENet integration. One isolated listener, two concurrent rooms and a reconnect."""
+"""Local ENet integration. One loopback listener and independent client profiles."""
 import argparse
 import os
 from pathlib import Path
@@ -19,13 +19,16 @@ outputs = {}
 
 def start(name, scene, options):
     path = args.out / (name + ".txt")
+    profile = args.out / "profiles" / name
+    profile.mkdir(parents=True, exist_ok=True)
     outputs[name] = path
     cmd = [args.godot, "--headless", "--path", str(args.project.resolve()),
            "--log-file", str(path.with_suffix(".log")), scene, "--"] + options
     with path.open("wb") as out:
         processes[name] = subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            env=dict(os.environ, GAME_SERVER_IP="127.0.0.1"))
+            env=dict(os.environ, GAME_SERVER_IP="127.0.0.1", APPDATA=str(profile),
+                     LOCALAPPDATA=str(profile), XDG_DATA_HOME=str(profile)))
 
 def log(name):
     return outputs[name].read_text(encoding="utf8", errors="replace")
@@ -49,7 +52,8 @@ try:
     for tag in args.rooms:
         start(tag+"0", scene(tag), [tag,"0","new"])
     codes = [wait_for(tag+"0", r"V2_ROOM (\w+)", 30)[1] for tag in args.rooms]
-    assert len(set(codes)) == len(codes)
+    if len(set(codes)) != len(codes):
+        raise RuntimeError("Duplicate room codes")
     for tag, code in zip(args.rooms, codes):
         start(tag+"1", scene(tag), [tag,"1",code])
     end = time.monotonic() + 126
@@ -65,7 +69,7 @@ try:
         txt = log(n)
         errors = [s for s in txt.splitlines() if s.startswith(("ERROR:", "SCRIPT ERROR:", "V2_FAIL"))]
         print(n, p.poll(), [s for s in txt.splitlines() if "V2_" in s or "销毁房间" in s], flush=True)
-        if errors or (n != "server" and (p.poll() != 0 or "V2_PASS" not in txt)):
+        if errors or (n == "server" and p.poll() is not None) or (n != "server" and (p.poll() != 0 or "V2_PASS" not in txt)):
             print("\n".join(errors[:5]), txt[-360:], flush=True)
             problems.append(n)
     if problems:

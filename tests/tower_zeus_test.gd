@@ -7,6 +7,14 @@ extends Node
 var _pass_count: int = 0
 var _fail_count: int = 0
 
+## 防止聚气不消耗行动权时，测试在同一帧无限递归。
+class BoundedBattle extends BattleSession:
+	var decisions := 0
+	func play_ai_action(winner: PlayerState) -> void:
+		decisions += 1
+		if decisions <= 3:
+			super.play_ai_action(winner)
+
 func _ready() -> void:
 	print("=== 宙斯Boss战机制测试 ===")
 	await get_tree().process_frame
@@ -42,6 +50,7 @@ func _ready() -> void:
 	await _test_p2_action_points_and_clodia(zeus2_char, naruto_char, clodia_char)
 	await _test_clodia_shell(zeus2_char, naruto_char, clodia_char)
 	await _test_wrath_on_damage(zeus1_char, naruto_char, sasuke_char)
+	await _test_ai_pass(zeus1_char, zeus2_char, clodia_char)
 
 	print("=== 宙斯Boss测试结束：PASS=" + str(_pass_count) + " FAIL=" + str(_fail_count) + " ===")
 	get_tree().quit(0 if _fail_count == 0 else 1)
@@ -79,9 +88,7 @@ func _test_gift_and_wrath(zeus1_char: CharacterData, naruto_char: CharacterData)
 	# 神怒：玩家赢→聚气时宙斯+1气
 	player.current_gesture = PlayerState.Gesture.ROCK
 	zeus.current_gesture = PlayerState.Gesture.SCISSORS
-	# 消耗宙斯剩余行动权以推进回合
-	if zeus.action_points > 0:
-		zeus.action_points = 0
+	_assert(zeus.action_points == 0, "1g: 宙斯聚气后本轮行动结束")
 	gm.call("_resolve_round")
 	var zeus_e_before_player_charge := zeus.energy
 	gm.submit_action(1, PlayerState.ActionType.CHARGE, -1, -1)
@@ -285,10 +292,8 @@ func _test_p2_action_points_and_clodia(zeus2_char: CharacterData, naruto_char: C
 	})
 	await get_tree().process_frame
 	var zeus: PlayerState = gm.get_player(0)
-	# 手动标记为二阶段
-	zeus.is_zeus = true
-	zeus.is_zeus_boss = true
-	zeus.is_zeus_phase2 = true
+	_assert(zeus.is_zeus and zeus.is_zeus_boss and zeus.is_zeus_phase2 and zeus.bati_active,
+		"直接使用二阶段模板开局也获得正确身份与霸体")
 	zeus.energy = 5  # 开局5气
 
 	zeus.current_gesture = PlayerState.Gesture.ROCK
@@ -390,6 +395,41 @@ func _test_wrath_on_damage(zeus1_char: CharacterData, naruto_char: CharacterData
 	_assert(sasuke.hp < hp_before, "10: 改为敌方后攻击生效")
 	_assert(zeus.energy == zeus_e_before + 1, "10a: 鸣人伤害佐助→宙斯神怒+1气（之前=%d之后=%d）" % [zeus_e_before, zeus.energy])
 
+
+func _test_ai_pass(phase_one: CharacterData, phase_two: CharacterData, summon: CharacterData) -> void:
+	for boss in [phase_one, phase_two]:
+		var gm := BoundedBattle.new()
+		add_child(gm)
+		var players := [
+			{"name":"鸣人","character":CharacterRegistry.get_character("naruto_fy"),"is_human":true,"team_id":1},
+			{"name":"宙斯","character":boss,"is_human":false,"team_id":2}
+		]
+		if boss == phase_two:
+			players.append({"name":"克罗狄亚","character":summon,"is_human":false,"team_id":2})
+		gm.setup_game({"players":players,"tower_mode":true})
+		await get_tree().process_frame
+		var zeus := gm.get_player(1)
+		if boss == phase_one:
+			var player := gm.get_player(0)
+			player.energy = 3
+			zeus.current_gesture = PlayerState.Gesture.SCISSORS
+			player.current_gesture = PlayerState.Gesture.ROCK
+			gm._resolve_round()
+			gm.submit_action(0,PlayerState.ActionType.USE_SKILL,_find_skill_index(player,"螺旋手里剑"),1)
+			_assert(zeus.knockdown_turns == 1, "11a: 一阶段被手里剑击飞")
+		else:
+			zeus.energy = 0
+			zeus.shield = 1
+		var before := gm._current_round_number
+		var energy := zeus.energy
+		for p in gm.get_alive_players():
+			p.current_gesture = PlayerState.Gesture.ROCK if p == zeus else PlayerState.Gesture.SCISSORS
+		gm._resolve_round()
+		_assert(gm.decisions == 1 and zeus.action_points == 0 and zeus.energy == energy,
+			"11b: 击飞或无合法行动时宙斯只跳过一次 " + boss.character_name)
+		_assert(gm._current_round_number == before + 1 and gm._current_phase == BattleSession.GamePhase.GESTURE_INPUT,
+			"11c: 回到下一轮猜拳 " + boss.character_name)
+		gm.queue_free()
 
 func _find_skill_index(player: PlayerState, skill_name: String) -> int:
 	var all := player.get_all_skills()

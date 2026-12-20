@@ -90,6 +90,19 @@ func _connect_signals() -> void:
 	gm.counter_stance_triggered.connect(func(_t: int, _a: int): _play(KEY_SHIELD))
 	gm.skill_applied.connect(_on_skill_applied)
 
+## 联机镜像不重发本地战斗信号。能量同步不等于主动聚气。
+func on_network_event(data: Dictionary) -> void:
+	match data.get("type",""):
+		"gather": _play(KEY_CHARGE)
+		"eliminated": _play(KEY_ELIMINATE)
+		"counter_triggered", "shield": _play(KEY_SHIELD)
+		"ftg_swap": _play(KEY_TELEPORT)
+		"ftg_dodge": _play(KEY_DODGE)
+		"bell_gained": _play(KEY_BELL)
+		"invincible", "eighth_gate": _play(KEY_GATE)
+		"burning", "berserker": _play(KEY_ROAR)
+		"skill": _on_skill_applied(data.get("logs",[]))
+
 ## 技能命中音效：普攻 vs 技能区分
 func _on_skill_applied(logs: Array) -> void:
 	if logs.is_empty():

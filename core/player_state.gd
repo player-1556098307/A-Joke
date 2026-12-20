@@ -20,7 +20,7 @@ var shield: int = 0                   ## 护盾值：-1=一次性全挡, 0=无�
 var paralyze_turns: int = 0           ## 剩余麻痹回合数（自动跳过出拳）
 ## 剩余击飞回合数（可正常猜拳获得回合，但行动阶段强制只能聚气）
 var knockdown_turns: int = 0
-## 本回合击飞是否已生效（强制聚气），用于_end_round判断是否递减
+## 记录本回合是否因击飞而强制聚气，不影响回合末递减。
 var knockdown_consumed_this_round: bool = false
 ## 本回合是否新施加了击飞（施加回合不递减，下回合结束才递减）
 var knockdown_applied_this_round: bool = false
@@ -41,7 +41,7 @@ var unlocked_skills: Array[SkillData] = []
 ## ── 千手柱间专属字段 ───────────────────────────────────────────────
 ## 钟（专属可叠加标记），造成伤害的回合结束阶段+1
 var bell_count: int = 0
-## 防反状态（招架消耗钟进入），持续到下回合开始
+## 防反状态，触发一次或自己下次行动开始时解除
 var counter_stance: bool = false
 ## 失去技能剩余回合数（禁锢并失去技能时设置）
 var skill_disabled_turns: int = 0
@@ -75,6 +75,7 @@ var ftg_marks: int = 0
 var ftg_marked_by: Array[int] = []
 ## 漂泊九尾阶段（0=未释放, 1=咆哮已释放, 2=大爪已释放, 3=尾兽玉已释放）
 var nine_tails_stage: int = 0
+var nine_tails_release_round := -1
 ## 九尾无敌状态（持续到尾兽玉释放后解除）
 var nine_tails_invincible: bool = false
 
@@ -101,9 +102,9 @@ var projected_used_this_round: bool = false
 var binding_field_turns: int = 0
 ## 结界锁定的玩家ID列表（释放瞬间距离1以内的敌人，动态范围不追踪）
 var binding_field_targets: Array[int] = []
-## 无限剑制是否已释放（驱动"下次猜拳必赢"，复用 force_win_next_round 机制）
+## 无限剑制的下次必赢是否还未消耗（同步给客户端）
 var binding_field_force_win: bool = false
-## 结界内敌人技能副本列表（含被动技；以原耗气、可重复使用出现在卫宫技能列表中）
+## 结界内敌人的主动技能（原耗气，可重复使用）
 var binding_field_skills: Array[SkillData] = []
 
 ## ── 宇智波泉奈专属字段 ─────────────────────────────────────────────
@@ -131,6 +132,8 @@ var takeover_active: bool = false
 var koto_awaiting_confirm: bool = false
 ## 最近一次实际扣血的伤害来源玩家ID（-1=无，用于别天神击杀判定）
 var last_hit_by_id: int = -1
+## 回合末多种伤害依次结算，保留首次使生命归零的原因。
+var fatal_damage_source := ""
 
 ## ── 新止水（宇智波止水·天劫）专属字段 ─────────────────────────────
 ## 幻影数量（0-3）：普攻命中后+1；每个幻影使普攻伤害+0.5；被攻击时可消耗1气+1幻影闪避
@@ -252,270 +255,97 @@ func _init(id: int, p_name: String, char_data: CharacterData, human: bool) -> vo
 	# 阿尔托莉雅·卡斯特专属字段默认值
 	pilgrimage_count      = 0
 	sword_forge_unlocked  = false
-	# 秽土柱间·仙人之力：气上限6
-	# 注意：不能用"仙人之力"判断——仙人鸣人（仙人模式）也有同名被动技能（聚气+1），会误判
-	for skill in char_data.skills:
-		if skill.skill_name == "仙法·树界降诞":
-			max_energy = 6
-			break
+	if CharacterRegistry.id_for(char_data) == "edohashirama":
+		max_energy = 6
 
-## 保存止水夺舍前快照（深拷贝关键字段，用于夺舍体死亡后回退）
+## 原身只保存夺舍前的角色与战斗状态。当前控制权、限定技用量、夺舍已用标记不回退。
+const TAKEOVER_FIELDS := [
+	"character", "hp", "energy", "shield", "paralyze_turns", "knockdown_turns", "clone_count",
+	"invincible_turns", "skill_disabled_turns", "counter_stance", "uchiha_stance",
+	"untargetable_turns", "ftg_marks", "bell_count", "unlocked_skills", "lost_skills",
+	"delayed_damages", "binding_field_turns", "binding_field_targets", "binding_field_skills",
+	"projected_skill", "projected_used_this_round", "nine_tails_stage", "nine_tails_release_round",
+	"nine_tails_invincible", "gate_count", "burning", "berserker", "consecutive_rounds",
+	"stomp_active", "force_win_next_round", "max_energy", "can_crit_next", "glory_unlocked",
+	"susanoo_spiral_unlocked", "has_kotoamatsukami_skill", "night_curtain_active",
+	"damage_double_next", "immune_next_attack", "pilgrimage_count", "sword_forge_unlocked",
+	"ftg_marked_by", "last_hit_by_id", "phantom_count", "binding_field_force_win", "glory_used_this_round",
+	"blade_stage", "fury_marks", "action_points", "is_zeus", "is_zeus_phase2", "is_zeus_boss", "zeus_judgement_used",
+]
+
+## 回溯还原整回合的战斗字段。当前输入、网络控制权、阵营和票号不在其中。
+const BACKTRACK_FIELDS := TAKEOVER_FIELDS + [
+	"knockdown_consumed_this_round", "knockdown_applied_this_round", "is_alive", "limited_skills_used",
+	"dealt_damage_this_round", "pending_hp_payment", "took_damage_this_round",
+	"crit_checked_this_round", "kotoamatsukami_used",
+	"takeover_active", "koto_awaiting_confirm", "jiedu_by",
+	"damage_bonus_basic", "charge_bonus", "damage_reduction", "regen_per_round", "max_hp_bonus",
+	"start_energy_bonus", "lifesteal_per_hit", "immortal_medal", "pojun_active", "bati_active",
+	"niepan_active", "pre_takeover_snapshot", "fatal_damage_source",
+]
+
+func _capture_fields(fields: Array) -> Dictionary:
+	var snapshot := {}
+	for field in fields:
+		snapshot[field] = get(field)
+	# 嵌套容器与运行态隔离，角色和技能仍引用原资源。
+	return snapshot.duplicate(true)
+
+func _restore_fields(fields: Array, saved: Dictionary) -> void:
+	var snapshot := saved.duplicate(true)
+	for field in fields:
+		if snapshot.has(field):
+			set(field,snapshot[field])
+			continue
+		# 旧快照缺失的字段沿用当前值，以下字段有独立的空值约定。
+		match field:
+			"nine_tails_release_round": nine_tails_release_round = -1
+			"unlocked_skills": unlocked_skills = []
+			"limited_skills_used": limited_skills_used = []
+			"delayed_damages": delayed_damages = []
+			"binding_field_targets": binding_field_targets = []
+			"binding_field_skills": binding_field_skills = []
+			"ftg_marked_by": ftg_marked_by = []
+			"jiedu_by": jiedu_by = []
+			"pre_takeover_snapshot": pre_takeover_snapshot = {}
+			"fatal_damage_source": fatal_damage_source = ""
+
 func save_pre_takeover_snapshot() -> void:
-	pre_takeover_snapshot = {
-		"character": character,
-		"hp": hp,
-		"energy": energy,
-		"shield": shield,
-		"paralyze_turns": paralyze_turns,
-		"knockdown_turns": knockdown_turns,
-		"clone_count": clone_count,
-		"invincible_turns": invincible_turns,
-		"skill_disabled_turns": skill_disabled_turns,
-		"counter_stance": counter_stance,
-		"uchiha_stance": uchiha_stance,
-		"untargetable_turns": untargetable_turns,
-		"ftg_marks": ftg_marks,
-		"bell_count": bell_count,
-"unlocked_skills": unlocked_skills.duplicate(),
-	"lost_skills": lost_skills.duplicate(),
-	"delayed_damages": delayed_damages.duplicate(),
-		"binding_field_turns": binding_field_turns,
-		"binding_field_targets": binding_field_targets.duplicate(),
-		"binding_field_skills": binding_field_skills.duplicate(),
-		"projected_skill": projected_skill,
-		"projected_used_this_round": projected_used_this_round,
-		"nine_tails_stage": nine_tails_stage,
-		"nine_tails_invincible": nine_tails_invincible,
-		"gate_count": gate_count,
-		"burning": burning,
-		"berserker": berserker,
-		"consecutive_rounds": consecutive_rounds,
-		"stomp_active": stomp_active,
-		"force_win_next_round": force_win_next_round,
-		"max_energy": max_energy,
-		"can_crit_next": can_crit_next,
-		"glory_unlocked": glory_unlocked,
-		"susanoo_spiral_unlocked": susanoo_spiral_unlocked,
-		"has_kotoamatsukami_skill": has_kotoamatsukami_skill,
-		"night_curtain_active": night_curtain_active,
-		"damage_double_next": damage_double_next,
-		"immune_next_attack": immune_next_attack,
-		"pilgrimage_count": pilgrimage_count,
-		"sword_forge_unlocked": sword_forge_unlocked,
-	}
+	pre_takeover_snapshot = _capture_fields(TAKEOVER_FIELDS)
 
-## 从快照恢复（夺舍体死亡后回退到夺舍前止水状态）
+## 夺舍体只替换与原身快照对称的字段，控制方式、祝福和本局限定消耗继续归原席位。
+func enter_takeover(victim: PlayerState) -> void:
+	save_pre_takeover_snapshot()
+	var body := PlayerState.new(player_id, player_name, victim.character, is_human)
+	for skill in unlocked_skills:
+		if skill.rule_name() in ["斩魂","回春"]:
+			body.unlocked_skills.append(skill)
+	_restore_fields(TAKEOVER_FIELDS, body._capture_fields(TAKEOVER_FIELDS))
+	hp = maxf(1.0, ceilf(victim.get_max_hp() * 0.5))
+	set_energy(victim.energy)
+	kotoamatsukami_used = true
+	takeover_active = true
+	koto_awaiting_confirm = false
+	reset_round_data()
+
 func restore_pre_takeover_snapshot() -> void:
 	if pre_takeover_snapshot.is_empty():
 		return
-	character             = pre_takeover_snapshot.get("character", character)
-	hp                    = pre_takeover_snapshot.get("hp", hp)
-	energy                = pre_takeover_snapshot.get("energy", energy)
-	shield                = pre_takeover_snapshot.get("shield", shield)
-	paralyze_turns        = pre_takeover_snapshot.get("paralyze_turns", paralyze_turns)
-	knockdown_turns       = pre_takeover_snapshot.get("knockdown_turns", knockdown_turns)
-	clone_count           = pre_takeover_snapshot.get("clone_count", clone_count)
-	invincible_turns      = pre_takeover_snapshot.get("invincible_turns", invincible_turns)
-	skill_disabled_turns  = pre_takeover_snapshot.get("skill_disabled_turns", skill_disabled_turns)
-	counter_stance        = pre_takeover_snapshot.get("counter_stance", counter_stance)
-	uchiha_stance         = pre_takeover_snapshot.get("uchiha_stance", uchiha_stance)
-	untargetable_turns    = pre_takeover_snapshot.get("untargetable_turns", untargetable_turns)
-	ftg_marks             = pre_takeover_snapshot.get("ftg_marks", ftg_marks)
-	bell_count            = pre_takeover_snapshot.get("bell_count", bell_count)
-	unlocked_skills       = pre_takeover_snapshot.get("unlocked_skills", []).duplicate()
-	lost_skills           = pre_takeover_snapshot.get("lost_skills", []).duplicate() if pre_takeover_snapshot.has("lost_skills") else lost_skills
-	delayed_damages       = pre_takeover_snapshot.get("delayed_damages", []).duplicate()
-	binding_field_turns   = pre_takeover_snapshot.get("binding_field_turns", binding_field_turns)
-	binding_field_targets = pre_takeover_snapshot.get("binding_field_targets", []).duplicate()
-	binding_field_skills  = pre_takeover_snapshot.get("binding_field_skills", []).duplicate()
-	projected_skill       = pre_takeover_snapshot.get("projected_skill", projected_skill)
-	projected_used_this_round = pre_takeover_snapshot.get("projected_used_this_round", projected_used_this_round)
-	nine_tails_stage      = pre_takeover_snapshot.get("nine_tails_stage", nine_tails_stage)
-	nine_tails_invincible = pre_takeover_snapshot.get("nine_tails_invincible", nine_tails_invincible)
-	gate_count            = pre_takeover_snapshot.get("gate_count", gate_count)
-	burning               = pre_takeover_snapshot.get("burning", burning)
-	berserker             = pre_takeover_snapshot.get("berserker", berserker)
-	consecutive_rounds    = pre_takeover_snapshot.get("consecutive_rounds", consecutive_rounds)
-	stomp_active          = pre_takeover_snapshot.get("stomp_active", stomp_active)
-	force_win_next_round  = pre_takeover_snapshot.get("force_win_next_round", force_win_next_round)
-	max_energy            = pre_takeover_snapshot.get("max_energy", max_energy)
-	can_crit_next         = pre_takeover_snapshot.get("can_crit_next", can_crit_next)
-	glory_unlocked        = pre_takeover_snapshot.get("glory_unlocked", glory_unlocked)
-	susanoo_spiral_unlocked = pre_takeover_snapshot.get("susanoo_spiral_unlocked", susanoo_spiral_unlocked)
-	has_kotoamatsukami_skill = pre_takeover_snapshot.get("has_kotoamatsukami_skill", has_kotoamatsukami_skill)
-	night_curtain_active     = pre_takeover_snapshot.get("night_curtain_active", night_curtain_active)
-	damage_double_next     = pre_takeover_snapshot.get("damage_double_next", damage_double_next)
-	immune_next_attack     = pre_takeover_snapshot.get("immune_next_attack", immune_next_attack)
-	# 阿尔托莉雅·卡斯特字段恢复
-	pilgrimage_count       = pre_takeover_snapshot.get("pilgrimage_count", pilgrimage_count)
-	sword_forge_unlocked   = pre_takeover_snapshot.get("sword_forge_unlocked", sword_forge_unlocked)
-	# 夺舍回退后清除夺舍状态
+	_restore_fields(TAKEOVER_FIELDS,pre_takeover_snapshot)
 	takeover_active = false
 	koto_awaiting_confirm = false
 	pre_takeover_snapshot = {}
 
-## 拍摄回溯快照：保存自身完整运行时状态（用于新止水·别天神回溯）
-## 与 pre_takeover_snapshot 不同：此快照用于全体玩家回滚，需覆盖全部可回溯字段
 func capture_backtrack_snapshot() -> Dictionary:
-	return {
-		"character": character,
-		"hp": hp,
-		"energy": energy,
-		"shield": shield,
-		"paralyze_turns": paralyze_turns,
-		"knockdown_turns": knockdown_turns,
-		"knockdown_consumed_this_round": knockdown_consumed_this_round,
-		"knockdown_applied_this_round": knockdown_applied_this_round,
-		"is_alive": is_alive,
-		"clone_count": clone_count,
-		"unlocked_skills": unlocked_skills.duplicate(),
-		"bell_count": bell_count,
-		"counter_stance": counter_stance,
-		"skill_disabled_turns": skill_disabled_turns,
-		"limited_skills_used": limited_skills_used.duplicate(),
-		"dealt_damage_this_round": dealt_damage_this_round,
-		"gate_count": gate_count,
-		"invincible_turns": invincible_turns,
-		"burning": burning,
-		"berserker": berserker,
-		"consecutive_rounds": consecutive_rounds,
-		"lost_skills": lost_skills.duplicate(),
-		"pending_hp_payment": pending_hp_payment,
-		"took_damage_this_round": took_damage_this_round,
-		"ftg_marks": ftg_marks,
-		"ftg_marked_by": ftg_marked_by.duplicate(),
-		"nine_tails_stage": nine_tails_stage,
-		"nine_tails_invincible": nine_tails_invincible,
-		"can_crit_next": can_crit_next,
-		"crit_checked_this_round": crit_checked_this_round,
-		"max_energy": max_energy,
-		"stomp_active": stomp_active,
-		"force_win_next_round": force_win_next_round,
-		"projected_skill": projected_skill,
-		"projected_used_this_round": projected_used_this_round,
-		"binding_field_turns": binding_field_turns,
-		"binding_field_targets": binding_field_targets.duplicate(),
-		"binding_field_skills": binding_field_skills.duplicate(),
-		"binding_field_force_win": binding_field_force_win,
-		"glory_unlocked": glory_unlocked,
-		"untargetable_turns": untargetable_turns,
-		"glory_used_this_round": glory_used_this_round,
-		"uchiha_stance": uchiha_stance,
-		"susanoo_spiral_unlocked": susanoo_spiral_unlocked,
-		"has_kotoamatsukami_skill": has_kotoamatsukami_skill,
-		"kotoamatsukami_used": kotoamatsukami_used,
-		"takeover_active": takeover_active,
-		"koto_awaiting_confirm": koto_awaiting_confirm,
-		"last_hit_by_id": last_hit_by_id,
-		"phantom_count": phantom_count,
-		"delayed_damages": delayed_damages.duplicate(),
-		"jiedu_by": jiedu_by.duplicate(),
-		"damage_bonus_basic": damage_bonus_basic,
-		"charge_bonus": charge_bonus,
-		"damage_reduction": damage_reduction,
-		"regen_per_round": regen_per_round,
-		"max_hp_bonus": max_hp_bonus,
-		"start_energy_bonus": start_energy_bonus,
-		"lifesteal_per_hit": lifesteal_per_hit,
-		"immortal_medal": immortal_medal,
-		"pojun_active": pojun_active,
-		"bati_active": bati_active,
-		"niepan_active": niepan_active,
-		"blade_stage": blade_stage,
-		"fury_marks": fury_marks,
-		"action_points": action_points,
-		"is_zeus": is_zeus,
-		"is_zeus_phase2": is_zeus_phase2,
-		"is_zeus_boss": is_zeus_boss,
-		"zeus_judgement_used": zeus_judgement_used,
-		"night_curtain_active": night_curtain_active,
-		"damage_double_next": damage_double_next,
-		"immune_next_attack": immune_next_attack,
-		"pilgrimage_count": pilgrimage_count,
-		"sword_forge_unlocked": sword_forge_unlocked,
-	}
+	return _capture_fields(BACKTRACK_FIELDS)
 
-## 从回溯快照恢复自身状态（全部字段）
-## 注意：is_alive 恢复为存活时，由 GameManager 负责将其重新加入距离系统
 func restore_from_backtrack_snapshot(snap: Dictionary) -> void:
 	if snap.is_empty():
 		return
-	character                = snap.get("character", character)
-	hp                       = snap.get("hp", hp)
-	energy                   = snap.get("energy", energy)
-	shield                   = snap.get("shield", shield)
-	paralyze_turns           = snap.get("paralyze_turns", paralyze_turns)
-	knockdown_turns          = snap.get("knockdown_turns", knockdown_turns)
-	knockdown_consumed_this_round = snap.get("knockdown_consumed_this_round", knockdown_consumed_this_round)
-	knockdown_applied_this_round = snap.get("knockdown_applied_this_round", knockdown_applied_this_round)
-	is_alive                 = snap.get("is_alive", is_alive)
-	clone_count              = snap.get("clone_count", clone_count)
-	unlocked_skills          = snap.get("unlocked_skills", []).duplicate()
-	bell_count               = snap.get("bell_count", bell_count)
-	counter_stance           = snap.get("counter_stance", counter_stance)
-	skill_disabled_turns     = snap.get("skill_disabled_turns", skill_disabled_turns)
-	limited_skills_used      = snap.get("limited_skills_used", []).duplicate()
-	dealt_damage_this_round  = snap.get("dealt_damage_this_round", dealt_damage_this_round)
-	gate_count               = snap.get("gate_count", gate_count)
-	invincible_turns         = snap.get("invincible_turns", invincible_turns)
-	burning                  = snap.get("burning", burning)
-	berserker                = snap.get("berserker", berserker)
-	consecutive_rounds       = snap.get("consecutive_rounds", consecutive_rounds)
-	lost_skills              = snap.get("lost_skills", []).duplicate()
-	pending_hp_payment       = snap.get("pending_hp_payment", pending_hp_payment)
-	took_damage_this_round   = snap.get("took_damage_this_round", took_damage_this_round)
-	ftg_marks                = snap.get("ftg_marks", ftg_marks)
-	ftg_marked_by            = snap.get("ftg_marked_by", []).duplicate()
-	nine_tails_stage         = snap.get("nine_tails_stage", nine_tails_stage)
-	nine_tails_invincible    = snap.get("nine_tails_invincible", nine_tails_invincible)
-	can_crit_next            = snap.get("can_crit_next", can_crit_next)
-	crit_checked_this_round  = snap.get("crit_checked_this_round", crit_checked_this_round)
-	max_energy               = snap.get("max_energy", max_energy)
-	stomp_active             = snap.get("stomp_active", stomp_active)
-	force_win_next_round     = snap.get("force_win_next_round", force_win_next_round)
-	projected_skill          = snap.get("projected_skill", projected_skill)
-	projected_used_this_round = snap.get("projected_used_this_round", projected_used_this_round)
-	binding_field_turns      = snap.get("binding_field_turns", binding_field_turns)
-	binding_field_targets    = snap.get("binding_field_targets", []).duplicate()
-	binding_field_skills     = snap.get("binding_field_skills", []).duplicate()
-	binding_field_force_win  = snap.get("binding_field_force_win", binding_field_force_win)
-	glory_unlocked           = snap.get("glory_unlocked", glory_unlocked)
-	untargetable_turns       = snap.get("untargetable_turns", untargetable_turns)
-	glory_used_this_round    = snap.get("glory_used_this_round", glory_used_this_round)
-	uchiha_stance            = snap.get("uchiha_stance", uchiha_stance)
-	susanoo_spiral_unlocked  = snap.get("susanoo_spiral_unlocked", susanoo_spiral_unlocked)
-	has_kotoamatsukami_skill = snap.get("has_kotoamatsukami_skill", has_kotoamatsukami_skill)
-	kotoamatsukami_used      = snap.get("kotoamatsukami_used", kotoamatsukami_used)
-	takeover_active          = snap.get("takeover_active", takeover_active)
-	koto_awaiting_confirm    = snap.get("koto_awaiting_confirm", koto_awaiting_confirm)
-	last_hit_by_id           = snap.get("last_hit_by_id", last_hit_by_id)
-	phantom_count            = snap.get("phantom_count", phantom_count)
-	delayed_damages          = (snap.get("delayed_damages", []) as Array).duplicate(true)
-	jiedu_by                 = (snap.get("jiedu_by", []) as Array).duplicate()
-	damage_bonus_basic       = snap.get("damage_bonus_basic", damage_bonus_basic)
-	charge_bonus             = snap.get("charge_bonus", charge_bonus)
-	damage_reduction         = snap.get("damage_reduction", damage_reduction)
-	regen_per_round          = snap.get("regen_per_round", regen_per_round)
-	max_hp_bonus             = snap.get("max_hp_bonus", max_hp_bonus)
-	start_energy_bonus       = snap.get("start_energy_bonus", start_energy_bonus)
-	lifesteal_per_hit        = snap.get("lifesteal_per_hit", lifesteal_per_hit)
-	immortal_medal           = snap.get("immortal_medal", immortal_medal)
-	pojun_active             = snap.get("pojun_active", pojun_active)
-	bati_active              = snap.get("bati_active", bati_active)
-	niepan_active            = snap.get("niepan_active", niepan_active)
-	blade_stage              = snap.get("blade_stage", blade_stage)
-	fury_marks               = snap.get("fury_marks", fury_marks)
-	action_points            = snap.get("action_points", action_points)
-	is_zeus                  = snap.get("is_zeus", is_zeus)
-	is_zeus_phase2           = snap.get("is_zeus_phase2", is_zeus_phase2)
-	is_zeus_boss             = snap.get("is_zeus_boss", is_zeus_boss)
-	zeus_judgement_used      = snap.get("zeus_judgement_used", zeus_judgement_used)
-	night_curtain_active     = snap.get("night_curtain_active", night_curtain_active)
-	damage_double_next       = snap.get("damage_double_next", damage_double_next)
-	immune_next_attack       = snap.get("immune_next_attack", immune_next_attack)
-	# 阿尔托莉雅·卡斯特字段恢复
-	pilgrimage_count         = snap.get("pilgrimage_count", pilgrimage_count)
-	sword_forge_unlocked     = snap.get("sword_forge_unlocked", sword_forge_unlocked)
+	# 夺舍前的旧包缺少失去技能列表时保留现值，回溯则按空列表恢复。
+	if not snap.has("lost_skills"):
+		lost_skills = []
+	_restore_fields(BACKTRACK_FIELDS,snap)
 
 ## 重置回合临时数据（每回合开始时调用），持续状态字段不在此重置
 ## 防反（counter_stance）为持续状态：进入后持续到自己的下个回合行动开始（_start_action_input）时清除
@@ -523,6 +353,7 @@ func chooses_actions() -> bool:
 	return is_human and not is_ai_controlled and control_mode != ControlMode.AUTO
 
 func reset_round_data() -> void:
+	fatal_damage_source = ""
 	current_gesture     = Gesture.NONE
 	pending_action      = ActionType.NONE
 	pending_hp_payment = 0
@@ -548,20 +379,20 @@ func reset_round_data() -> void:
 func get_all_skills() -> Array[SkillData]:
 	var all: Array[SkillData] = []
 	for skill in character.skills:
-		if skill_disabled_turns > 0 and skill.skill_name != "普攻":
+		if skill_disabled_turns > 0 and skill.rule_name() != "普攻":
 			continue  # 失去技能时仅保留普攻
 		if skill.is_limited and skill.skill_name in limited_skills_used:
 			continue  # 限定技已使用过
-		if _is_end_phase_only_skill(skill):
+		if skill.is_end_phase_only():
 			continue  # 招架仅END_PHASE阶段触发
 		if skill.is_passive:
 			continue  # 被动技/锁定技不在操作阶段显示
 		if skill.skill_name in lost_skills:
 			continue  # 已永久失去的技能
-		if skill.skill_name == "宇智波的荣耀":
+		if skill.rule_name() == "宇智波的荣耀":
 			continue  # 荣耀：仅准备阶段触发，不进入常规技能列表
 		# 圣剑锻造：巡礼升级后才可用，未解锁时不显示
-		if skill.skill_name == "圣剑锻造" and not sword_forge_unlocked:
+		if skill.rule_name() == "圣剑锻造" and not sword_forge_unlocked:
 			continue
 		all.append(skill)
 	for skill in unlocked_skills:
@@ -569,13 +400,13 @@ func get_all_skills() -> Array[SkillData]:
 			continue  # 失去技能时解锁技能也被禁用
 		if skill.is_limited and skill.skill_name in limited_skills_used:
 			continue
-		if _is_end_phase_only_skill(skill):
+		if skill.is_end_phase_only():
 			continue
 		if skill.is_passive:
 			continue
 		if skill.skill_name in lost_skills:
 			continue
-		if skill.skill_name == "宇智波的荣耀":
+		if skill.rule_name() == "宇智波的荣耀":
 			continue  # 荣耀：仅准备阶段触发，不进入常规技能列表
 		all.append(skill)
 	# 飞雷神拔除：任何被飞雷神标记的玩家都可消耗行动权拔除标记
@@ -585,11 +416,11 @@ func get_all_skills() -> Array[SkillData]:
 		if ftg_remove != null:
 			all.append(ftg_remove)
 	# 卫宫·投影技能：投影获得的技能副本（用一次后消失），追加到技能列表末尾
-	if projected_skill != null and not _has_skill(all, projected_skill.skill_name):
+	if projected_skill != null and projected_skill.can_be_copied() and not _has_skill(all, projected_skill.skill_name):
 		all.append(projected_skill)
-	# 卫宫·无限剑制结界内技能：结界内敌人的技能（含被动技）以原耗气、可重复使用
+	# 旧快照中的被动和结束阶段技能也不能进入行动列表。
 	for bs in binding_field_skills:
-		if not _has_skill(all, bs.skill_name):
+		if bs.can_be_copied() and not _has_skill(all, bs.skill_name):
 			all.append(bs)
 	return all
 
@@ -597,15 +428,6 @@ func get_all_skills() -> Array[SkillData]:
 func _has_skill(skills: Array[SkillData], skill_name: String) -> bool:
 	for s in skills:
 		if s.skill_name == skill_name:
-			return true
-	return false
-
-## 判断技能是否只在END_PHASE阶段生效（招架含COUNTER_STANCE效果 / 奥伯龙梦之终结含DREAM_END效果）
-func _is_end_phase_only_skill(skill: SkillData) -> bool:
-	for effect in skill.effects:
-		if effect.effect_type == SkillEffect.EffectType.COUNTER_STANCE:
-			return true
-		if effect.effect_type == SkillEffect.EffectType.DREAM_END:
 			return true
 	return false
 

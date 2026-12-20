@@ -29,7 +29,7 @@ target = 2
 [sub_resource type="Resource" id="SD_dia"]
 script = ExtResource("2_skill")
 skill_name = "送你砖石"
-description = "被动：当你的技能使其他玩家血量低于其血量上限的50%时，立即对与你范围为1的所有其他玩家造成1点伤害。"
+description = "被动：当你的技能使其他玩家血量低于其血量上限的50%时，立即对与你范围为1的所有其他玩家（含队友）造成1点伤害。"
 energy_cost = 0
 is_passive = true
 effects = Array[ExtResource("1_effect")]([SubResource("SE_dia")])

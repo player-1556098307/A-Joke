@@ -47,7 +47,7 @@ metadata/_custom_type_script = "uid://bkdmsc5i8nnec"
 [sub_resource type="Resource" id="Resource_cvo13"]
 script = ExtResource("2_dkdcv")
 skill_name = "影分身"
-description = "创造替身承受下次伤害，并积累查克拉。"
+description = "创造1个影分身，可叠加。每个影分身可抵挡一次伤害，并使聚气额外获得1气。聚气不消耗影分身。"
 energy_cost = 1
 max_range = 999
 effects = Array[ExtResource("3_dkdcv")]([SubResource("Resource_qe1ux")])

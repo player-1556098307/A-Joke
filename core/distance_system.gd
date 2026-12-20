@@ -62,13 +62,14 @@ func capture_snapshot() -> Dictionary:
 		"distance_offsets": _distance_offsets.duplicate(),
 	}
 
-## 从快照恢复座位系统（用于新止水·别天神回溯）
-## 注意：回溯时被恢复为存活的玩家需要重新加入座位表（由 GameManager 处理）
-func restore_from_snapshot(snap: Dictionary) -> void:
-	if snap.is_empty():
-		return
-	_seat_order = (snap.get("seat_order", []) as Array).duplicate()
-	_distance_offsets.clear()
-	var offsets: Dictionary = snap.get("distance_offsets", {})
-	for key in offsets:
-		_distance_offsets[key] = offsets[key]
+func contains_player(player_id: int) -> bool:
+	return _seat_order.has(player_id)
+
+## 保留当时的环形顺序，从存活名单补回未入座的成员。
+func restore_from_snapshot(snap: Dictionary, living: Array[int] = []) -> void:
+	if not snap.is_empty():
+		_seat_order.assign(snap.get("seat_order", []))
+		_distance_offsets = snap.get("distance_offsets", {}).duplicate()
+	for id in living:
+		if not contains_player(id):
+			_seat_order.append(id)

@@ -31,7 +31,7 @@ func to_dict() -> Dictionary:
 		"player_id": player_id,
 		"team_id": team_id,
 		"player_name": player_name,
-		"character_path": character.source_path(),
+		"character_path": character.source_path() if character else "",
 		"is_human": is_human,
 		"final_hp": final_hp,
 		"max_hp": max_hp,

@@ -122,7 +122,7 @@ func _ready() -> void:
 	_assert(emi.binding_field_targets.size() == 2, "6d: 锁定距离1以内敌人（3人环全锁）实际=" + str(emi.binding_field_targets.size()))
 	_assert(emi.binding_field_skills.size() > 0, "6e: 结界内技能已收集")
 
-	# ── 测试7：结界技能收集（含被动技）─────────────────────────
+	# ── 测试7：结界收集主动技能─────────────────────────
 	var bf_names: Array[String] = []
 	for s in emi.binding_field_skills:
 		bf_names.append(s.skill_name)
@@ -137,8 +137,7 @@ func _ready() -> void:
 	var visible_bf: Array[String] = []
 	for s in emi.get_all_skills():
 		visible_bf.append(s.skill_name)
-	# 结界内被动技（如希耶尔的代行者）不应出现在可见列表（被动技被过滤），
-	# 但主动技应出现
+	# 结界内的主动技出现在操作列表中。
 	_assert("螺旋丸" in visible_bf or "影分身之术" in visible_bf, "8a: 结界内主动技出现在卫宫技能列表")
 
 	# ── 测试9：结界结束 ─────────────────────────────────────────
@@ -243,6 +242,7 @@ func _ready() -> void:
 			break
 	_assert(ubw_idx >= 0, "12c: 无限剑制索引找到（idx=%d）" % ubw_idx)
 	e2.energy = 10
+	var cast_round := gm._current_round_number
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, ubw_idx, 0)
 	# 释放当回合算第1回合，回合结束时递减为5（共6回合：释放+之后5回合）
 	_assert(e2.binding_field_turns == 5, "12d: 释放当回合结束后结界剩5回合（实际=%d）" % e2.binding_field_turns)
@@ -251,20 +251,19 @@ func _ready() -> void:
 	_assert(e2.binding_field_targets.size() == 1, "12f: 锁定距离1以内敌人（实际=%d）" % e2.binding_field_targets.size())
 	_assert(e2.binding_field_targets.has(1), "12g: 锁定的目标是鸣人")
 
-	# 无限剑制释放后获得额外行动（在 ACTION_INPUT？）
-	# 注意：submit_action 同步走完整个回合（行动→结算→回合结束），
-	# 因此释放后立即进入下一回合 GESTURE_INPUT，而不是额外行动
-	# 验证释放后进入 GESTURE_INPUT 且结界状态保留
+	_assert(gm._current_round_number == cast_round + 1, "12g2: 不追加当轮行动，进入下一轮")
 	_assert(gm.get("_current_phase") == GameManager.GamePhase.GESTURE_INPUT, "12h: 释放无限剑制后回合结束进入GESTURE_INPUT（实际=%d）" % gm.get("_current_phase"))
 	_assert(e2.binding_field_turns == 5, "12i: 释放当回合结束结界剩5回合（实际=%d" % e2.binding_field_turns)
 
 	# ── 测试13：无限剑制 - 结界持续与递减 ──────────────────────
-	# 下一回合（第4回合）：卫宫因force_win自动获胜进入准备阶段
-	e2.current_gesture = PlayerState.Gesture.ROCK
-	n2.current_gesture = PlayerState.Gesture.SCISSORS
+	# 卫宫本应输拳，验证强制判胜仅生效一次。
+	e2.current_gesture = PlayerState.Gesture.SCISSORS
+	n2.current_gesture = PlayerState.Gesture.ROCK
 	gm.call("_resolve_round")
 	_assert(gm.get("_current_phase") == GameManager.GamePhase.PREPARATION, "13a: 无限剑制必赢进入准备阶段（实际=%d）" % gm.get("_current_phase"))
 	_assert(gm.get("_sole_winner_id") == 0, "13b: 无限剑制强制胜者=卫宫（实际=%d）" % gm.get("_sole_winner_id"))
+	_assert(not e2.force_win_next_round, "13b2: 强制判胜已消耗")
+	_assert(NetworkProtocol.serialize_player_state(e2).binding_field_force_win == 0, "13b3: 重连快照同步清除必赢标记")
 	gm.submit_project_skill(0, -1, "")
 	_assert(gm.get("_current_phase") == GameManager.GamePhase.ACTION_INPUT, "13c: 跳过投影进入行动阶段（实际=%d）" % gm.get("_current_phase"))
 	# 行动阶段可用结界内技能（螺旋丸）

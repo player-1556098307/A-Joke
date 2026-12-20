@@ -12,7 +12,7 @@ target = 0
 [resource]
 script = ExtResource("2_skill")
 skill_name = "投影"
-description = "准备阶段：选择一名玩家，复制其技能库中任意一个技能（含被动技）。投影技能永久保留，使用一次后消失。原耗气。"
+description = "自己的准备阶段可消耗1气，复制其他存活玩家的一个可选主动技能。无法复制被动、阶段限定、神大罚、变异军团和仲夏夜之梦。副本可跨回合保留，按原消耗施放，成功使用一次后消失。"
 energy_cost = 1
 min_range = 1
 max_range = 999

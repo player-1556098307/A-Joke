@@ -75,6 +75,11 @@ func _test_blade(broken_char: CharacterData, might_gai_char: CharacterData) -> v
 	# 靶子16血：普攻1 + 50%*16=8 → 7
 	_assert(player.hp == 7.0, "2a: 阶段1普攻1+50%%伤害=9（16→7，实际=%.1f）" % player.hp)
 	_assert(enemy.blade_stage == 1, "2b: 阶段计数=1（实际=%d）" % enemy.blade_stage)
+	var record := MatchRecord.from_dict(gm._match_record.to_dict())
+	_assert(record.player_stats[0].character == broken_char and record.to_dict() == gm._match_record.to_dict(), "破败战报再次序列化保留角色与统计")
+	_assert(record.player_stats[0].total_damage_dealt == 9 and record.player_stats[1].total_damage_taken == 9, "破败附伤双方各记一次")
+	_assert(record.player_stats[0].skill_use_count == 1 and record.skill_use_logs.size() == 1 and record.skill_use_logs[0].total_damage == 9, "破败附伤归入原普攻")
+	_assert(record.round_snapshots[0].actions.size() == 1 and record.round_snapshots[0].actions[0].effect_results.size() == 2, "破败两段伤害只产生一份行动")
 
 	# R2：破败胜 → 破败掉血后普攻（阶段2：恢复自身一半生命值）
 	enemy.hp = 6.0
@@ -116,6 +121,21 @@ func _test_blade(broken_char: CharacterData, might_gai_char: CharacterData) -> v
 	# 靶子4血：普攻1 + 50%%*4=2 → 1
 	_assert(player.hp == p_hp5 - 1.0 - p_hp5 * 0.5, "2h: 悲痛刷新后阶段1（普攻1+50%%伤害，%.1f→%.1f）" % [p_hp5, player.hp])
 
+	# 半点血量产生四分之一点附伤，战报和普攻广播各保留自己的明细。
+	player.hp = 5.5
+	enemy.current_gesture = PlayerState.Gesture.ROCK
+	player.current_gesture = PlayerState.Gesture.SCISSORS
+	gm.call("_resolve_round")
+	enemy.energy = 1
+	var broadcasts := []
+	var on_skill := func(logs): broadcasts.append(logs)
+	gm.skill_applied.connect(on_skill)
+	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, _find_skill_index(enemy, "普攻"), 1)
+	gm.skill_applied.disconnect(on_skill)
+	var use: SkillUseLog = gm._match_record.skill_use_logs.back()
+	_assert(player.hp == 1.75 and use.total_damage == 3.75 and use.effects_summary == "1伤害 + 2.75伤害", "破败原样保留四分之一点附伤")
+	_assert(broadcasts.size() == 1 and broadcasts[0].size() == 1 and use.target_names.size() == 1, "附伤不回写已经广播的普攻或重复目标名称")
+
 ## ═════════ 测试3：反馈（怒标记） ═══════════════════════════
 func _test_fury(sima_char: CharacterData, naruto_char: CharacterData) -> void:
 	print("--- 测试3：反馈怒标记 ---")
@@ -156,6 +176,11 @@ func _test_fury(sima_char: CharacterData, naruto_char: CharacterData) -> void:
 	gm.submit_action(0, PlayerState.ActionType.USE_SKILL, _find_skill_index(sm, "普攻"), 1)
 	_assert(nar.hp == nar_hp3 - 0.5 - 2.0, "3e: 普攻0.5+怒2真伤=2.5（%.1f→%.1f）" % [nar_hp3, nar.hp])
 	_assert(sm.fury_marks == 0, "3f: 普攻后怒清空（实际=%d）" % sm.fury_marks)
+	var record := MatchRecord.from_dict(gm._match_record.to_dict())
+	_assert(record.player_stats[0].character == sima_char and record.to_dict() == gm._match_record.to_dict(), "司马懿战报再次序列化保留角色与统计")
+	_assert(record.player_stats[0].total_damage_dealt == 2.5 and record.player_stats[1].total_damage_taken == 2.5, "反馈真伤计入输出与承伤")
+	_assert(record.player_stats[0].skill_use_count == 1 and record.skill_use_logs.back().total_damage == 2.5, "反馈不另算一次出手")
+	_assert(record.skill_use_logs.back().effects_summary == "0.5伤害 + 真实2伤", "反馈保留半点伤害与附伤类型")
 
 ## ═════════ 测试4：鬼才（连赢2回合额外回合） ════════════════
 func _test_genius(sima_char: CharacterData, naruto_char: CharacterData) -> void:

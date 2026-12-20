@@ -35,8 +35,6 @@ func setup(p: PlayerState, local_id: int) -> void:
 	self_id = local_id
 	name = "Player_%d" % p.player_id
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	var me := GameManager.get_player(local_id)
-	ally = me != null and me.team_id != 0 and me.team_id == p.team_id
 	add_child(actor)
 	actor.idle_offset = p.player_id*0.479
 	actor.setup(p.character)
@@ -173,6 +171,8 @@ func _draw() -> void:
 		draw_colored_polygon(PackedVector2Array([Vector2(x-7,-11),Vector2(x+7,-11),Vector2(x,-3)]),ink)
 
 func refresh() -> void:
+	var me := GameManager.get_player(self_id)
+	ally = me != null and me.team_id != 0 and me.team_id == player.team_id
 	if self_id >= 0:
 		distance = GameManager.get_distance(self_id, player.player_id)
 	var short_name := CharacterRegistry.short_name(player.character)
@@ -206,7 +206,7 @@ func refresh() -> void:
 	queue_redraw()
 
 func _number(n: float) -> String:
-	return str(int(n)) if n == floorf(n) else "%.1f" % n
+	return str(n).trim_suffix(".0")
 
 func statuses() -> PackedStringArray:
 	var s := PackedStringArray()

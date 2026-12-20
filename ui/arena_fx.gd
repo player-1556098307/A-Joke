@@ -72,10 +72,14 @@ func _draw() -> void:
 		var d := Vector2.from_angle(TAU*i/9.0+0.28)
 		var point := end+d*15
 		var edge := d.orthogonal()*2.9*fade
-		draw_colored_polygon(PackedVector2Array([point+edge,point-edge,end+d*(34+(i%4)*11+v*29)]),Color(tone if i%2 else Color.WHITE,fade))
+		_triangle(point+edge,point-edge,end+d*(34+(i%4)*11+v*29),Color(tone if i%2 else Color.WHITE,fade))
 	var slash := Vector2(45,-30)
 	draw_line(end-slash*(1-v),end+slash*(0.5+v),Color(tone,fade),8*fade+0.5,true)
 	draw_line(end-slash*(1-v),end+slash*(0.5+v),Color(Color.WHITE,fade),3*fade+0.3,true)
+
+func _triangle(a: Vector2, b: Vector2, c: Vector2, color: Color) -> void:
+	# 直接提交三角形，避免细小火花和末帧重合顶点再次参与多边形三角化。
+	draw_primitive(PackedVector2Array([a,b,c]),PackedColorArray([color,color,color]),PackedVector2Array())
 
 func _trail(k: float, head: Vector2, tail: Vector2) -> void:
 	draw_line(tail,head,Color(tone,0.52),10,true)
@@ -132,8 +136,8 @@ func _burst(t: float, fade: float) -> void:
 		else:
 			var normal := dir.orthogonal()*3.6*fade
 			var tip := p+Vector2(0,-12*t)+dir*(i%4)*4
-			draw_colored_polygon(PackedVector2Array([p-dir*23+normal,p-dir*28-normal,tip]),Color(Color("#ff5a27"),fade))
-			draw_colored_polygon(PackedVector2Array([p-dir*20+normal*.6,p-dir*18-normal*.6,p]),Color(Color("#fff77d"),fade))
+			_triangle(p-dir*23+normal,p-dir*28-normal,tip,Color(Color("#ff5a27"),fade))
+			_triangle(p-dir*20+normal*.6,p-dir*18-normal*.6,p,Color(Color("#fff77d"),fade))
 
 func _support(t: float) -> void:
 	var fade := sin(t*PI)

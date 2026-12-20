@@ -12,7 +12,7 @@ target = 2
 [resource]
 script = ExtResource("2_skill")
 skill_name = "飞雷神聚"
-description = "消耗行动权聚气，获得1个飞雷神标记。"
+description = "消耗一次行动，补充1枚飞雷神标记，气量不变。"
 energy_cost = 0
 min_range = 0
 max_range = 0

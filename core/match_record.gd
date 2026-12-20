@@ -11,9 +11,99 @@ var player_stats: Dictionary = {}                  ## {player_id: PlayerMatchSta
 var round_snapshots: Array[RoundSnapshot] = []     ## 每回合快照（含加赛），用于回放
 var skill_use_logs: Array[SkillUseLog] = []        ## 技能使用日志列表
 
+## 同一次施放在回放和战报里的两条记录。后续附伤仍写回原施放。
+class SkillEntry:
+	var action := ActionLog.new()
+	var use := SkillUseLog.new()
+
 func has_won(pid: int) -> bool:
 	var ps: PlayerMatchStats = player_stats.get(pid)
 	return ps != null and not stopped_early and (pid==winner_id or (winning_team_id!=0 and ps.team_id==winning_team_id))
+
+## 伤害沿用各来源结算出的数值（包括超额部分），不从当前生命差额反推。
+func record_damage(source_id: int, target_id: int, amount: float, blocked := 0.0, shield_blocked := false) -> void:
+	var source: PlayerMatchStats = player_stats.get(source_id)
+	var target: PlayerMatchStats = player_stats.get(target_id)
+	if source:
+		source.total_damage_dealt += amount
+	if target:
+		target.total_damage_taken += amount
+		target.total_damage_blocked += maxf(0.0,blocked)
+		if shield_blocked:
+			target.shield_blocked_count += 1
+
+func record_healing(player_id: int, amount: float) -> void:
+	var stats: PlayerMatchStats = player_stats.get(player_id)
+	if stats and amount > 0:
+		stats.total_healing += amount
+
+func _record_effect(actor_id: int, tid: int, effect: int, res: Dictionary) -> void:
+	var actor: PlayerMatchStats = player_stats.get(actor_id)
+	var target: PlayerMatchStats = player_stats.get(tid)
+	match effect:
+		SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.FTG_MARK, SkillEffect.EffectType.TRUE_DAMAGE, SkillEffect.EffectType.PIERCE_DAMAGE, SkillEffect.EffectType.PERCENT_DAMAGE:
+			record_damage(actor_id,tid,res.get("damage_dealt",0),res.get("damage_blocked",0.0),res.get("shield_blocked",false))
+			record_healing(actor_id,res.get("lifesteal_heal",0.0))
+		SkillEffect.EffectType.DEATH_SENTENCE:
+			record_damage(actor_id,tid,res.get("damage_dealt",0),res.get("damage_blocked",0.0))
+			record_healing(actor_id,res.get("total_heal",0.0))
+		SkillEffect.EffectType.HEAL:
+			record_healing(actor_id,res.get("heal_amount",0.0))
+		SkillEffect.EffectType.PARALYZE, SkillEffect.EffectType.ZEUS_JUDGEMENT:
+			if not res.get("counter_immune",false):
+				if actor:
+					actor.paralyze_applied_count += 1
+				if target:
+					target.paralyze_suffered_count += 1
+
+## 只消费已经结算的结果。独立反击不产生主动施放，附伤可续写原施放。
+func record_effects(actor_id: int, logs: Array[Dictionary], cast: SkillEntry = null) -> void:
+	for entry in logs:
+		var tid: int = entry.get("target_id",-1)
+		var res: Dictionary = entry.get("result",{})
+		# 两种招架能独立触发。即使攻击者是没有统计行的召唤物，也要给反击者计分。
+		var counter: float = res.get("counter_damage",0.0) + res.get("uchiha_counter_damage",0.0)
+		if counter > 0:
+			record_damage(tid,actor_id,counter)
+		_record_effect(actor_id,tid,entry.get("effect_type",-1),res)
+		if cast:
+			cast.action.target_ids.append(tid)
+			cast.action.effect_results.append(res.duplicate(true))
+			cast.use.total_damage += res.get("damage_dealt",0)
+	if cast:
+		if not cast.use.effects_summary.is_empty():
+			cast.use.effects_summary += " + "
+		cast.use.effects_summary += SkillUseLog.describe(logs)
+
+## 每次实际施放只写一份行动和技能记录，连锁命中沿用同一份 logs。
+func record_skill(actor: PlayerState, skill: SkillData, logs: Array[Dictionary],
+		round_no: int, snapshot: RoundSnapshot, lookup: Callable) -> SkillEntry:
+	var stats: PlayerMatchStats = player_stats.get(actor.player_id)
+	if stats == null:
+		record_effects(actor.player_id,logs)
+		return null
+	stats.skill_use_count += 1
+	var cast := SkillEntry.new()
+	var action := cast.action
+	action.actor_id = actor.player_id
+	action.action_type = PlayerState.ActionType.USE_SKILL
+	action.skill_name = skill.skill_name
+	var use := cast.use
+	use.round_number = round_no
+	use.actor_id = actor.player_id
+	use.actor_name = actor.player_name
+	use.skill_name = skill.skill_name
+	use.art_owner = CharacterRegistry.skill_owner(actor.character,skill)
+	use.awakened = actor.gate_count >= 8
+	record_effects(actor.player_id,logs,cast)
+	for entry in logs:
+		var target: PlayerState = lookup.call(entry.get("target_id",-1))
+		if target:
+			use.target_names.append(target.player_name)
+	if snapshot:
+		snapshot.actions.append(action)
+	skill_use_logs.append(use)
+	return cast
 
 ## 序列化为字典（网络传输用）
 func to_dict() -> Dictionary:
@@ -80,7 +170,7 @@ static func from_dict(data: Dictionary) -> MatchRecord:
 		snap.round_number = snap_data.get("round_number", 0)
 		snap.is_tiebreak = snap_data.get("is_tiebreak", false)
 		snap.tiebreak_candidates.assign(snap_data.get("tiebreak_candidates", []))
-		snap.gestures = snap_data.get("gestures", {})
+		snap.gestures = snap_data.get("gestures", {}).duplicate()
 		snap.winners.assign(snap_data.get("winners", []))
 		snap.losers.assign(snap_data.get("losers", []))
 		snap.is_draw = snap_data.get("is_draw", false)
@@ -90,36 +180,10 @@ static func from_dict(data: Dictionary) -> MatchRecord:
 			alog.action_type = ad.get("action_type", 0)
 			alog.skill_name = ad.get("skill_name", "")
 			alog.target_ids.assign(ad.get("target_ids", []))
-			alog.effect_results.assign(ad.get("effect_results", []))
+			alog.effect_results.assign(ad.get("effect_results", []).duplicate(true))
 			snap.actions.append(alog)
 		for sd in snap_data.get("player_states_after", []):
-			var pss := PlayerStateSnapshot.new()
-			pss.player_id = sd.get("player_id", 0)
-			pss.hp = sd.get("hp", 0.0)
-			pss.energy = sd.get("energy", 0)
-			pss.has_shield = sd.get("has_shield", false)
-			pss.paralyze_turns = sd.get("paralyze_turns", 0)
-			pss.knockdown_turns = sd.get("knockdown_turns", 0)
-			pss.is_alive = sd.get("is_alive", false)
-			pss.bell_count = sd.get("bell_count", 0)
-			pss.counter_stance = sd.get("counter_stance", false)
-			pss.skill_disabled_turns = sd.get("skill_disabled_turns", 0)
-			pss.gate_count = sd.get("gate_count", 0)
-			pss.invincible_turns = sd.get("invincible_turns", 0)
-			pss.burning = sd.get("burning", false)
-			pss.berserker = sd.get("berserker", false)
-			pss.consecutive_rounds = sd.get("consecutive_rounds", 0)
-			pss.lost_skills.assign(sd.get("lost_skills", []))
-			pss.ftg_marks = sd.get("ftg_marks", 0)
-			pss.ftg_marked_by.assign(sd.get("ftg_marked_by", []))
-			pss.nine_tails_stage = sd.get("nine_tails_stage", 0)
-			pss.nine_tails_invincible = sd.get("nine_tails_invincible", false)
-			pss.max_energy = sd.get("max_energy",999)
-			pss.stomp_active = sd.get("stomp_active",0)
-			pss.force_win_next_round = bool(sd.get("force_win_next_round",false))
-			pss.glory_unlocked = bool(sd.get("glory_unlocked",false))
-			pss.untargetable_turns = sd.get("untargetable_turns",0)
-			snap.player_states_after.append(pss)
+			snap.player_states_after.append(PlayerStateSnapshot.from_dict(sd))
 		snap.events.assign(snap_data.get("events", []))
 		r.round_snapshots.append(snap)
 

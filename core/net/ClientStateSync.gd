@@ -1,14 +1,50 @@
-## ClientStateSync — 将服务器广播数据包应用到 GameManager 状态缓存
-## 仅由 game_ui 的联机信号处理函数调用（_on_action_result / _on_full_state_sync）
+## 原生和网页共用公开快照还原。增量事件仅应用到原生 GameManager。
 ## 主机端状态由 RoundResolver 直接修改，不走此处
 class_name ClientStateSync
 extends RefCounted
+
+## 先绑定状态更新，再绑定展示监听者。网页会话不调用此入口。
+static func bind_native(client: NetworkGameClient) -> void:
+	GameManager.end_session()
+	GameManager._players.clear()
+	client.full_state_received.connect(_restore_frame.bind(client))
+	client.action_result.connect(apply_action_result)
+	client.control_received.connect(_apply_control)
+	client.phase_changed.connect(_apply_phase)
+
+static func _restore_frame(players: Array, phase: int, round_no: int, client: NetworkGameClient) -> void:
+	restore_native(players,client.frame,phase,round_no)
+
+static func _apply_control(pid: int, mode: int, delegated: bool) -> void:
+	var p := GameManager.get_player(pid)
+	if p:
+		p.control_mode = mode
+		p.is_ai_controlled = delegated
+
+static func _apply_phase(phase: int, data: Dictionary) -> void:
+	if not data.has("players"):
+		GameManager._current_phase = phase
+		GameManager._current_round_number = data.get("round",GameManager._current_round_number)
+	# ROUND_END 的完整帧先于本轮延迟扣血，先按服务器的顺序推进倒计时。
+	if phase == BattleSession.GamePhase.ROUND_END:
+		tick_delayed_damages()
 
 ## 将 ACTION_RESULT 数据包写入 GameManager 玩家状态
 static func apply_action_result(data: Dictionary) -> void:
 	match data.get("type", ""):
 		"skill":
 			_apply_skill_logs(data.get("logs", []))
+		"eliminated":
+			var p := GameManager.get_player(data.player_id)
+			if p:
+				p.is_alive = false
+				GameManager._distance_system.remove_player(p.player_id)
+		"tower_blessing_triggered":
+			var p := GameManager.get_player(data.player_id)
+			if p:
+				if data.blessing_name == "免死金牌": p.immortal_medal = false
+				if data.blessing_name == "涅槃": p.niepan_active = false
+				GameManager.tower_blessing_triggered.emit(p.player_id,data.blessing_name)
 		"charge":
 			var p := GameManager.get_player(data.get("player_id", -1))
 			if p:
@@ -58,7 +94,7 @@ static func apply_action_result(data: Dictionary) -> void:
 				target.add_energy(1)
 			var attacker := GameManager.get_player(data.get("attacker_id", -1))
 			if attacker:
-				attacker.hp = max(0.0, attacker.hp - 1.0)
+				attacker.hp = data.get("attacker_hp",maxf(0.0, attacker.hp - 1.0))
 		"skill_disabled":
 			var p := GameManager.get_player(data.get("player_id", -1))
 			if p:
@@ -85,7 +121,8 @@ static func apply_action_result(data: Dictionary) -> void:
 				p.hp = min(p.character.max_hp, p.hp + 10.0)
 				p.burning = true
 				p.berserker = true
-				p.lost_skills.append("八门遁甲")
+				if "八门遁甲" not in p.lost_skills:
+					p.lost_skills.append("八门遁甲")
 		"projected_skill_lost":
 			var p := GameManager.get_player(data.player_id)
 			if p:
@@ -116,15 +153,18 @@ static func apply_action_result(data: Dictionary) -> void:
 				var aid: int = data.get("attacker_id", -1)
 				if not target.ftg_marked_by.has(aid):
 					target.ftg_marked_by.append(aid)
-		"ftg_mark_removed":
-			var p := GameManager.get_player(data.get("player_id", -1))
-			if p:
-				p.ftg_marked_by.clear()
 		"ftg_swap":
 			GameManager._distance_system.swap_seats(data.swapper_id,data.swapped_id)
+			var swapped := GameManager.get_player(data.swapped_id)
+			if swapped:
+				swapped.ftg_marked_by.erase(data.swapper_id)
 		"ftg_dodge":
-			pass  # UI-only signal, no state change needed
-		"nine_tails_stage_changed":
+			var attacker := GameManager.get_player(data.attacker_id)
+			if attacker:
+				attacker.ftg_marked_by.erase(data.player_id)
+		"ftg_mark_removed":
+			pass # 通知只含目标 ID。换位和闪避移除单个来源，主动拔除由 FTG_REMOVE 清空。
+		"nine_tails_stage", "nine_tails_stage_changed":
 			var p := GameManager.get_player(data.get("player_id", -1))
 			if p:
 				p.nine_tails_stage = data.get("stage", p.nine_tails_stage)
@@ -160,15 +200,75 @@ static func apply_action_result(data: Dictionary) -> void:
 		"backtrack_performed":
 			pass  # 回溯状态恢复由 FULL_STATE_SYNC 处理
 
-## 将 FULL_STATE_SYNC 数据写入已存在的 GameManager._players（断线重连/再同步）
-static func apply_full_sync(players: Array, session_players: Dictionary = {}) -> void:
+static func _native_roster() -> Dictionary:
+	var roster := {}
+	for p in GameManager._players:
+		roster[p.player_id] = p
+	return roster
+
+static func restore_native(players: Array, frame: Dictionary, phase: int, round_no: int) -> void:
+	if GameManager._players.is_empty() or GameManager._distance_system == null:
+		GameManager._distance_system = DistanceSystem.new()
+	var roster := restore_roster(players,frame,_native_roster(),GameManager._distance_system)
+	GameManager._players.assign(roster.values())
+	GameManager._current_round_number = round_no
+	GameManager._current_phase = phase
+
+## 只在本会话内按 ID 和角色来源复用对象。名单按帧顺序重建，座次另行恢复。
+static func restore_roster(players: Array, frame: Dictionary, previous: Dictionary, distances: DistanceSystem) -> Dictionary:
+	var roster := {}
+	for entry in players:
+		var p: PlayerState = previous.get(entry.id)
+		if p == null or p.character.source_path() != entry.char_id:
+			p = PlayerState.new(entry.id,entry.name,load(entry.char_id) as CharacterData,entry.is_human)
+		else:
+			p.player_name = entry.name
+			p.is_human = entry.is_human
+		p.team_id = entry.team
+		roster[entry.id] = p
+	apply_full_sync(players,roster)
+	var order: Array[int] = []
+	if frame.has("seats"):
+		order.assign(frame.seats)
+	else:
+		for p: PlayerState in roster.values():
+			if p.is_alive:
+				order.append(p.player_id)
+	distances.setup(order)
+	if frame.has("offsets"):
+		distances._distance_offsets = frame.offsets.duplicate()
+	var differences := frame_differences(players,frame,roster,distances)
+	if not differences.is_empty():
+		push_warning("[ClientStateSync] 完整帧恢复差异 " + ", ".join(differences))
+	return roster
+
+## 在回合末倒计时递减之前，按收到的公开字段核对。旧客户端和精简帧继续沿用协议 2。
+static func frame_differences(players: Array, frame: Dictionary, roster: Dictionary, distances: DistanceSystem) -> PackedStringArray:
+	var differences := PackedStringArray()
+	if frame.has("seats") and frame.seats != distances._seat_order:
+		differences.append("seats")
+	if frame.has("offsets") and frame.offsets != distances._distance_offsets:
+		differences.append("offsets")
+	if players.size() != roster.size():
+		differences.append("players")
+	for entry in players:
+		if not roster.has(entry.id):
+			differences.append("player[%d]" % entry.id)
+			continue
+		var actual := NetworkProtocol.serialize_player_state(roster[entry.id])
+		for key in actual:
+			if entry.has(key) and entry[key] != actual[key]:
+				differences.append("player[%d].%s" % [entry.id,key])
+	return differences
+
+## 只更新集合中已存在的成员。显式传入空字典代表一个空会话。
+static func apply_full_sync(players: Array, session_players: Dictionary = _native_roster()) -> void:
 	for ps_data in players:
-		var gm: PlayerState = GameManager.get_player(ps_data["id"]) if session_players.is_empty() else session_players.get(ps_data["id"])
+		var gm: PlayerState = session_players.get(ps_data["id"])
 		if gm == null:
 			continue
 		for key in NetworkProtocol.TRAITS:
-			if ps_data.has(key):
-				gm.set(key,ps_data[key])
+			gm.set(key,ps_data.get(key,NetworkProtocol.TRAITS[key]))
 		gm.control_mode = ps_data.get("control", 0)
 		gm.is_ai_controlled = ps_data.get("delegated", false)
 		gm.damage_double_next = ps_data.get("double", false)
@@ -184,7 +284,8 @@ static func apply_full_sync(players: Array, session_players: Dictionary = {}) ->
 		gm.knockdown_turns = ps_data.get("knockdown", 0)
 		gm.clone_count     = ps_data["clone"]
 		gm.is_alive        = ps_data["alive"]
-		gm.delayed_damages.assign(ps_data.get("delayed_dmg", []))
+		# 倒计时会原地修改条目，不能与接收帧共享嵌套字典。
+		gm.delayed_damages.assign(ps_data.get("delayed_dmg", []).duplicate(true))
 		gm.bell_count      = ps_data.get("bell_count", 0)
 		gm.counter_stance  = ps_data.get("counter_stance", false)
 		gm.skill_disabled_turns = ps_data.get("skill_disabled", 0)
@@ -197,6 +298,7 @@ static func apply_full_sync(players: Array, session_players: Dictionary = {}) ->
 		gm.lost_skills.assign(ps_data.get("lost_skills", []))
 		gm.ftg_marks = ps_data.get("ftg_marks", 0)
 		gm.ftg_marked_by.assign(ps_data.get("ftg_marked_by", []))
+		gm.jiedu_by.assign(ps_data.get("jiedu_by", []))
 		gm.nine_tails_stage = ps_data.get("nine_tails_stage", 0)
 		gm.nine_tails_invincible = ps_data.get("nine_tails_invincible", false)
 		gm.max_energy = ps_data.get("max_energy", 999)
@@ -250,12 +352,22 @@ static func _apply_skill_logs(logs: Array) -> void:
 				target.hp = res.get("remaining_hp", target.hp)
 				if res.get("damage_dealt", 0) > 0:
 					target.took_damage_this_round = true
-			SkillEffect.EffectType.TRUE_DAMAGE:
+			SkillEffect.EffectType.TRUE_DAMAGE, SkillEffect.EffectType.PIERCE_DAMAGE, SkillEffect.EffectType.PERCENT_DAMAGE, SkillEffect.EffectType.DEATH_SENTENCE:
+				target.shield = res.get("remaining_shield", target.shield)
+				if res.get("clone_destroyed",false) and target.clone_count > 0:
+					target.clone_count -= 1
 				target.hp = res.get("remaining_hp", target.hp)
 				if res.get("damage_dealt", 0) > 0:
 					target.took_damage_this_round = true
 			SkillEffect.EffectType.SHIELD:
-				target.shield = res.get("shield_value", target.shield)
+				if res.has("total_shield"):
+					target.shield = res.total_shield
+				elif res.has("shield_value"):
+					target.shield = res.shield_value
+				else:
+					target.shield += int(res.get("shield_gained",0))
+				if res.get("damage_double_next",false):
+					target.damage_double_next = true
 			SkillEffect.EffectType.CLONE_SHIELD:
 				target.clone_count = res.get("clone_count", target.clone_count + 1)
 			SkillEffect.EffectType.PARALYZE:

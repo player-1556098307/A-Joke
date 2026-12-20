@@ -303,7 +303,7 @@ func _ready() -> void:
 	gm.submit_action(0, PlayerState.ActionType.CHARGE, -1, -1)
 	_assert(p0.energy == 2, "S9b: 1分身聚气+2（实际=%d）" % p0.energy)
 	_assert(p0.clone_count == 1, "S9c: 聚气不消耗分身")
-	# R3: 鸣人再分身（有分身不能放分身→应被跳过→进入ELIMINATION）
+	# R3: 鸣人再用影分身，数量叠加。
 	p0.current_gesture = PlayerState.Gesture.ROCK
 	p1.current_gesture = PlayerState.Gesture.SCISSORS
 	gm.call("_resolve_round")

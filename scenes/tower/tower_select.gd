@@ -67,6 +67,7 @@ func _ready() -> void:
 	NetworkManager.disconnected_from_game_server.connect(_on_net_server_lost)
 
 func _exit_tree() -> void:
+	_cancel_pending_join()
 	if RoomManager.lobby_sync_received.is_connected(_on_net_lobby_sync):
 		RoomManager.lobby_sync_received.disconnect(_on_net_lobby_sync)
 	if RoomManager.game_starting.is_connected(_on_net_game_starting):
@@ -182,8 +183,7 @@ func _set_grade_filter(grade: String) -> void:
 		S.tab(_filters.get_child(i),grade==GRADES[i],15)
 
 func _back_to_hub() -> void:
-	if _net_joining:
-		NetworkManager.disconnect_from_game()
+	_cancel_pending_join()
 	if _in_net():
 		_on_leave_room_pressed()
 	SceneManager.go_to("res://scenes/main_menu.tscn")
@@ -191,6 +191,7 @@ func _back_to_hub() -> void:
 func _resume_run() -> void:
 	if _saved.is_empty() or _in_net():
 		return
+	_cancel_pending_join()
 	SceneManager.last_game_config = {}
 	SceneManager.last_tower_config = _saved.duplicate(true)
 	SceneManager.go_to("res://scenes/tower/tower_battle.tscn")
@@ -238,6 +239,12 @@ func _in_net() -> bool:
 func _net_is_host() -> bool:
 	return _in_net() and int(_net_room.get("host_peer_id", -1)) == NetworkManager.my_game_peer_id
 
+func _host_has_character() -> bool:
+	for slot in _net_room.get("slots", []):
+		if slot.peer_id == _net_room.host_peer_id:
+			return not str(slot.character).is_empty()
+	return false
+
 func _default_name() -> String:
 	if NetworkManager._session != null and NetworkManager._session.username != "":
 		return NetworkManager._session.username
@@ -283,10 +290,10 @@ func _show_join_dialog() -> void:
 	input.grab_focus()
 
 func _ensure_server_connection() -> void:
+	_net_joining = true
 	if NetworkManager.is_connected_to_game:
 		_send_pending_join()
 		return
-	_net_joining = true
 	_toast_msg("正在连接服务器...")
 	NetworkManager.connected_to_game_server.connect(_on_net_server_ready, CONNECT_ONE_SHOT)
 	NetworkManager.connection_failed.connect(_on_net_connect_failed, CONNECT_ONE_SHOT)
@@ -295,14 +302,22 @@ func _ensure_server_connection() -> void:
 func _on_net_server_ready() -> void:
 	if NetworkManager.connection_failed.is_connected(_on_net_connect_failed):
 		NetworkManager.connection_failed.disconnect(_on_net_connect_failed)
-	_net_joining = false
-	_send_pending_join()
+	if _net_joining:
+		_send_pending_join()
 
-func _on_net_connect_failed(reason: String) -> void:
-	if NetworkManager.connected_to_game_server.is_connected(_on_net_server_ready):
-		NetworkManager.connected_to_game_server.disconnect(_on_net_server_ready)
+func _cancel_pending_join() -> void:
+	if not _net_joining:
+		return
 	_net_joining = false
 	_net_pending = ""
+	if NetworkManager.connected_to_game_server.is_connected(_on_net_server_ready):
+		NetworkManager.connected_to_game_server.disconnect(_on_net_server_ready)
+	if NetworkManager.connection_failed.is_connected(_on_net_connect_failed):
+		NetworkManager.connection_failed.disconnect(_on_net_connect_failed)
+	NetworkManager.disconnect_from_game()
+
+func _on_net_connect_failed(reason: String) -> void:
+	_cancel_pending_join()
 	_toast_msg(reason)
 
 func _send_pending_join() -> void:
@@ -326,6 +341,9 @@ func _leave_net_room() -> void:
 	_refresh_all()
 
 func _on_net_lobby_sync(data: Dictionary) -> void:
+	if not _net_joining and not _in_net():
+		return
+	_net_joining = false
 	if data.get("mode","tower") != "tower":
 		SceneManager.last_game_config = {"room":data,"is_network":true,"player_name":_local_name}
 		SceneManager.go_to("res://scenes/net/room.tscn")
@@ -335,10 +353,12 @@ func _on_net_lobby_sync(data: Dictionary) -> void:
 	_refresh_all()
 
 func _on_net_join_failed(reason: String) -> void:
+	_net_joining = false
 	_toast_msg(reason)
 
 func _on_net_server_lost() -> void:
-	if _in_net():
+	if _in_net() or _net_joining:
+		_cancel_pending_join()
 		_leave_net_room()
 		_toast_msg("与服务器的连接已断开")
 
@@ -499,9 +519,11 @@ func _refresh_all() -> void:
 	_leave_btn.visible = online
 	_code_btn.visible = online
 	_code_btn.text = "房间码   %s    /   复制" % _net_room.get("room_code","")
-	_start_btn.disabled = online and (not _net_is_host() or _net_room.get("status") != "waiting")
+	var needs_character := _net_is_host() and not _host_has_character()
+	_start_btn.disabled = online and (not _net_is_host() or _net_room.get("status") != "waiting" or needs_character)
 	var count := slots.size() if online else _build_tower_config().size()
 	_start_btn.text = "等待房主开始" if _start_btn.disabled else ("开始闯关   /   %d 人" % count)
+	if needs_character: _start_btn.text = "请先选择角色"
 	var selected: CharacterData = _net_preview
 	for i in 3:
 		var data: Dictionary = slots[i] if i < slots.size() else {}
@@ -545,7 +567,7 @@ func _refresh_all() -> void:
 		swap.visible = not swap.disabled and (cd != null or _swap_pending>=0 or not data.is_empty())
 		S.button_surface(swap,S.Plate.Kind.LINK,i==_swap_pending,13)
 	_hint.text = "选择站位后点选角色     ·     每层自动存档，可从本层起点继续"
-	if online: _hint.text = "请选择自己的角色，房主可调整站位或添加 AI。"
+	if online: _hint.text = "房主选角后可开局，未选角的队友将随机分配角色。"
 	if _swap_pending >= 0: _hint.text = "已选择第 %d 位，再点另一站位的换位按钮完成交换。" % (_swap_pending+1)
 	_layout_seats(S.safe_area(size).grow(-14))
 	if _roster._selected!=selected or _name_label.text.is_empty():
@@ -571,7 +593,7 @@ func _build_tower_config() -> Array:
 func _on_start() -> void:
 	if _in_net():
 		# 联机模式：房主发起，服务器校验后广播 game_starting，由 _on_net_game_starting 切场景
-		if not _net_is_host() or _net_room.get("status") != "waiting":
+		if not _net_is_host() or not _host_has_character() or _net_room.get("status") != "waiting":
 			return
 		RoomManager.rpc_id(1, "start_game")
 		return
@@ -591,6 +613,7 @@ func _on_start() -> void:
 		_launch(party)
 
 func _launch(party: Array) -> void:
+	_cancel_pending_join()
 	SceneManager.last_game_config = {}
 	SceneManager.last_tower_config = {"players":party,"checkpoint":true}
 	SceneManager.go_to("res://scenes/tower/tower_gate.tscn")

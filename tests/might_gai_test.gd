@@ -227,6 +227,8 @@ func _ready() -> void:
 	_assert(gm_naruto.hp == 8.0, "10.5b: 真伤打无敌目标免疫（HP不变=%.1f）" % gm_naruto.hp)
 	gm_naruto.invincible_turns = 0
 	# 10.5c：真伤受防反影响（减半）
+	var prior_invincible := gm_gai.invincible_turns
+	gm_gai.invincible_turns = 0
 	gm_naruto.hp = 8.0
 	gm_naruto.counter_stance = true
 	var attacker_hp_before: float = gm_gai.hp
@@ -235,6 +237,14 @@ func _ready() -> void:
 	_assert(gm_naruto.hp == 3.0, "10.5c: 真伤打防反目标减半（10/2=5，8→3，实际=%.1f）" % gm_naruto.hp)
 	_assert(gm_gai.hp == attacker_hp_before - 1.0, "10.5c2: 防反反击1伤（攻击者%.1f→%.1f）" % [attacker_hp_before, gm_gai.hp])
 	_assert(gm_naruto.energy == counter_energy_before + 1, "10.5c3: 防反获得1气（%d→%d）" % [counter_energy_before, gm_naruto.energy])
+	gm_gai.invincible_turns = 1
+	gm_naruto.hp = 8.0
+	gm_naruto.counter_stance = true
+	var protected_hp := gm_gai.hp
+	var protected := RoundResolver.apply_effects(gm_gai, dd_skill2, [gm_naruto], dist_sys)
+	_assert(gm_gai.hp == protected_hp and protected[0].result.counter_damage == 0, "10.5c4: 无敌拦截反击伤害")
+	_assert(gm_naruto.hp == 3.0 and gm_naruto.energy == counter_energy_before + 2, "10.5c5: 反击免伤仍减伤和回气")
+	gm_gai.invincible_turns = prior_invincible
 	gm_naruto.counter_stance = false
 	# 10.5d：真伤被分身抵挡
 	gm_naruto.hp = 8.0

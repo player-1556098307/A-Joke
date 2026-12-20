@@ -57,7 +57,7 @@ splash_range = 1
 [sub_resource type="Resource" id="SD_sl"]
 script = ExtResource("3_skill")
 skill_name = "螺旋手里剑"
-description = "投掷风遁手里剑，对目标造成 3 点伤害并击飞 1 回合，溅射周围 1 格内敌人击飞 1 回合（击飞可猜拳但只能聚气）。"
+description = "对目标造成3点伤害，击飞目标及其周围1格内受波及的角色（含队友，自己除外）。下个全局回合仍可猜拳，获胜后只能聚气。无论胜负，该回合结束时解除击飞。"
 energy_cost = 3
 max_range = 999
 effects = Array[ExtResource("1_effect")]([SubResource("SE_sl1"), SubResource("SE_sl2"), SubResource("SE_sl3")])
@@ -71,7 +71,7 @@ target = 2
 [sub_resource type="Resource" id="SD_yfs"]
 script = ExtResource("3_skill")
 skill_name = "影分身"
-description = "创造替身承受下次伤害，影分身存在时聚气额外 +1。"
+description = "创造1个影分身，可叠加。每个影分身可抵挡一次伤害，并使聚气额外获得1气。聚气不消耗影分身。"
 energy_cost = 1
 max_range = 999
 effects = Array[ExtResource("1_effect")]([SubResource("SE_yfs")])

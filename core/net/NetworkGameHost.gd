@@ -3,6 +3,7 @@ class_name NetworkGameHost
 extends Node
 
 signal room_empty
+signal match_finished(op: int, data: Dictionary)
 signal tower_reward_pick_received(player_index: int, buff: Dictionary)
 signal player_rejoined(peer_id: int, player_id: int)
 
@@ -25,8 +26,12 @@ var _spectator_peers: Array[int] = []
 var _last_cheer := {}
 
 const RECONNECT_TIMEOUT := 60.0  # 断线后保留槽位的秒数
+var _empty_timer := Timer.new()
 
 func _ready() -> void:
+	_empty_timer.one_shot = true
+	_empty_timer.timeout.connect(room_empty.emit)
+	add_child(_empty_timer)
 	_game_manager = BattleSession.new()
 	_game_manager.name = "Battle"
 	_game_manager._is_network_game = true
@@ -39,8 +44,12 @@ func _ready() -> void:
 	_connect_signals()
 
 func _connect_signals() -> void:
-	_game_manager.phase_changed.connect(_on_phase_changed)
+	# 行动开始时的回生等效果在 phase_changed 后结算。
+	_game_manager.phase_changed.connect(func(phase):
+		if phase != BattleSession.GamePhase.ACTION_INPUT: _on_phase_changed(phase))
+	_game_manager.action_required.connect(func(_pid): _on_phase_changed(BattleSession.GamePhase.ACTION_INPUT))
 	_game_manager.gesture_submitted.connect(_on_gesture_submitted)
+	_game_manager.odd_even_submitted.connect(_on_gesture_submitted)
 	_game_manager.round_resolved.connect(_on_round_resolved)
 	_game_manager.skill_applied.connect(_on_skill_applied)
 	_game_manager.player_paralyzed.connect(_on_player_paralyzed_broadcast)
@@ -103,11 +112,20 @@ func _connect_signals() -> void:
 
 @rpc("any_peer", "reliable")
 func on_player_join(peer_id: int, token: String) -> void:
-	if peer_id != multiplayer.get_remote_sender_id() or not _tokens.has(token):
-		return
+	# 兼容旧的直接重入 RPC，仍核对真实发送者。
+	if peer_id == multiplayer.get_remote_sender_id():
+		try_rejoin(peer_id,token)
+
+const EXPIRED_MESSAGE := "对局已结束或重连凭据已过期。"
+const RETIRE_DELAY := 2.0
+
+func try_rejoin(peer_id: int, token: String, in_room := false) -> String:
+	if not _tokens.has(token):
+		return EXPIRED_MESSAGE
 	var pid: int = _tokens[token]
-	if _player_to_peer.get(pid, -1) > 0 or _peer_to_player.has(peer_id):
-		return
+	if in_room or _player_to_peer.get(pid,-1) > 0 or _peer_to_player.has(peer_id):
+		return NetworkProtocol.SEAT_BUSY
+	_empty_timer.stop()
 	_player_to_peer[pid] = peer_id
 	_peer_to_player[peer_id] = pid
 	_synced_peers[peer_id] = true
@@ -115,6 +133,25 @@ func on_player_join(peer_id: int, token: String) -> void:
 	player_rejoined.emit(peer_id, pid)
 	_send_full_sync(peer_id)
 	_broadcast(NetworkProtocol.SrvOp.PLAYER_RECONNECTED, {"player_id": pid}, _spectator_peers)
+	return ""
+
+func start_tower() -> void:
+	tower_host = preload("res://scenes/tower/tower_match_host.gd").new()
+	tower_host.name = "Tower_" + room_id
+	add_child(tower_host)
+	tower_host.setup(self,room_id,room_config)
+	tower_host.start_run()
+
+func result_tokens() -> Array:
+	return _tokens.keys()
+
+## 在宿主仍有效时固定整包数据。房间回收后大厅不再读取对局或尖塔节点。
+func terminal_packet(op: int, result: Dictionary) -> Dictionary:
+	var packet := {"protocol":NetworkProtocol.PROTOCOL_VERSION,"room_code":room_id,
+		"frame":build_full_frame(),"result_op":op,"result":result}
+	if tower_host:
+		packet.tower = tower_host._floor_snapshot()
+	return packet.duplicate(true)
 
 func on_player_disconnect(peer_id: int) -> void:
 	if not _peer_to_player.has(peer_id):
@@ -125,11 +162,11 @@ func on_player_disconnect(peer_id: int) -> void:
 	_synced_peers.erase(peer_id)
 	if _game_manager._current_phase == BattleSession.GamePhase.GAME_OVER and tower_host == null:
 		return
+	if not _player_to_peer.values().any(func(peer): return peer > 0):
+		_empty_timer.start(RECONNECT_TIMEOUT)
 	turns.hand_off(player_id)
 	_broadcast(NetworkProtocol.SrvOp.PLAYER_DISCONNECTED,
 		{"player_id": player_id}, [])
-	# 60秒后若未重连，保持AI（不删除槽位）
-	_schedule_empty_check()
 
 ## 从预构建的 player config 直接初始化（跳过 runtime join 流程）
 func initialize_from_config(config: Dictionary) -> void:
@@ -226,20 +263,26 @@ func client_request_spectate() -> void:
 func client_submit_reward_pick(player_index: int, buff: Dictionary) -> void:
 	var peer_id = multiplayer.get_remote_sender_id()
 	var player_id: int = _peer_to_player.get(peer_id, -1)
-	if tower_host == null or tower_host._tm.get_current_floor() != buff.get("floor"):
-		return
 	if player_id != player_index:
 		print("[NetHost] client_submit_reward_pick REJECT: player_id=%d != player_index=%d" % [player_id, player_index])
+		return
+	submit_tower_reward(player_index,buff)
+
+func submit_tower_reward(player_index: int, buff: Dictionary) -> void:
+	if not tower_host or not buff.has("floor"):
 		return
 	tower_reward_pick_received.emit(player_index, buff)
 
 ## 塔模式：TowerMatchHost 用此广播楼层/奖励事件
 func broadcast_tower_op(op: int, data: Dictionary) -> void:
+	if op == NetworkProtocol.SrvOp.TOWER_RUN_ENDED:
+		match_finished.emit(op,data)
 	_broadcast(op, data, _spectator_peers)
 
 ## 塔模式：整局结束，稍后销毁房间（对齐经典模式 GAME_OVER 后的节奏）
 func finish_run() -> void:
-	get_tree().create_timer(2.0).timeout.connect(func(): room_empty.emit(), CONNECT_ONE_SHOT)
+	_empty_timer.stop()
+	get_tree().create_timer(RETIRE_DELAY).timeout.connect(room_empty.emit, CONNECT_ONE_SHOT)
 
 ## 断线重连：查某 player_id 的重连 token（开局时随 rpc_game_starting 下发）
 func get_token_for_player(player_id: int) -> String:
@@ -301,10 +344,15 @@ func _frame() -> Dictionary:
 		"candidates":_game_manager._tiebreak_candidates, "participants":_game_manager._odd_even_participants if palms else _game_manager._rps_participants
 	}
 
-func _on_phase_changed(phase: BattleSession.GamePhase) -> void:
+## 即时发送可借用本局数组和字典。需要跨帧保留时，由接收方在保存边界复制完整数据包。
+func build_full_frame() -> Dictionary:
 	var frame := _frame()
-	if phase in [BattleSession.GamePhase.ODD_EVEN_INPUT,BattleSession.GamePhase.GESTURE_INPUT,BattleSession.GamePhase.ACTION_INPUT,BattleSession.GamePhase.ROUND_END]:
-		frame.merge(_snapshot())
+	frame.merge(_snapshot())
+	return frame
+
+func _on_phase_changed(phase: BattleSession.GamePhase) -> void:
+	var with_players := phase in [BattleSession.GamePhase.ODD_EVEN_INPUT,BattleSession.GamePhase.GESTURE_INPUT,BattleSession.GamePhase.ACTION_INPUT,BattleSession.GamePhase.ROUND_END]
+	var frame := build_full_frame() if with_players else _frame()
 	_broadcast(NetworkProtocol.SrvOp.PHASE_ENTER, frame, _spectator_peers)
 	if phase == BattleSession.GamePhase.ROUND_END:
 		_broadcast(NetworkProtocol.SrvOp.STATE_HASH, {"hash": _compute_state_hash()}, _spectator_peers)
@@ -318,9 +366,9 @@ func _send_prompt() -> void:
 func _on_odd_even_resolved(choices: Dictionary, winners: Array[int], draw: bool) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ODD_EVEN, {"choices":choices,"winners":winners,"draw":draw}, _spectator_peers)
 
-func _on_gesture_submitted(player_id: int, gesture: int) -> void:
+func _on_gesture_submitted(player_id: int, _gesture := 0) -> void:
 		_broadcast(NetworkProtocol.SrvOp.GESTURE_DECIDED,
-			{"player_id": player_id}, _spectator_peers)
+		{"player_id": player_id, "ticket": turns.ticket}, _spectator_peers)
 
 func _on_round_resolved(result: Dictionary) -> void:
 	var gestures: Dictionary = {}
@@ -358,10 +406,10 @@ func _on_game_over(winner_id: int, _record) -> void:
 	# 塔模式：game_over 是每层事件，整局结束由 TowerMatchHost 决定并广播
 	if room_config.get("tower_mode", false):
 		return
-	_broadcast(NetworkProtocol.SrvOp.GAME_OVER_RESULT,
-		{"winner_id": winner_id, "match_record": _record.to_dict()}, _spectator_peers)
-	# 2秒后销毁：让最后一帧 RPC 送达客户端
-	get_tree().create_timer(2.0).timeout.connect(func(): room_empty.emit(), CONNECT_ONE_SHOT)
+	var result := {"winner_id":winner_id, "match_record":_record.to_dict()}
+	match_finished.emit(NetworkProtocol.SrvOp.GAME_OVER_RESULT,result)
+	_broadcast(NetworkProtocol.SrvOp.GAME_OVER_RESULT,result,_spectator_peers)
+	finish_run()
 
 func _on_skill_unlocked(player_id: int, skill_name: String) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
@@ -392,9 +440,12 @@ func _on_counter_stance_entered(player_id: int) -> void:
 		{"type": "counter_stance", "player_id": player_id}, _spectator_peers)
 
 func _on_counter_stance_triggered(target_id: int, attacker_id: int) -> void:
+	var attacker := _game_manager.get_player(attacker_id)
+	var data := {"type":"counter_triggered", "target_id":target_id, "attacker_id":attacker_id}
+	if attacker:
+		data.attacker_hp = attacker.hp
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "counter_triggered", "target_id": target_id, "attacker_id": attacker_id},
-		_spectator_peers)
+		data, _spectator_peers)
 
 func _on_counter_stance_ended(player_id: int) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
@@ -502,9 +553,7 @@ func _on_backtrack_performed(player_id: int, round: int) -> void:
 	# 先发日志通知（UI 显示），再发全量状态同步（恢复客户端状态）
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
 		{"type": "backtrack_performed", "player_id": player_id, "round": round}, _spectator_peers)
-	var frame := _frame()
-	frame.merge(_snapshot())
-	_broadcast(NetworkProtocol.SrvOp.FULL_STATE_SYNC, frame, _spectator_peers)
+	_broadcast(NetworkProtocol.SrvOp.FULL_STATE_SYNC, build_full_frame(), _spectator_peers)
 
 func _on_project_skill_made(player_id: int, target_id: int, skill_path: String) -> void:
 	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
@@ -584,42 +633,13 @@ func _broadcast(op: int, data: Dictionary, extra_peers: Array[int]) -> void:
 
 ## 向单个 peer 发送当前完整状态（用于重连）
 func _send_full_sync(peer_id: int) -> void:
-	var frame := _frame()
-	frame.merge(_snapshot())
-	rpc_id(peer_id, "server_broadcast", NetworkProtocol.SrvOp.FULL_STATE_SYNC, frame)
+	rpc_id(peer_id, "server_broadcast", NetworkProtocol.SrvOp.FULL_STATE_SYNC, build_full_frame())
 	if _peer_to_player.get(peer_id, -1) == turns.owner_id and not turns.kind in ["", "action"]:
 		_send_prompt()
 
 func _compute_state_hash() -> int:
-	var parts: Array[String] = []
-	for p in _game_manager._players:
-		# 卫宫字段追加：投影技能路径、投影已用标记、结界回合数、结界锁定目标数、结界技能数
-		# 新止水字段追加：幻影数量（phantom_count）
-		parts.append("%d:%.1f:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%d:%s:%d:%d:%d:%d" % [
-			p.player_id, p.hp, p.energy, p.shield,
-			p.clone_count, p.paralyze_turns, p.knockdown_turns, p.bell_count,
-			1 if p.counter_stance else 0, p.skill_disabled_turns,
-			p.gate_count, p.invincible_turns,
-			1 if p.burning else 0, 1 if p.berserker else 0,
-			p.ftg_marks, p.nine_tails_stage,
-			p.max_energy, p.stomp_active,
-			p.projected_skill.resource_path if p.projected_skill != null else "",
-			1 if p.projected_used_this_round else 0,
-			p.binding_field_turns,
-			p.binding_field_targets.size() + p.binding_field_skills.size(),
-			p.phantom_count,
-		])
-	parts.sort()
-	return hash(",".join(PackedStringArray(parts)))
+	return NetworkProtocol.compute_state_hash(_game_manager._players)
 
 func _make_token(_peer_id: int) -> String:
 	var crypto := Crypto.new()
 	return crypto.generate_random_bytes(16).hex_encode()
-
-func _schedule_empty_check() -> void:
-	get_tree().create_timer(RECONNECT_TIMEOUT).timeout.connect(func():
-		for pid in _player_to_peer:
-			if _player_to_peer[pid] >= 0:
-				return  # 有人重连了，不销毁
-		room_empty.emit()
-	, CONNECT_ONE_SHOT)

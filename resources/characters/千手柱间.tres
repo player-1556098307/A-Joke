@@ -51,7 +51,7 @@ target = 2
 [sub_resource type="Resource" id="SD_zk"]
 script = ExtResource("2_skill")
 skill_name = "招架"
-description = "消耗 1 个钟进入防反状态，持续到下回合开始。期间受伤减半、免疫控制、获得1气并反击1伤。"
+description = "消耗1个钟，招架至自己下次行动开始。首次受击时，该段伤害减半，获得1气并反击1点伤害，免疫同次攻击附带的控制。纯控制不触发招架。"
 energy_cost = 0
 max_range = 999
 bell_cost = 1
@@ -86,7 +86,7 @@ target = 1
 [sub_resource type="Resource" id="SD_xf"]
 script = ExtResource("2_skill")
 skill_name = "仙法·木龙覆花海"
-description = "对所有敌人造成 2 点伤害+禁锢 3 回合，已被禁锢者额外 1 点伤害。"
+description = "对所有其他玩家（含队友）造成 2 点伤害并禁锢 3 回合，已被禁锢者额外 1 点伤害。"
 energy_cost = 4
 max_range = 999
 effects = Array[ExtResource("1_effect")]([SubResource("SE_xf1"), SubResource("SE_xf2")])

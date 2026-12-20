@@ -14,9 +14,31 @@ func decide_gesture(_player: PlayerState) -> PlayerState.Gesture:
 	return options[randi() % 3]
 
 ## 决定行动：在可用技能中随机选择，没有则充能
-## 返回 {action: ActionType, skill_index: int, target_id: int}
+## 返回行动、原始技能索引、目标和技能的血付意图 hp_paid。选择过程不改写玩家。
 ## 迈特凯策略：八门未全开时优先聚气开门；有分身+夜凯时自动双龙；血付技能用血补气
 func decide_action(
+	player: PlayerState,
+	alive_players: Array[PlayerState],
+	distance_system: DistanceSystem
+) -> Dictionary:
+	var move := _choose_action(player,alive_players,distance_system)
+	if move.action == PlayerState.ActionType.USE_SKILL:
+		var skills := player.get_all_skills()
+		if move.skill_index < 0 or move.skill_index >= skills.size():
+			return _charge()
+		var skill := ActionRules.effective(player,skills[move.skill_index])
+		var target: PlayerState
+		for candidate in alive_players:
+			if candidate.player_id == move.target_id:
+				target = candidate
+				break
+		if not ActionRules.valid_choice(player,skill,target,alive_players,distance_system):
+			return _charge()
+		move.hp_paid = ActionRules.hp_cost(player,skill)
+	return move
+
+## 策略只负责偏好和优先级，合法性与费用由决策出口和最终提交入口分别核对。
+func _choose_action(
 	player: PlayerState,
 	alive_players: Array[PlayerState],
 	distance_system: DistanceSystem
@@ -42,78 +64,74 @@ func decide_action(
 		others.append(p)
 
 	# 迈特凯特殊策略
-	if _is_might_gai(player):
+	var hero := CharacterRegistry.id_for(player.character)
+	if hero == "mightgai":
 		var result := _decide_might_gai_action(player, others, distance_system)
 		if result.size() > 0:
-			# 血付处理：可血付技能在气不足时设置 pending_hp_payment
-			_setup_hp_payment_if_needed(player, result)
 			return result
 
 	# 波风水门特殊策略
-	if _is_minato(player):
+	if hero == "minato":
 		var result := _decide_minato_action(player, others, distance_system)
 		if result.size() > 0:
 			return result
 
 	# 希耶尔特殊策略
-	if _is_xiye(player):
+	if hero == "xiye":
 		var result := _decide_xiye_action(player, others, distance_system)
 		if result.size() > 0:
-			_setup_hp_payment_if_needed(player, result)
 			return result
 
 	# 卫宫特殊策略
-	if _is_emiya(player):
+	if hero == "emiya":
 		var result := _decide_emiya_action(player, others, distance_system)
 		if result.size() > 0:
-			_setup_hp_payment_if_needed(player, result)
 			return result
 
 	# 秽土柱间特殊策略
-	if _is_edo_hashirama(player):
+	if hero == "edohashirama":
 		var result := _decide_edo_hashirama_action(player, others, distance_system)
 		if result.size() > 0:
 			return result
 
 	# 宇智波泉奈特殊策略
-	if _is_izuna(player):
+	if hero == "izuna":
 		var result := _decide_izuna_action(player, others, distance_system)
 		if result.size() > 0:
 			return result
 
 	# 新止水（天劫）特殊策略
-	if _is_new_shisui(player):
+	if hero == "shisui_new":
 		var result := _decide_new_shisui_action(player, others, distance_system)
 		if result.size() > 0:
 			return result
 
 	# 大黑塔特殊策略
-	if _is_big_herta(player):
+	if hero == "big_herta":
 		var result := _decide_big_herta_action(player, others, distance_system)
 		if result.size() > 0:
 			return result
 
 	# 奥伯龙特殊策略
-	if _is_oberon(player):
+	if hero == "oberon":
 		var result := _decide_oberon_action(player, others, distance_system)
 		if result.size() > 0:
 			return result
 
 	# 阿尔托莉雅·卡斯特特殊策略（需含队友/自己的候选池）
-	if _is_caster(player):
+	if hero == "caster":
 		var result := _decide_caster_action(player, others, all_alive, distance_system)
 		if result.size() > 0:
 			return result
 
 	# 慈悲尖塔敌人差异化策略
-	if _is_tower_enemy(player):
-		var result := _decide_tower_enemy_action(player, alive_players, distance_system)
-		if result.size() > 0:
+	var tower_id := CharacterRegistry.tower_id(player.character)
+	if tower_id in ["宙斯（幻象）","宙斯（幻象·二阶段）"]:
+		return _decide_zeus_action(player,alive_players,distance_system)
+	if not tower_id.is_empty():
+		var result := _decide_tower_enemy_action(player,alive_players,distance_system)
+		if not result.is_empty():
 			return result
-
-	# 宙斯Boss特殊策略
-	if _is_zeus(player):
-		return _decide_zeus_action(player, alive_players, distance_system)
 
 	# 宙斯召唤物策略（异种/克罗狄亚走标准普攻逻辑即可）
 
@@ -174,79 +192,12 @@ func decide_action(
 				target_id = valid[0].player_id
 
 		var result := { "action": PlayerState.ActionType.USE_SKILL, "skill_index": skill_index, "target_id": target_id }
-		_setup_hp_payment_if_needed(player, result)
 		return result
 
 	return { "action": PlayerState.ActionType.CHARGE, "skill_index": -1, "target_id": -1 }
 
 func _charge() -> Dictionary:
 	return {"action":PlayerState.ActionType.CHARGE,"skill_index":-1,"target_id":-1}
-
-## 判断角色是否为迈特凯（通过技能名判断）
-func _is_might_gai(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "八门遁甲":
-			return true
-	return false
-
-## 判断角色是否为波风水门（通过技能名"飞雷神"判断）
-func _is_minato(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "飞雷神":
-			return true
-	return false
-
-## 判断角色是否为希耶尔（通过技能名"相位滑剑"判断）
-func _is_xiye(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "相位滑剑":
-			return true
-	return false
-
-## 判断角色是否为秽土柱间（通过独有技能"仙法·树界降诞"判断）
-## 注意：不能用"仙人之力"判断——仙人鸣人（仙人模式）也有同名被动技能（聚气+1），会误判
-func _is_edo_hashirama(player: PlayerState) -> bool:
-	if player == null or player.character == null:
-		return false
-	for skill in player.character.skills:
-		if skill.skill_name == "仙法·树界降诞":
-			return true
-	return false
-
-## 判断角色是否为卫宫（通过技能名"无限剑制"判断）
-func _is_emiya(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "无限剑制":
-			return true
-	return false
-
-## 判断角色是否为宇智波泉奈（通过技能名"宇智波的荣耀"判断）
-func _is_izuna(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "宇智波的荣耀":
-			return true
-	return false
-
-## 判断角色是否为新止水（天劫）：通过技能名"日影舞"判断
-func _is_new_shisui(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "日影舞":
-			return true
-	return false
-
-## 判断角色是否为大黑塔（通过技能名"解读"判断）
-func _is_big_herta(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "解读":
-			return true
-	return false
-
-## 判断角色是否为奥伯龙（通过技能名"夜之帷幕"判断）
-func _is_oberon(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "夜之帷幕":
-			return true
-	return false
 
 ## 能兑现双倍伤害、限定技或直接击倒时保留攻击。否则趁夜幕蓄气或补盾。
 func wants_curtain(player: PlayerState, living: Array[PlayerState], seats: DistanceSystem) -> bool:
@@ -292,13 +243,6 @@ func _decide_oberon_action(
 
 	# 通用进攻评分没有夜幕限制，不能让它再次选出零伤普攻或重复补盾。
 	return _charge() if player.night_curtain_active else {}
-
-## 判断角色是否为阿尔托莉雅·卡斯特（通过技能名"巡礼"判断）
-func _is_caster(player: PlayerState) -> bool:
-	for skill in player.character.skills:
-		if skill.skill_name == "巡礼":
-			return true
-	return false
 
 ## 阿尔托莉雅·卡斯特专用决策策略
 ## 优先级：圣剑锻造（3气，升级后可用，让任意玩家无消耗释放技能）> Around Caliburn（3气，给目标圣盾+伤害x2）
@@ -586,7 +530,7 @@ func _decide_emiya_action(
 	var best_bf_skill: SkillData = null
 	for i in range(all_skills.size()):
 		var s: SkillData = all_skills[i]
-		if s.skill_name == "投影" or s.skill_name == "无限剑制" or s.skill_name == "普攻":
+		if s.rule_name() == "投影" or s.rule_name() == "无限剑制" or s.rule_name() == "普攻":
 			continue
 		if s.is_passive:
 			continue  # 被动技不需要主动使用
@@ -745,7 +689,7 @@ func _decide_might_gai_action(
 ## 在技能列表中查找指定技能的索引
 func _find_skill_index(all_skills: Array[SkillData], _player: PlayerState, skill_name: String) -> int:
 	for i in range(all_skills.size()):
-		if all_skills[i].skill_name == skill_name:
+		if all_skills[i].rule_name() == skill_name:
 			return i
 	return -1
 
@@ -764,20 +708,6 @@ func _pick_best_target(player: PlayerState, skill: SkillData, others: Array[Play
 	valid.sort_custom(func(a, b): return a.hp < b.hp)
 	return valid[0].player_id
 
-## 血付处理：可血付技能在气不足时，设置 pending_hp_payment（用HP补足气缺口）
-func _setup_hp_payment_if_needed(player: PlayerState, result: Dictionary) -> void:
-	if result.get("action", -1) != PlayerState.ActionType.USE_SKILL:
-		return
-	var skill_index: int = result.get("skill_index", -1)
-	if skill_index < 0:
-		return
-	var all_skills := player.get_all_skills()
-	if skill_index >= all_skills.size():
-		return
-	var skill: SkillData = all_skills[skill_index]
-	if skill.can_pay_with_hp and player.energy < skill.energy_cost:
-		player.pending_hp_payment = skill.energy_cost - player.energy
-
 ## 招架决策：END_PHASE阶段有钟时是否消耗钟进入防反（招架）
 ## 策略：HP越低越倾向招架（低血量时招架减半伤害收益高），钟多时更倾向使用
 func decide_bell_action(player: PlayerState, alive_players: Array[PlayerState]) -> bool:
@@ -794,38 +724,13 @@ func decide_bell_action(player: PlayerState, alive_players: Array[PlayerState]) 
 	return false
 
 ## ── 慈悲尖塔敌人差异化AI ───────────────────────────────────────────────
-## 判断角色是否为塔敌人（通过角色名匹配）
-func _is_tower_enemy(player: PlayerState) -> bool:
-	if player == null or player.character == null:
-		return false
-	var name := player.character.character_name
-	return name in [
-		"训练兵", "铁盾兵", "爆破手", "术师", "医疗兵", "狂战士", "影刃", "石像鬼",
-		"破败王者（怒）", "漩涡鸣人（仙人模式）", "司马懿（狂）"
-	]
-
-## 判断角色是否为宙斯Boss
-func _is_zeus(player: PlayerState) -> bool:
-	if player == null or player.character == null:
-		return false
-	var name := player.character.character_name
-	return name == "宙斯（幻象）" or name == "宙斯（幻象·二阶段）"
-
-## 判断角色是否为异种或克罗狄亚（宙斯召唤物）
-func _is_zeus_summon(player: PlayerState) -> bool:
-	if player == null or player.character == null:
-		return false
-	var name := player.character.character_name
-	return name == "异种" or name == "克罗狄亚"
-
-## 塔敌人分发器：按角色名调用对应策略
-## alive_players 传入完整存活列表，分发器统一过滤为敌方列表后传给策略（医疗兵除外）
+## 敌人策略按模板文件分派，模板强化和显示名变化不改变行为。
 func _decide_tower_enemy_action(
 	player: PlayerState,
 	alive_players: Array[PlayerState],
 	distance_system: DistanceSystem
 ) -> Dictionary:
-	var name := player.character.character_name
+	var name := CharacterRegistry.tower_id(player.character)
 	# 医疗兵需要全场列表（含友方）以判断治疗/攻击目标，其余只传敌方
 	var enemies := _tower_enemies(player, alive_players)
 	match name:
@@ -942,7 +847,7 @@ func _ai_medic(player: PlayerState, alive_players: Array[PlayerState], ds: Dista
 			wounded.sort_custom(func(a, b): return a.hp < b.hp)
 			var target_p := wounded[0]
 			# 治疗是ENEMY_SINGLE目标，需要目标在射程内
-			if RoundResolver.can_use_skill(player, all_skills[heal_idx], target_p, ds):
+			if ActionRules.in_range(player,all_skills[heal_idx],target_p,ds):
 				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": heal_idx, "target_id": target_p.player_id }
 	# 普攻
 	var enemies := _tower_enemies(player, alive_players)
@@ -1059,7 +964,7 @@ func _decide_zeus_action(
 ) -> Dictionary:
 	var all_skills := player.get_all_skills()
 	var enemies := _tower_enemies(player, alive_players)
-	var is_phase2 := player.character.character_name == "宙斯（幻象·二阶段）"
+	var is_phase2 := CharacterRegistry.tower_id(player.character) == "宙斯（幻象·二阶段）"
 
 	# 1. 神大罚（限定技）：HP≤25且未使用，选最高血敌人
 	if player.hp <= 25 and not player.zeus_judgement_used:
@@ -1090,9 +995,9 @@ func _decide_zeus_action(
 		var existing := 0
 		for p in alive_players:
 			if p.team_id == player.team_id:
-				if is_phase2 and p.character.character_name == "克罗狄亚":
+				if is_phase2 and CharacterRegistry.tower_id(p.character) == "克罗狄亚":
 					existing += 1
-				elif not is_phase2 and p.character.character_name == "异种":
+				elif not is_phase2 and CharacterRegistry.tower_id(p.character) == "异种":
 					existing += 1
 		var max_summons := 1 if is_phase2 else 2
 		if existing < max_summons:

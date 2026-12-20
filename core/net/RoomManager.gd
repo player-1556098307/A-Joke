@@ -14,6 +14,8 @@ signal chat_received(sender_name: String, message: String)
 var _rooms: Dictionary = {}
 ## key = peer_id(int), value = room_code(String)
 var _peer_to_room: Dictionary = {}
+## 结算期间断线的玩家可凭原令牌补收结果，无需保留房间和计时器。
+var _results_by_token := {}
 
 var _nakama_client = null
 var _nakama_session = null
@@ -102,12 +104,15 @@ func create_room(config: Dictionary) -> void:
 	print("[RoomManager] 创建房间 %s  peer=%d" % [room_code, peer_id])
 
 @rpc("any_peer", "reliable")
-func join_room(room_code: String, player_name: String, protocol: int = 0) -> void:
+func join_room(room_code: String, player_name: String, protocol: int = 0, reconnect_token: String = "") -> void:
 	if not _is_dedicated_server():
 		return
 	var peer_id := multiplayer.get_remote_sender_id()
 	if protocol != NetworkProtocol.PROTOCOL_VERSION:
 		rpc_id(peer_id, "rpc_join_failed", "版本不兼容，请使用 A-Joke 2.0")
+		return
+	if not reconnect_token.is_empty():
+		_resume_room(peer_id,room_code,reconnect_token)
 		return
 	if not _rooms.has(room_code):
 		rpc_id(peer_id, "rpc_join_failed", "房间不存在: " + room_code)
@@ -282,7 +287,12 @@ func start_game() -> void:
 		rpc_id(peer_id, "rpc_join_failed", "需要至少 %d 名玩家" % mode_cfg["min_players"])
 		return
 	# 塔模式为合作闯关，不强制准备；其余模式非房主人类需先准备
-	if room["mode"] != "tower":
+	if room["mode"] == "tower":
+		for slot in slots:
+			if slot.peer_id == peer_id and slot.character == "":
+				rpc_id(peer_id, "rpc_join_failed", "房主请先选择角色")
+				return
+	else:
 		for slot in slots:
 			if not slot["is_ai"] and slot["peer_id"] != room["host_peer_id"]:
 				if not slot["is_ready"]:
@@ -301,6 +311,7 @@ func start_game() -> void:
 	host.room_id = room_code
 	add_child(host)
 	host.initialize_from_config(server_config)
+	host.match_finished.connect(_remember_result.bind(host))
 	host.room_empty.connect(func(): _destroy_room(room_code), CONNECT_ONE_SHOT)
 	# 断线重连：玩家凭 token 重回对局后，重新登记进房间并恢复槽位
 	host.player_rejoined.connect(_on_peer_rejoined.bind(room_code))
@@ -332,13 +343,7 @@ func start_game() -> void:
 			rpc_id(slot["peer_id"], "rpc_game_starting", payload)
 
 	if room["mode"] == "tower":
-		# 塔模式：整局由 TowerMatchHost 权威驱动（楼层推进/祝福编排/敌人强化）
-		var tower_host = preload("res://scenes/tower/tower_match_host.gd").new()
-		tower_host.name = "Tower_" + room_code
-		add_child(tower_host)
-		host.tower_host = tower_host
-		tower_host.setup(host, room_code, server_config)
-		tower_host.start_run()
+		host.start_tower()
 	print("[RoomManager] 游戏开始: %s  %d 人" % [room_code, slots.size()])
 
 @rpc("any_peer", "reliable")
@@ -369,6 +374,14 @@ func rpc_lobby_sync(data: Dictionary) -> void:
 	if data.get("protocol", 0) != NetworkProtocol.PROTOCOL_VERSION:
 		join_failed.emit("房间与当前客户端版本不兼容")
 		return
+	if data.has("result_op"):
+		var client := get_node_or_null("Room_" + data.room_code) as NetworkGameClient
+		if client:
+			if data.has("tower"):
+				client.server_broadcast(NetworkProtocol.SrvOp.TOWER_RUN_SYNC,data.tower)
+			client.server_broadcast(NetworkProtocol.SrvOp.FULL_STATE_SYNC,data.frame)
+			client.server_broadcast(data.result_op,data.result)
+		return
 	lobby_sync_received.emit(data)
 
 @rpc("authority", "reliable")
@@ -394,6 +407,26 @@ func _on_peer_disconnected(peer_id: int) -> void:
 	print("[RoomManager] 断开: peer %d" % peer_id)
 	# 先让 ENet 处理这一帧内全部断开，再向剩余玩家发送更新。
 	_remove_peer_from_room.call_deferred(peer_id)
+
+func _remember_result(op: int, data: Dictionary, host: NetworkGameHost) -> void:
+	var packet := host.terminal_packet(op,data)
+	var tokens := host.result_tokens()
+	for token in tokens:
+		_results_by_token[token] = packet
+	get_tree().create_timer(NetworkGameHost.RECONNECT_TIMEOUT,true,false,true).timeout.connect(func():
+		for token in tokens:
+			if is_same(_results_by_token.get(token),packet):
+				_results_by_token.erase(token))
+
+func _resume_room(peer: int, code: String, token: String) -> void:
+	var packet: Dictionary = _results_by_token.get(token,{})
+	if packet.get("room_code") == code:
+		rpc_id(peer,"rpc_lobby_sync",packet)
+		return
+	var host: NetworkGameHost = _rooms.get(code,{}).get("game_host")
+	var issue := host.try_rejoin(peer,token,_peer_to_room.has(peer)) if host else NetworkGameHost.EXPIRED_MESSAGE
+	if not issue.is_empty():
+		rpc_id(peer,"rpc_join_failed",issue)
 
 func _remove_peer_from_room(peer_id: int) -> void:
 	var room_code: String = _peer_to_room.get(peer_id, "")
@@ -430,8 +463,6 @@ func _destroy_room(room_code: String) -> void:
 	var room: Dictionary = _rooms[room_code]
 	if room["game_host"] != null and is_instance_valid(room["game_host"]):
 		room["game_host"].queue_free()
-	if room.get("tower_host") != null and is_instance_valid(room["tower_host"]):
-		room["tower_host"].queue_free()
 	for slot in room.slots:
 		if _peer_to_room.get(slot.peer_id) == room_code:
 			_peer_to_room.erase(slot.peer_id)

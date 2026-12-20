@@ -57,7 +57,7 @@ target = 0
 [sub_resource type="Resource" id="SD_mg"]
 script = ExtResource("2_skill")
 skill_name = "魔法"
-description = "消耗3个气：对一名玩家造成2点伤害，并额外对所有【解】玩家造成1点伤害（含主目标）。"
+description = "消耗3个气：对一名玩家造成2点伤害，并额外对其他带【解】的玩家造成1点伤害（含主目标和队友）。"
 energy_cost = 3
 min_range = 1
 max_range = 999

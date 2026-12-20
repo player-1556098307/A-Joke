@@ -13,6 +13,7 @@ var players := {}
 var started := Time.get_ticks_msec()
 var connected := false
 var budget := 24.0
+var _checkpoint: BrowserTowerCheckpoint
 
 func open(tcp: StreamPeerTCP) -> void:
 	socket.heartbeat_interval = 20.0
@@ -44,7 +45,15 @@ func _process(delta: float) -> void:
 			_handle(msg)
 
 func _exit_tree() -> void:
+	if _checkpoint:
+		_checkpoint.release()
 	socket.close()
+
+func _on_superseded() -> void:
+	connected = false
+	solo.release_checkpoint()
+	_send("superseded",{})
+	queue_free()
 
 func _send(event: String, data: Dictionary) -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
@@ -116,13 +125,16 @@ func _handle(msg: Dictionary) -> void:
 		"reward":
 			var choice := {"id":str(msg.get("id","")),"floor":int(msg.get("floor",0))}
 			if game: game.rpc_id(1,"client_submit_reward_pick",mine,choice)
-			elif solo.tower_host and solo.tower_host._tm.get_current_floor() == choice.floor:
-				solo.tower_reward_pick_received.emit(0,choice)
+			elif solo:
+				solo.submit_tower_reward(0,choice)
 		"cheer":
 			if game: game.rpc_id(1,"client_send_chat",str(msg.get("text","")).left(32))
 
 func _connect_room(msg: Dictionary) -> void:
 	var code := str(msg.get("code","")).strip_edges().to_upper()
+	if msg.op == "resume" and (not msg.get("token") is String or msg.token.is_empty()):
+		_send("resume_failed",{"message":NetworkGameHost.EXPIRED_MESSAGE,"retryable":false})
+		return
 	if msg.op != "create" and (code.length() != 6 or not ("A"+code).is_valid_identifier()):
 		_error("请输入六位房间码")
 		return
@@ -132,7 +144,11 @@ func _connect_room(msg: Dictionary) -> void:
 	lobby = Lobby.new()
 	lobby.name = "RoomManager"
 	add_child(lobby)
-	lobby.join_failed.connect(_error)
+	lobby.join_failed.connect(func(reason):
+		if game:
+			game._resume_failed(reason)
+		else:
+			_error(reason))
 	lobby.lobby_sync_received.connect(func(data):
 		if data.status == "waiting":
 			data.me = enet.get_unique_id()
@@ -165,30 +181,25 @@ func _connected(msg: Dictionary, code: String) -> void:
 func _start_game(config: Dictionary) -> void:
 	if game: return
 	mine = config.my_player_id
-	game = NetworkGameClient.new()
-	game.name = "Room_" + config.room_code
+	game = NetworkGameClient.for_room(config)
 	game.browser_packet.connect(_packet)
+	game.resume_failed.connect(func(reason):
+		_send("resume_failed",{"message":reason,"retryable":reason==NetworkProtocol.RESUME_TIMEOUT}))
 	lobby.add_child(game)
 	_send("start", {"seat":mine,"code":config.room_code,"mode":config.mode,"token":config.token})
 	if config.get("resume",false):
-		game.rpc_id(1,"on_player_join",enet.get_unique_id(),config.token)
+		game.resume(config.room_code,config.token)
 	else:
 		game.rpc_id(1,"client_request_sync")
 
 func _start_solo(msg: Dictionary) -> void:
 	var team := []
-	var save: TowerCheckpoint
 	var checkpoint := {}
-	var key := ""
 	var tower: bool = msg.get("mode") == "tower"
 	if tower:
-		save = TowerCheckpoint.new()
-		key = str(msg.get("save",""))
-		if key.length() != 32 or not key.is_valid_hex_number():
-			key = Crypto.new().generate_random_bytes(16).hex_encode()
-		save.path = "user://tower-" + key + ".run"
+		_checkpoint = BrowserTowerCheckpoint.new(str(msg.get("save","")))
 		if msg.get("resume") == true:
-			checkpoint = save.load_run()
+			checkpoint = _checkpoint.load_run()
 			if checkpoint.is_empty():
 				_error("没有可继续的尖塔进度")
 				return
@@ -220,10 +231,18 @@ func _start_solo(msg: Dictionary) -> void:
 	add_child(solo)
 	solo.packet.connect(_packet)
 	connected = true
-	_send("start",{"seat":0,"mode":"tower" if tower else "classic","save":key})
-	solo.start(team,save,checkpoint)
+	var start := {"seat":0,"mode":"tower" if tower else "classic","save":""}
+	if tower:
+		_checkpoint.superseded.connect(_on_superseded)
+		start.save = _checkpoint.key
+		start.save_owner = _checkpoint.claim()
+	else:
+		_checkpoint = null
+	_send("start",start)
+	solo.start(team,_checkpoint,checkpoint)
 
 func _packet(op: int, data: Dictionary) -> void:
+	if solo and not connected: return
 	if op == Op.STATE_HASH or op == Op.HIGH_LATENCY: return
 	var payload := data.duplicate(true)
 	if payload.has("players"):
@@ -250,21 +269,13 @@ func _packet(op: int, data: Dictionary) -> void:
 	_send(str(op),payload)
 
 func _snapshot(frame: Dictionary) -> void:
-	players.clear()
+	var seats := DistanceSystem.new()
+	players = ClientStateSync.restore_roster(frame.players,frame,players,seats)
 	for entry in frame.players:
-		var cd := load(entry.char_id) as CharacterData
-		var p := PlayerState.new(entry.id,entry.name,cd,entry.is_human)
-		p.team_id = entry.team
-		players[entry.id] = p
+		var cd: CharacterData = players[entry.id].character
 		entry.hero = CharacterRegistry.id_for(cd)
 		entry.label = CharacterRegistry.short_name(cd)
-	ClientStateSync.apply_full_sync(frame.players,players)
 	if not players.has(mine) or frame.kind != "action" or frame.winner_id != mine: return
-	var seats := DistanceSystem.new()
-	var order: Array[int] = []
-	order.assign(frame.seats)
-	seats.setup(order)
-	seats._distance_offsets = frame.offsets
 	var actor: PlayerState = players[mine]
 	var roster: Array[PlayerState] = []
 	roster.assign(players.values())

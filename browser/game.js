@@ -13,7 +13,6 @@ const persist = () => localStorage.setItem('ajoke.settings', JSON.stringify(pref
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const btn = (op,text,cls='',disabled=false) => `<button data-do="${esc(op)}" class="${cls}" ${disabled?'disabled':''}>${text}</button>`
 const back = btn('back','← 返回','ghost')
-const number = n => Number(Number(n).toFixed(1))
 let page = 'home', catalog, roster, selected, grade = '', showArt = false, demo = false, count = 4
 let room, swap, allies = [], chat = [], limits = {}, game, ws, reconnectTimer, modal = '', timer
 const music = new Audio()
@@ -57,7 +56,10 @@ function closeDialog(){
   overlay.replaceChildren()
   modal=''
 }
+let hold
+function cancelHold(){clearTimeout(hold);hold=undefined}
 function dialog(type,title,body,actions='',wide=false,lock=false){
+  cancelHold()
   modal=type
   overlay.hidden=false
   overlay.innerHTML=`<article role="dialog" aria-label="${esc(title)}" class="panel dialog ${wide?'wide':''}">
@@ -72,6 +74,7 @@ function settings(){
     <p>键盘 1、2 选择手心或手背，1、2、3 选石头、剪刀或布，空格聚气。点击角色可查看技能与状态。</p>`,btn('fullscreen','切换全屏')+btn('close','完成','gold'))
 }
 function view(next,content,cls=''){
+  cancelHold()
   page=next
   $('#toast').hidden=true
   home.hidden=next!=='home'
@@ -155,7 +158,7 @@ async function picker(type){
       ${amHost?btn('add','添加 AI','',full):''}${btn(amHost?'start':'ready',amHost?'开始对战':mine?.is_ready?'取消准备':'准备','gold',!canStart)}`:
     tower?`<h1>慈悲尖塔　/　组队</h1>${localStorage.towerKey?btn('continue','继续挑战'):''}${btn('create:tower','联机建房')}${btn('online','加入房间')}`:
     `<h1>经典对战　/　选择角色</h1>${btn('demo',demo?'自由选择':'四人演练')}`
-  const bottom=onlineRoom?`<div class="notice">${!mine?.character?'请选择角色':amHost?'点两个座位换位，点 AI 可将其移除。':'选好角色后点击准备，等待房主开始。'}</div>`+seats(amHost):
+  const bottom=onlineRoom?`<div class="notice">${room.mode==='tower'?'房主选角后可开局，未选角的队友将随机分配角色。':!mine?.character?'请选择角色':amHost?'点两个座位换位，点 AI 可将其移除。':'选好角色后点击准备，等待房主开始。'}</div>`+seats(amHost):
     tower?`<div class="bar"><div class="flex fill">${[selected,...allies].map((id,i)=>btn('ally:'+i,esc(hero(id).short)+(i?'　×':'　·　我'))).join('')}${allies.length<2?btn('addAlly','＋ AI 队友'):''}</div>${btn('play','开始闯关　/　'+(1+allies.length)+' 人','gold')}</div>`:
     `<div class="row"><span>${demo?'固定阵容':'AI 对手　·　随机分配角色'}</span>${demo?'':counter()}${btn('play','开始对战　/　'+(demo?4:count+1)+' 人','gold fill',!selected)}</div>`
   const cards=(demo?featured:roster).filter(id=>!grade||hero(id).grade===grade).map(id=>{
@@ -212,9 +215,19 @@ function log(msg){
 function showLogs(){
   dialog('logs','对战记录',logs.slice().reverse().map(m=>`<div class="log">${esc(m)}</div>`).join('')||'等待开局','',true)
 }
+function claimCheckpoint(data){
+  if(!data.save||!data.save_owner)return
+  localStorage.towerOwner=data.save_owner
+  localStorage.towerKey=data.save
+}
+function finishCheckpoint(data){
+  if(data.save_error||!game.save||game.save!==localStorage.towerKey||game.save_owner!==localStorage.towerOwner)return
+  delete localStorage.towerKey
+  delete localStorage.towerOwner
+}
 function enterBattle(data){
   if(data.token)sessionStorage.ajokeResume=JSON.stringify(data)
-  if(data.save)localStorage.towerKey=data.save
+  claimCheckpoint(data)
   game={...data,players:[],floor:1,order:[],buffs:[]}
   logs=[];frame={};pending=false;aim=decision=reward=null
   view('battle',`<header><div class="badge" id="round">R1</div><div id="location" class="tag"></div><div class="turn"><strong id="phase">对战准备中</strong><span id="clock"></span></div>
@@ -224,24 +237,34 @@ function enterBattle(data){
 }
 const titlePhase=['准备中','手心手背','黑白配结算中','选择你的手势','结算中','加赛出拳','加赛结算中','准备阶段','行动阶段','技能结算','离场判定','结束阶段','回合结束','对战结束']
 function phase(text){if($('#phase'))$('#phase').textContent=text}
+function sameDecision(d){
+  return modal==='decision' && decision && !pending && decision.ticket===d.ticket && decision.kind===d.kind
+}
 function updateFrame(d) {
   if(!game||page!=='battle')return
+  cancelHold()
   if(frame.round!==d.round)log(`第 ${d.round} 回合`)
-  frame=d;pending=false;aim=decision=null
-  if(['confirm','decision','inspect','controls','choose'].includes(modal))closeDialog()
-  deadline=performance.now()+d.remaining*1000
+  const keep=sameDecision(d)
+  frame=d
+  if(!keep){
+    pending=false;aim=decision=null
+    if(['confirm','decision','inspect','controls','choose'].includes(modal))closeDialog()
+  }
+  // 选奖期重连还会补发上一场的终局帧。只更新战场，倒计时归当前手牌。
+  if(!game.choosingRewards)deadline=performance.now()+d.remaining*1000
   if(d.players){
     game.players=d.players
-    game.order=d.seats
+    game.order=d.seats??d.players.filter(p=>p.alive).map(p=>p.id)
     if(!game.initial)game.initial=d.players.length
     drawField()
   }
   $('#round').textContent='R'+d.round
   $('#location').textContent=game.mode==='tower'?'尖塔 · 第 '+game.floor+' 层':labels[game.mode]
-  controls()
+  if(game.choosingRewards)phase(reward?'选择祝福':'等待队友选择祝福')
+  else if(!keep)controls()
 }
 function flags(p){
-  return [['盾',p.shield],['麻痹',p.paralyze],['击飞',p.knockdown],['分身',p.clone],['门',p.gate_count],['钟',p.bell_count],['标记',p.ftg_marks],['幻影',p.phantom_count],['无敌',p.invincible_turns],['怒',p.fury_marks],['封印',p.skill_disabled],['九尾',p.nine_tails_stage],['灼烧',p.burning],['夜幕',p.night],['双倍',p.double],['招架',p.counter_stance],['延迟伤害',p.delayed_dmg?.length]].filter(x=>x[1]>0).map(([k,v])=>k+(v===true?'':'×'+v)).join(' ')
+  return [p.shield===-1?['圣盾',true]:['盾',p.shield],['麻痹',p.paralyze],['击飞',p.knockdown],['分身',p.clone],['门',p.gate_count],['钟',p.bell_count],['标记',p.ftg_marks],['幻影',p.phantom_count],['无敌',p.invincible_turns],['怒',p.fury_marks],['封印',p.skill_disabled],['九尾',p.nine_tails_stage],['灼烧',p.burning],['夜幕',p.night],['双倍',p.double],['招架',p.counter_stance],['延迟伤害',p.delayed_dmg?.length]].filter(x=>x[1]>0).map(([k,v])=>k+(v===true?'':'×'+v)).join(' ')
 }
 function drawField(){
   const live=game.players.filter(p=>p.alive)
@@ -284,7 +307,7 @@ function drawField(){
     }
     const name=(mine?'我 · ':p.team?'队'+p.team+' · ':'')+p.label
     node.title=p.name+' · '+p.label+' '+flags(p)
-    node.querySelector('.state').innerHTML=`<strong>${esc(name)}</strong><div class="hp" style="--hp:${Math.max(0,Math.min(100,100*p.hp/p.max_hp))}%">HP ${number(p.hp)}/${number(p.max_hp)}</div><b>${p.energy}</b>`
+    node.querySelector('.state').innerHTML=`<strong>${esc(name)}</strong><div class="hp" style="--hp:${Math.max(0,Math.min(100,100*p.hp/p.max_hp))}%">HP ${Number(p.hp)}/${Number(p.max_hp)}</div><b>${p.energy}</b>`
     node.querySelector('.flags').textContent=flags(p)
   })
 }
@@ -331,22 +354,51 @@ function effect(d){
   if(d.type==='skill'){
     for(const e of d.logs){
       const dmg=e.result?.damage_dealt||0
-      log(`${who(e.attacker_id)} 使用 ${e.skill_name} → ${who(e.target_id)}${dmg?'　−'+number(dmg):''}`)
+      const target=player(e.target_id)
+      if(target && e.result){
+        target.hp=e.result.remaining_hp??target.hp
+        const shield=e.result.remaining_shield??e.result.total_shield??(e.effect_type===1?e.result.shield_value:null)
+        if(shield!=null)target.shield=shield
+        else if(e.result.shield_gained)target.shield+=e.result.shield_gained
+      }
+      log(`${who(e.attacker_id)} 使用 ${e.skill_name||'技能'} → ${e.result?.summon_name||who(e.target_id)}${e.result?.counter_immune?'　免疫控制':dmg?'　−'+Number(dmg):''}`)
       animate(e.attacker_id,'attack')
       if(dmg){
         animate(e.target_id,'hit')
-        float(e.target_id,`<label>−${number(dmg)}</label>`)
+        float(e.target_id,`<label>−${Number(dmg)}</label>`)
       }
     }
-    sound('attack')
-  }else if(d.type==='charge' && p){
+    drawField()
+    const first=d.logs[0]
+    if(first)sound(first.effect_type===4?'heal':!first.skill_name||first.skill_name==='普攻'?'attack':'skill')
+  }else if((d.type==='charge'||d.type==='hp_payment') && p){
+    p.energy=d.energy
+    if(d.type==='hp_payment')p.hp=d.hp
+    drawField()
+    if(p.id===game.seat)controls()
+  }else if(d.type==='gather' && p){
     log(p.label+' 聚气');animate(p.id,'charge');sound('charge')
     float(p.id,'<label>聚气</label>')
   }else if(d.type==='eliminated' && p){
-    log(p.label+' 离场');sound('eliminate')
+    p.alive=false
+    log(p.label+' 离场');sound('eliminate');drawField()
+  }else if(d.type==='ftg_swap' && game.order){
+    game.order=game.order.map(id=>id===d.swapper_id?d.swapped_id:id===d.swapped_id?d.swapper_id:id)
+    drawField();sound('teleport')
+  }else if(d.type==='ftg_dodge'){
+    sound('dodge')
+  }else if(d.type==='counter_triggered'){
+    const attacker=player(d.attacker_id)
+    if(attacker && d.attacker_hp!=null)attacker.hp=d.attacker_hp
+    sound('shield')
+  }else if((d.type==='burn_damage'||d.type==='delayed_damage') && p){
+    p.hp=d.hp
+    drawField()
   }else if(d.type==='tiebreak_winner'){
     log(who(d.player_id)+' 加赛胜出')
   }else if(d.type==='tower_blessing_triggered'){
+    if(p && d.blessing_name==='免死金牌')p.immortal_medal=false
+    if(p && d.blessing_name==='涅槃')p.niepan_active=false
     log(who(d.player_id)+' 发动 '+d.blessing_name)
   }
 }
@@ -412,8 +464,11 @@ function inspect(id){
     if(!aim.targets.includes(id))return toast('请选择高亮目标')
     return cast(aim.index,id)
   }
-  const buffs=(game.buffs[id]||[]).map(b=>`<p><b>${esc(b.name)}</b>　${esc(b.desc)}</p>`).join('')
-  dialog('inspect',p.name,`<p>${number(p.hp)} / ${number(p.max_hp)} 生命　${p.energy} 气　${esc(flags(p))}</p>`+buffs+
+  const buffs=(game.buffs[id]||[]).map(b=>{
+    const spent=b.id==='immortal_medal'?!p.immortal_medal:b.id==='niepan'?!p.niepan_active:false
+    return `<p><b>${esc(b.name)}${spent?'（已消耗）':''}</b>　${esc(b.desc)}</p>`
+  }).join('')
+  dialog('inspect',p.name,`<p>${Number(p.hp)} / ${Number(p.max_hp)} 生命　${p.energy} 气　${esc(flags(p))}</p>`+buffs+
     (p.hero?`<div class="detail">${details(p.hero)}</div>`:''))
 }
 
@@ -421,7 +476,6 @@ function inspect(id){
 let options=[],picks=[]
 function promptChoice(d){
   decision=d;pending=false
-  deadline=performance.now()+d.remaining*1000
   const [a,b,c]=d.args
   let title, help='', list=[]
   const binary={
@@ -434,6 +488,8 @@ function promptChoice(d){
     const [label,yes]=binary[d.kind]
     title=label
     if(d.kind==='curtain')help='开启后获得 1 气，本回合伤害归零，可发动梦之终结。'
+    if(d.kind==='bell')help='首次受击减伤并反击，免疫同次攻击附带的控制。纯控制不触发招架。'
+    if(d.kind==='glory')help='消耗 4 气，夺取本回合行动权并对原回合主造成 2 点伤害。'
     list=[[yes,[true]],[d.kind==='curtain'?'保持进攻':'放弃',[false]]]
   }else if(d.kind==='ftg'){
     title='飞雷神 · 拦截'
@@ -452,6 +508,7 @@ function promptChoice(d){
     if(picks.at(-1)>=0)list.push(['剩余段数攻击同一人',Array(4-picks.length).fill(picks.at(-1))])
   }else if(d.kind==='project'){
     title='投影技能'
+    help='消耗 1 气复制一个主动技能。副本可跨回合保留，按原消耗使用一次。'
     list=d.options.map(([id,path,name])=>[who(id)+' · '+name,[id,path]])
     list.push(['跳过投影',[-1,'']])
   }else if(d.kind==='forge'){
@@ -467,7 +524,10 @@ function promptChoice(d){
   dialog('decision',title,(help?`<p>${help}</p>`:'')+list.map(([label],i)=>btn('decide:'+i,esc(label))).join(''),'',false,true)
 }
 function pickBuff(d){
+  if(!game||d.floor!==game.floor||d.player_index!==game.seat)return
   reward=d
+  game.choosingRewards=true
+  phase('选择祝福')
   deadline=performance.now()+d.remaining*1000
   sound('reward')
   const choices=d.choices.map((b,i)=>btn('buff:'+i,`<i class="thumb" style="${crop(catalog.blessings[b.id])}"></i><b>${esc(b.name)}</b><small>${esc(b.desc)}</small>`,'reward')).join('')
@@ -475,16 +535,17 @@ function pickBuff(d){
 }
 function results(d,tower=false){
   delete sessionStorage.ajokeResume
-  if(game.save)delete localStorage.towerKey
+  if(tower)finishCheckpoint(d)
   const rec=d.match_record
   const list=Object.values(tower?d.stats:rec.player_stats)
   const m=player(game.seat)
   const won=tower?d.victory:d.winner_id===game.seat||(rec.winning_team_id && rec.winning_team_id===m?.team)
   const title=tower?(won?'尖塔通关':'挑战结束'):(won?'对战胜利':'对战结束')
-  const stats=list.map(s=>`<div class="endstat"><strong>${esc(s.player_name || s.char_name)}</strong><span>${s.win_count}</span><span>${number(s.total_damage_dealt??s.damage_dealt)}</span><span>${number(s.total_damage_taken??s.damage_taken)}</span><span>${number(s.total_healing??s.healing)}</span></div>`).join('')
+  const stats=list.map(s=>`<div class="endstat"><strong>${esc(s.player_name || s.char_name)}</strong><span>${s.win_count}</span><span>${Number(s.total_damage_dealt??s.damage_dealt)}</span><span>${Number(s.total_damage_taken??s.damage_taken)}</span><span>${Number(s.total_healing??s.healing)}</span></div>`).join('')
   const text=tower?`第 ${d.floor} 层`:`${rec.total_rounds} 回合　·　${rec.tiebreak_count} 次加赛　·　${rec.winning_team_id?'队 '+rec.winning_team_id:esc(who(d.winner_id))} 胜出`
   sound(won?'victory':'defeat')
   view('result',`<header>${back}<h1>${title}</h1>${btn('logs','战报')}</header>
+    ${d.save_error?'<div class="notice">'+esc(d.save_error)+'</div>':''}
     <div class="panel fill scroll"><h2>${text}</h2><hr><div class="endstat"><b>角色</b><b>胜场</b><b>伤害</b><b>承伤</b><b>治疗</b></div>${stats}</div>
     <div class="flex">${btn('home','返回主菜单','fill')}${btn('again',game.code?'返回联机大厅':'再来一局','gold fill')}</div>`,tower?'tower':'')
   cancelConnection()
@@ -500,6 +561,10 @@ function receive([type,d]){
     }
     case 'chat':chat.push(d.name+'　'+d.text);updateChat();if(modal!=='chat')toast(chat.at(-1));break
     case 'start':enterBattle(d);break
+    case 'superseded':goHome();toast('这次挑战已在其他页面打开');break
+    case 'resume_failed':
+      if(d.retryable||d.message==='座位仍在连接中，请稍后重试。'){lost();break}
+      goHome();dialog('expired','无法恢复对局',esc(d.message));break
     case 'error':
       if(room||game)toast(d.message)
       else{cancelConnection();closeDialog();toast(d.message)}
@@ -510,12 +575,25 @@ function receive([type,d]){
     case '11':reveal(d,false);break
     case '17':reveal(d,true);break
     case '12':effect(d);break
-    case '15':picks=[];promptChoice(d);break
+    case '14':
+      if(d.ticket!=null && d.ticket!==frame.ticket)break
+      if(!frame.decided?.includes(d.player_id)){
+        (frame.decided??=[]).push(d.player_id)
+        if(d.player_id===game?.seat && !game.choosingRewards)controls()
+      }
+      break
+    case '15':
+      deadline=performance.now()+d.remaining*1000
+      if(!sameDecision(d)){picks=[];promptChoice(d)}
+      break
     case '16':{
       const p=player(d.pid)
       if(p){
         p.control=d.mode;p.delegated=d.delegated
-        if(p.id===game.seat){closeDialog();controls()}
+        if(p.id===game.seat){
+          if(modal==='controls')closeDialog()
+          if(!modal&&!game.choosingRewards)controls()
+        }
       }
       break
     }
@@ -523,15 +601,28 @@ function receive([type,d]){
     case '41':toast(who(d.sender_id)+' · '+d.message);break
     case '40':results(d);break
     case '62':case '67':
+      reward=null
+      game.choosingRewards=!!d.choosing_rewards
+      deadline=0
       game.floor=d.floor;game.buffs=d.buffs_per_player;game.initial=0
       log(`第 ${d.floor} 层　${d.enemy_name}`)
-      if(type==='62'){closeDialog();toast('第 '+d.floor+' 层 · '+d.enemy_name)}
+      game.saveError=d.save_error
+      if(type==='62'){closeDialog();toast(game.saveError||'第 '+d.floor+' 层 · '+d.enemy_name)}
       if(d.floor===16)track('zeus')
       break
     case '63':pickBuff(d);break
-    case '64':log(who(d.player_index)+' 获得 '+d.buff.name);break
+    case '64':
+      if(d.player_index===game.seat){
+        reward=null;deadline=0
+        if(modal==='reward')closeDialog()
+        phase('等待队友选择祝福')
+      }
+      log(who(d.player_index)+' 获得 '+d.buff.name);break
     case '65':results(d,true);break
-    case '66':phase('通过第 '+d.floor+' 层');break
+    case '66':
+      game.choosingRewards=true
+      deadline=0
+      phase('通过第 '+d.floor+' 层');break
   }
 }
 function send(op,body={}){
@@ -558,7 +649,7 @@ async function connect(op,params){
   }
   if(ws!==socket)return
   const begin=()=>send(op,{nick,...params})
-  socket.onmessage=event=>receive(JSON.parse(event.data))
+  socket.onmessage=event=>{if(ws===socket)receive(JSON.parse(event.data))}
   socket.onclose=()=>{
     if(ws!==socket)return
     clearTimeout(reconnectTimer)
@@ -611,7 +702,7 @@ function command(action){
       break
     case 'settings':settings();break
     case 'menu':
-      dialog('menu','对战菜单',`<p>${game.code?'离开后本局将交由 AI 接管。':game.save?'离开后可以从当前层入口继续。':'离开后本局进度将丢失。'}计时不会暂停。</p>`,btn('settings','设置')+btn('home','退出对战')+btn('close','继续','gold'))
+      dialog('menu','对战菜单',`<p>${game.code?'离开后本局将交由 AI 接管。':game.save?esc(game.saveError||'离开后可以从当前层入口继续。'):'离开后本局进度将丢失。'}计时不会暂停。</p>`,btn('settings','设置')+btn('home','退出对战')+btn('close','继续','gold'))
       break
     case 'speed':
       pref.speed=pref.speed===1?1.5:pref.speed===1.5?2:1
@@ -694,17 +785,27 @@ function command(action){
         promptChoice(decision)
       }else submit(options[i],decision)
       break
-    case 'buff':send('reward',{id:reward.choices[i].id,floor:reward.floor});closeDialog();phase('等待队友选择祝福');break
+    case 'buff':
+      if(!reward||reward.floor!==game.floor||!reward.choices[i])break
+      if(!send('reward',{id:reward.choices[i].id,floor:reward.floor}))break
+      reward=null;deadline=0
+      closeDialog();phase('等待队友选择祝福');break
   }
 }
-let hold
 root.addEventListener('pointerdown',event=>{
+  cancelHold()
   const button=event.target.closest('[data-do^="skill:"]')
-  if(!button)return
-  const s=frame.skills[button.dataset.do.split(':')[1]]
-  hold=setTimeout(()=>dialog('inspect',s.name,`<p>${esc(s.description)}</p><b>${esc(s.issue)}</b>`),480)
+  if(!button||modal||page!=='battle')return
+  const s=frame.skills?.[button.dataset.do.split(':')[1]]
+  if(!s)return
+  const current=frame
+  const timer=hold=setTimeout(()=>{
+    if(hold!==timer||frame!==current||modal||page!=='battle')return
+    dialog('inspect',s.name,`<p>${esc(s.description)}</p><b>${esc(s.issue)}</b>`)
+  },480)
 })
-for(const key of ['pointerup','pointercancel','pointermove'])root.addEventListener(key,()=>clearTimeout(hold))
+for(const key of ['pointerup','pointercancel','pointermove'])root.addEventListener(key,cancelHold)
+addEventListener('blur',cancelHold)
 root.addEventListener('click',event=>{
   const button=event.target.closest('button[data-do]')
   if(!button||button.disabled||(modal&&!overlay.contains(button)))return
