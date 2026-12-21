@@ -2,6 +2,8 @@
 extends Control
 
 const S = preload("res://ui/sky_theme.gd")
+const Cover = preload("res://ui/menu/cover_stage.gd")
+const ThemeButton = preload("res://ui/menu/rail_button.gd")
 const AUDIO_NAMES := {"music":"音乐", "effects":"音效", "ambience":"环境", "voice":"语音"}
 var _body: Panel
 var _tabs := HBoxContainer.new()
@@ -14,6 +16,7 @@ var _title: Label
 var _index := 0
 
 func _ready() -> void:
+	S.menu_gamepad(self)
 	S.backdrop(self,"res://assets/sky/atlas_land.png",Color("#657791"))
 	_back = S.button(self,"返回")
 	_back.name = "Back"
@@ -24,7 +27,7 @@ func _ready() -> void:
 	_body = S.frame(self,true)
 	_body.add_child(_tabs)
 	_tabs.add_theme_constant_override("separation",8)
-	for label in ["声音","对战与显示","联机房间"]:
+	for label in ["声音","对战与显示","联机房间","封面主题"]:
 		var idx := _tabs.get_child_count()
 		var b := S.button(_tabs,label)
 		b.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -40,6 +43,8 @@ func _ready() -> void:
 	resized.connect(_layout)
 	_layout()
 	_show_tab(0)
+	if not OS.has_feature("mobile"):
+		_tabs.get_child(0).grab_focus()
 
 func _layout() -> void:
 	var r := S.safe_area(size).grow(-22)
@@ -55,6 +60,7 @@ func _layout() -> void:
 
 func _show_tab(idx: int) -> void:
 	_index = idx
+	_tabs.get_child(3).focus_neighbor_bottom = NodePath("")
 	for i in _tabs.get_child_count():
 		S.tab(_tabs.get_child(i),i==idx,17)
 	for node in _page.get_children():
@@ -65,7 +71,44 @@ func _show_tab(idx: int) -> void:
 		0: _audio()
 		1: _play_settings()
 		2: _network()
+		3: _cover_settings()
 	S.reveal(_page,.15)
+
+func _cover_settings() -> void:
+	_help.text = "选择主题后自动保存。封面角色在每次启动时随机搭配。"
+	var row := HBoxContainer.new()
+	row.name = "CoverThemes"
+	row.add_theme_constant_override("separation",16)
+	row.custom_minimum_size.y = 250
+	_page.add_child(row)
+	var frame := AspectRatioContainer.new()
+	frame.ratio = 960.0/432.0
+	frame.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(frame)
+	var preview := Cover.new()
+	preview.name = "CoverPreview"
+	frame.add_child(preview)
+	var choices := VBoxContainer.new()
+	choices.custom_minimum_size.x = 156
+	choices.add_theme_constant_override("separation",6)
+	row.add_child(choices)
+	var group := ButtonGroup.new()
+	for i in Cover.Backdrop.THEME_NAMES.size():
+		var button := ThemeButton.new()
+		button.name = "Theme"+str(i)
+		button.configure(i,Cover.Backdrop.THEME_NAMES[i])
+		button.size_flags_vertical = SIZE_EXPAND_FILL
+		button.button_group = group
+		button.button_pressed = i==SettingsManager.menu_theme
+		choices.add_child(button)
+		button.pressed.connect(func():
+			if SettingsManager.menu_theme==i: return
+			SettingsManager.menu_theme = i
+			SettingsManager.save_settings()
+			preview.show_theme(i))
+		if i==0:
+			button.focus_neighbor_top = button.get_path_to(_tabs.get_child(3))
+			_tabs.get_child(3).focus_neighbor_bottom = _tabs.get_child(3).get_path_to(button)
 
 func _row(title: String) -> HBoxContainer:
 	var row := HBoxContainer.new()
@@ -205,8 +248,15 @@ func _defaults() -> void:
 		2:
 			SettingsManager.server_address = ""
 			SettingsManager.room_limits = RoomTurns.DEFAULTS.duplicate()
+		3:
+			SettingsManager.menu_theme = 0
 	SettingsManager.save_settings()
 	_show_tab(_index)
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
+		_on_back()
 
 func _on_back() -> void:
 	SettingsManager.save_settings()

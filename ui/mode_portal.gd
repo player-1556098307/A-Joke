@@ -1,78 +1,139 @@
-## 模式入口保持完整热区，绘制的光带在场景上渐隐。
+## 热区始终固定。票面、印刷、徽记、双行字和票根相互独立。
 class_name ModePortal
 extends Button
 
 const S = preload("res://ui/sky_theme.gd")
-var title := ""
-var summary := ""
-var emblem: AtlasTexture
-var active := false
-var _charge := 0.0
-var _phase := 0.0
+const EMBLEMS = preload("res://assets/sky/menu/theme_seal.png")
+const PAPER := Color("#fae9c9")
+const INK := Color("#10232a")
+const VERMILION := Color("#bb361e")
+var active := false:
+	set(value):
+		if active == value: return
+		active = value
+		if is_node_ready(): _refresh()
+
+var _shadow := Control.new()
+var _ticket := Control.new()
+var _print := Control.new()
+var _stamp := TextureRect.new()
+var _stub := Control.new()
+var _heading: Label
+var _summary: Label
+var _lift := 0.0
+var _ink := INK
 
 func configure(index: int, caption: String, description: String) -> void:
-	title=caption
-	summary=description
-	emblem=S.seal(index)
-	texture_filter=TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	mouse_default_cursor_shape=CURSOR_POINTING_HAND
+	_stamp.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	focus_mode = FOCUS_NONE if OS.has_feature("mobile") else FOCUS_ALL
-	accessibility_name = title
-	for key in ["normal","hover","pressed","focus","hover_pressed"]:
+	accessibility_name = caption
+	accessibility_description = description
+	for key in ["normal","hover","pressed","focus","hover_pressed","disabled"]:
 		add_theme_stylebox_override(key,StyleBoxEmpty.new())
-	active=index==0
-	_charge=float(active)
+	_shadow.name = "Shadow"
+	_ticket.name = "Ticket"
+	_print.name = "Letterpress"
+	_stamp.name = "Emblem"
+	_stub.name = "Stub"
+	for layer in [_shadow,_ticket,_print,_stamp,_stub]:
+		layer.mouse_filter = MOUSE_FILTER_IGNORE
+		if layer in [_ticket,_shadow]:
+			add_child(layer)
+		else:
+			_ticket.add_child(layer)
+	_shadow.draw.connect(_draw_shadow)
+	_ticket.draw.connect(_draw_paper)
+	_print.draw.connect(_draw_ink)
+	_stub.draw.connect(_draw_stub)
+	var crest := AtlasTexture.new()
+	crest.atlas = EMBLEMS
+	crest.region = Rect2(168*index,0,144,136)
+	crest.filter_clip = true
+	_stamp.texture = crest
+	_stamp.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_stamp.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_heading = S.label(_ticket,caption,24,INK,900)
+	_heading.name = "Heading"
+	_heading.add_theme_font_override("font",S.font(900))
+	_summary = S.label(_ticket,description,13,INK,550)
+	_summary.name = "Description"
+	active = index==0
+	_lift = float(active)
+	resized.connect(_layout)
+	button_down.connect(_refresh)
+	button_up.connect(_refresh)
+	focus_entered.connect(_refresh)
+	focus_exited.connect(_refresh)
+	_refresh()
+
+func _layout() -> void:
+	for layer in [_shadow,_ticket,_print]:
+		layer.size = size
+	var w := size.x
+	var h := size.y
+	var icon := minf(w*.255,h*.78)
+	S.place(_stamp,w*.185-icon*.5,(h-icon)*.5,icon,icon)
+	S.place(_heading,w*.36,h*.115,w*.51,h*.45)
+	S.place(_summary,w*.36,h*.545,w*.51,h*.31)
+	S.place(_stub,w*.876,0,w*.124,h)
+	_refresh()
+
+func _has_point(point: Vector2) -> bool:
+	# 保留整块静态热区，也接受上浮后露出的票面上沿。
+	return Rect2(0,-7,size.x,size.y+7).has_point(point)
+
+func _refresh() -> void:
+	_ink = Color("#fff3d6") if active else INK
+	_stamp.self_modulate = _ink
+	_heading.add_theme_color_override("font_color",_ink)
+	_summary.add_theme_color_override("font_color",_ink)
+	for layer in [_shadow,_ticket,_print,_stub]:
+		layer.queue_redraw()
+	set_process(true)
 
 func _process(delta: float) -> void:
-	var target := float(active)
-	var old := _charge
-	_charge = lerpf(_charge,target,1.0-exp(-delta*15.0))
-	if absf(_charge-target)<.003 or SettingsManager.reduced_fx: _charge=target
-	var prev := int(_phase*30)
-	_phase += delta
-	if old!=_charge or (active and not SettingsManager.reduced_fx and prev!=int(_phase*30)):
-		queue_redraw()
+	var held := button_pressed
+	var target := .18 if held else float(active)
+	_lift = target if SettingsManager.reduced_fx else move_toward(_lift,target,delta*8.0)
+	_ticket.position.y = 0.0 if SettingsManager.reduced_fx else -7.0*_lift
+	_stub.position.x = size.x*.876 + (0.0 if SettingsManager.reduced_fx else 3.0*_lift)
+	if is_equal_approx(_lift,target):
+		set_process(false)
 
-func _draw() -> void:
-	if not emblem or size.x<20: return
-	var w := size.x
-	var y := size.y*.5
-	var a := _charge
-	var offset := a*8.0 if not SettingsManager.reduced_fx else 0.0
-	var lift := 1.5 if button_pressed else 0.0
-	draw_set_transform(Vector2(offset,lift))
-	var bar := PackedVector2Array([Vector2(30,y-26),Vector2(w-43,y-26),Vector2(w-4,y),Vector2(w-43,y+26),Vector2(30,y+26)])
-	var front := Color("#193c6999").lerp(Color("#ffecba"),a)
-	var back := Color("#14396128").lerp(Color("#efb95cce"),a)
-	if button_pressed: front=front.darkened(.15)
-	draw_polygon(bar,PackedColorArray([front,back,Color(back,0),back,front]))
-	for edge in [-1,1]:
-		var start := Vector2(45,y+edge*26)
-		var end := Vector2(w-42,start.y)
-		var line := PackedVector2Array([start,start.lerp(end,.48),end,Vector2(w-11,y+edge*5)])
-		draw_polyline_colors(line,PackedColorArray([Color(S.GOLD,.32+.64*a),Color(S.IVORY,.23+a*.71),Color(S.GOLD,.12+a*.76),Color(S.GOLD,0)]),1.15,true)
-	var center := Vector2(30,y)
-	var r := 25.0+a*4
-	draw_circle(center,r+3,Color("#05132ae0"),true,-1,true)
-	draw_circle(center,r+2,Color(S.GOLD,.5),false,1.15,true)
-	draw_texture_rect(emblem,Rect2(center-Vector2.ONE*r,Vector2.ONE*r*2),false)
-	var title_color := S.IVORY.lerp(Color("#132948"),a)
-	var small_color := Color("#c0d6eb").lerp(Color("#45361e"),a)
-	draw_string(S.font(800,true),Vector2(73,y+2),title,HORIZONTAL_ALIGNMENT_LEFT,w-127,22,title_color)
-	draw_string(S.font(550),Vector2(74,y+19),summary,HORIZONTAL_ALIGNMENT_LEFT,w-116,12,small_color)
-	var next:=Vector2(w-55+a*5,y)
-	var line_color:=S.GOLD.lerp(S.INK,a)
-	draw_polyline(PackedVector2Array([next+Vector2(-4,-5),next+Vector2(1,0),next+Vector2(-4,5)]),line_color,1.7,true)
-	if a>.05:
-		var angle := _phase*.65 if not SettingsManager.reduced_fx else 0.0
-		for i in 2:
-			var theta := angle+PI*i
-			draw_arc(center,r+5,theta,theta+1.45,24,Color(S.GOLD,a),1.15,true)
-			S.compass(self,center+Vector2.from_angle(theta)*(r+5),3.7,Color(S.IVORY,a))
-		if not SettingsManager.reduced_fx:
-			var k:=fmod(_phase*.45,1.0)
-			var x:=62+k*(w-114)
-			var shine:=Color(1,1,.96,.42*a*pow(sin(k*PI),3))
-			draw_polygon(PackedVector2Array([Vector2(x,y-25),Vector2(x+17,y-25),Vector2(x-1,y+25),Vector2(x-18,y+25)]),
-				PackedColorArray([shine,Color(shine,0),Color(shine,0),Color(shine,0)]))
-	draw_set_transform(Vector2.ZERO)
+func _corners(padding: float, cut: float) -> PackedVector2Array:
+	var a := padding
+	var b := size.x-padding
+	var c := size.y-padding
+	return PackedVector2Array([Vector2(a+10+cut,a),Vector2(b-cut,a),Vector2(b,a+cut),
+		Vector2(b-10,c-cut),Vector2(b-10-cut,c),Vector2(a+cut,c),Vector2(a,c-cut),Vector2(a+10,a+cut)])
+
+func _draw_shadow() -> void:
+	_shadow.draw_colored_polygon(_corners(0,6),Color("#091820"))
+
+func _draw_paper() -> void:
+	var fill := VERMILION if active else PAPER
+	_ticket.draw_colored_polygon(_corners(0,6),INK)
+	_ticket.draw_colored_polygon(_corners(2.5,6),fill.darkened(.16) if button_pressed else fill)
+
+func _draw_ink() -> void:
+	var line := _corners(7,2)
+	line.append(line[0])
+	_print.draw_polyline(line,Color(_ink,.82),1.05,true)
+	for i in 16:
+		var x := 11.0+4*i
+		_print.draw_line(Vector2(x, size.y-9),Vector2(x+26,9),Color(_ink,.105),.8,true)
+	if active and has_focus() and not OS.has_feature("mobile"):
+		_print.draw_line(Vector2(size.x*.325,3),Vector2(size.x*.78,3),Color("#ffd07e"),2.6,true)
+
+func _draw_stub() -> void:
+	var h := size.y
+	for i in range(8,int(h-9),6):
+		var p := Vector2(4-i*.122,i)
+		_stub.draw_line(p,p+Vector2(-.34,3),Color(_ink,.7),1.1,true)
+	var c := Vector2(_stub.size.x*.39,h*.5)
+	if active:
+		_stub.draw_colored_polygon(PackedVector2Array([c+Vector2(-4,-7),c+Vector2(5,0),c+Vector2(-4,7)]),_ink)
+	else:
+		for n in [-1,0,1]:
+			_stub.draw_line(c+Vector2(-3,n*4),c+Vector2(3,n*4),Color(_ink,.68),1.5,true)

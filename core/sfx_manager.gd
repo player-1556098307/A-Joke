@@ -135,6 +135,11 @@ func play(key: String, volume_scale: float = 1.0) -> void:
 func set_enabled(on: bool) -> void:
 	sfx_enabled = on
 
+func stop_audio() -> void:
+	for player in _players:
+		player.stop()
+		player.stream = null
+
 func _play(key: String, volume_scale: float = 1.0) -> void:
 	# 录制实机演示时 MovieWriter 使用 Dummy 驱动，仍需混入交互音效。
 	if not sfx_enabled or DisplayServer.get_name() == "headless" or OS.has_feature("dedicated_server"):

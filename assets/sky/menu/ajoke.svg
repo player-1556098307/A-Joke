@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1176" height="540" viewBox="0 0 392 180">
+  <defs>
+    <g id="type">
+      <path d="M0 98 28 3H63L90 98H60L56 80H32L27 98Z"/>
+      <path d="M94 3H157V66Q157 100 119 100H91L85 76H113Q127 76 127 62V28H94Z"/>
+      <circle cx="210" cy="51" r="49"/>
+      <path d="M264 3H293V39L315 3H349L316 49 348 98H313L293 63V98H264Z"/>
+      <path d="M351 3H421V27H380V40H415V61H380V75H421V98H351Z"/>
+    </g>
+  </defs>
+  <g transform="rotate(-6 196 90) translate(38 51) scale(.77) skewX(-8)" stroke-linejoin="round">
+    <use xlink:href="#type" fill="#10232a" stroke="#10232a" stroke-width="13" transform="translate(0 4)"/>
+    <use xlink:href="#type" fill="#fff0cf" stroke="#fff0cf" stroke-width="10"/>
+    <use xlink:href="#type" fill="#10232a"/>
+    <g fill="#fff0cf">
+      <circle cx="45" cy="40" r="12.5"/>
+      <path d="M40 47 34 68H56L50 47Z"/>
+      <path d="M149 53A24 24 0 0 1 111 86C131 89 145 75 149 53Z"/>
+      <path d="M172 51Q209 11 248 51Q209 91 172 51Z"/>
+      <path d="M298 50 332 12 310 49 331 87Z"/>
+      <path d="M361 74Q379 91 413 79Q391 104 370 89Z"/>
+    </g>
+    <g fill="#df4424">
+      <circle cx="45" cy="40" r="6.2"/>
+      <path d="M104 78 107 85 113 87 107 89 104 96 101 89 94 87 101 85Z"/>
+      <circle cx="210" cy="51" r="17"/>
+      <circle cx="299" cy="50" r="9" stroke="#fff0cf" stroke-width="3"/>
+      <path d="M388 89Q391 84 397 86L397 94Q396 99 391 99Q385 99 386 93Z"/>
+    </g>
+    <g fill="#10232a">
+      <circle cx="210" cy="51" r="9"/>
+      <circle cx="299" cy="50" r="3.2"/>
+      <path d="M377 82 379 89 381 84ZM403 81 405 85 407 80Z"/>
+    </g>
+    <circle cx="215" cy="46" r="3.8" fill="#fff0cf"/>
+    <path d="M294 48 284 29M294 54 284 72" stroke="#fff0cf" stroke-width="3.5" fill="none"/>
+    <g fill="none" stroke="#fff0cf" stroke-width="4">
+      <ellipse cx="278" cy="23" rx="7.4" ry="9" transform="rotate(-25 278 23)"/>
+      <ellipse cx="278" cy="79" rx="7.4" ry="9" transform="rotate(25 278 79)"/>
+    </g>
+  </g>
+</svg>

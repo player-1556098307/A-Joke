@@ -1,6 +1,15 @@
 # 多元宇宙交汇 · 游戏界面规范
 
-适用于经典对战、联机房间和慈悲尖塔。主菜单用天空城与星门交代世界观，战场把中间区域留给角色和决策。界面以 960 × 540 横屏逻辑像素为基准，向两侧或上下扩展，使用安全区内的有效尺寸布局。
+适用于经典对战、联机房间和慈悲尖塔。界面以 960 × 540 横屏逻辑像素为基准，向两侧或上下扩展，使用安全区内的有效尺寸布局。查看[设计进度与编号](UI-拆解清单.md)或[全部结构白模](prototype/ui_map_prototype.html#overview)。
+
+## 原生启动、主菜单与封面主题
+
+- [M01 启动与进入](prototype/ui_map_prototype.html#M01) 使用青蓝天空、暖白云层和金色日轮，中央为朱红票根、象牙票纸及三枚手势印记。明亮配色只用于启动页。以 960 × 540 为构图基准，票根打孔线距中心各 248 个单位，字标与主菜单共用原稿。首次进入时由 [启动过渡](ui/menu/boot_ticket.gd) 对齐字标，简化特效时直接进入。返回主页不重播。
+
+- [M02 主菜单](prototype/ui_map_prototype.html#M02) 使用两侧半身对峙、中央 AJOKE 字标和底部横排三张票券。构成主义几何与赛璐璐人物用于封面。默认底色为墨青 `#10232A`，票纸为 `#FAE9C9`，选中面为朱红 `#BB361E`。底影、票面、印刷、徽记、文字和票根分层，子层不接收点击。
+- [M03 设置](prototype/ui_map_prototype.html#M03) 保留原生设置页样式，第四个页签为 [M08 封面主题](prototype/ui_map_prototype.html#M08)。左侧实时预览、右侧四选一。切换只影响背景，选择自动保存。返回沿用同一对角色。
+- 角色是八张独立透明图，手臂、眼睑和身体共享换边方向。先核对肩、肘、腕和掌背，再试两侧配对。简化特效时停用循环与换景过渡。桌面 [M09 退出确认](prototype/ui_map_prototype.html#M09) 默认选中取消，遮罩拦截下层输入。
+- 独立网页保留原有布局和 [M07 网页设置](prototype/ui_map_prototype.html#M07)。下文的星图材质、金色主操作和组件规范仍用于选人、房间、战斗等原有页面。
 
 ## 视觉参考如何落地
 
@@ -8,7 +17,7 @@
 | --- | --- | --- |
 | 视觉层级与邻近原则 | 同一目标的头像、名字、阵营和生命放在一起。主要行动用金色，筛选用带下划线的页签，返回与取消用文字操作。[NN/g 邻近原则](https://www.nngroup.com/articles/gestalt-proximity/) | 一眼能区分选人、选筛选条件和确认出战。不要同时出现两个同等强度的出战按钮。 |
 | 渐进披露 | 选人先给 Q 版、属性和技能。立绘单独展开，长按技能看详情，战报按需打开。[NN/g 渐进披露](https://www.nngroup.com/articles/progressive-disclosure/) | 关闭立绘后继续看原来的技能位置。战报关闭时让出战场。 |
-| 关联的导航层级 | 参考[《碧蓝幻想 Relink》菜单](https://relink.granbluefantasy.jp/en/manual/detail?s=main_menu)中导航与角色资料的关系。主入口用三枚专属徽章，子页面复用星图材质与切角。 | 只保留经典、联机、尖塔。房间中的座位按钮要能从外观辨认玩家、AI、空位和可执行的操作。 |
+| 关联的导航层级 | 参考[《碧蓝幻想 Relink》菜单](https://relink.granbluefantasy.jp/en/manual/detail?s=main_menu)中导航与角色资料的关系。主入口用拳头、电话和尖塔徽记区分模式，子页面复用星图材质与切角。 | 只保留经典、联机、尖塔。房间中的座位按钮要能从外观辨认玩家、AI、空位和可执行的操作。 |
 | 战况驱动的场景变化 | 借鉴[任天堂的 Stage Morph](https://www.nintendo.com/my/switch/aaab/index.html)和[云顶之弈对战局作出反馈的棋盘](https://teamfighttactics.leagueoflegends.com/en-us/news/game-updates/tft-fates-pass-and-more/)。统一透视，光线从离场一侧扫过，存活角色移动至新站位。 | 不出现独立台座、中央机械连杆或大圆盘。屏幕转换时角色和操作栏保持可见。 |
 | 环境与操作分层 | 参考 [Riot 对棋盘场景与特效的设计说明](https://teamfighttactics.leagueoflegends.com/en-us/news/dev/tft-reckoning-arenas-from-concept-to-life/)。远景集中在顶部和边缘，使用低对比度地面、脚下接触阴影和高对比度名牌。 | 八人时姓名、生命条、手势按钮没有交叠。瞄准时保留合法目标标记和连线。 |
 

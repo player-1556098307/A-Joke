@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1920" height="1080" viewBox="0 0 960 540">
+  <title>AJOKE · 入场券</title>
+  <defs>
+    <linearGradient id="sun" x2=".27" y2="1">
+      <stop stop-color="#fff2a9"/><stop offset=".64" stop-color="#ffb751"/><stop offset="1" stop-color="#ff8746"/>
+    </linearGradient>
+    <linearGradient id="stock" x2=".21" y2="1">
+      <stop stop-color="#fff1ce"/><stop offset=".42" stop-color="#fff8de"/><stop offset="1" stop-color="#ffe3b8"/>
+    </linearGradient>
+    <pattern id="dot" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(30)">
+      <circle cx="2" cy="2" r=".87" fill="#07181f"/>
+    </pattern>
+    <pattern id="line" width="4.6" height="4.6" patternUnits="userSpaceOnUse" patternTransform="rotate(28)">
+      <path d="M1 0v5" stroke="#0f222a" stroke-width="1.25"/>
+    </pattern>
+    <path id="star" d="M0-10 1.8-2 8 0 1.8 2 0 10-1.8 2-8 0-1.8-2Z"/>
+    <g id="spark">
+      <use xlink:href="#star" fill="#ffedc6"/>
+      <circle r="11" fill="none" stroke="#ffce8c" stroke-width=".5"/>
+    </g>
+    <g id="ticks" stroke="#fff3cc" fill="none">
+      <circle r="209" stroke-width=".9"/>
+      <circle r="199" stroke-width="4.8" stroke-dasharray=".88 6.934"/>
+      <circle r="187" stroke-width="1.3"/>
+      <path d="M0-177V-215M0 177V215M-177 0H-215M177 0H215" stroke-width="1"/>
+    </g>
+    <g id="wedge">
+      <path d="M-12 431 366 277-10 463Z" fill="#ff6742"/>
+      <path d="M-10 449 364 280-10 466Z" fill="url(#line)" opacity=".32"/>
+      <path d="M-20 397 402 262-20 426Z" fill="#fff9d9"/>
+      <path d="M37 504 396 302 58 484Z" fill="#fffdef"/>
+      <path d="M101 473 264 380 194 414Z" fill="#ff8e4d"/>
+    </g>
+    <g id="skyMarks" fill="#fff9d7">
+      <use xlink:href="#star" transform="translate(123 158) scale(1.05)"/>
+      <use xlink:href="#star" transform="translate(241 61) scale(.44)"/>
+      <use xlink:href="#star" transform="translate(282 119) scale(.65)"/>
+      <use xlink:href="#star" transform="translate(571 39) scale(.68)"/>
+      <use xlink:href="#star" transform="translate(727 97) scale(.38)"/>
+      <use xlink:href="#star" transform="translate(898 234) scale(.8)"/>
+      <circle cx="77" cy="125" r="1.1"/><circle cx="181" cy="77" r="1.2"/><circle cx="152" cy="149" r="1"/>
+      <circle cx="268" cy="133" r="1.3"/><circle cx="385" cy="34" r="1.25"/><circle cx="554" cy="52" r="1.2"/>
+      <circle cx="494" cy="27" r=".8"/><circle cx="605" cy="12" r="1.5"/><circle cx="687" cy="76" r="1.25"/>
+      <circle cx="850" cy="221" r="1.5"/><circle cx="939" cy="248" r="1"/>
+      <path d="M112 153 293 79 128 151Z" opacity=".74"/>
+    </g>
+    <path id="ticket" d="M-310-111H-258a10 10 0 0 0 20 0H238a10 10 0 0 0 20 0H310a17 17 0 0 0 17 17V-17a17 17 0 0 0 0 34V94a17 17 0 0 0-17 17H258a10 10 0 0 0-20 0H-238a10 10 0 0 0-20 0H-310a17 17 0 0 0-17-17V17a17 17 0 0 0 0-34V-94a17 17 0 0 0 17-17Z"/>
+    <path id="side" d="M257-102H304Q307-90 318-88V-23Q294 0 318 23V88Q307 90 304 102H257Z"/>
+    <clipPath id="radialCut"><use xlink:href="#side"/></clipPath>
+    <g id="stub">
+      <use xlink:href="#side" fill="#ed512b"/>
+      <g clip-path="url(#radialCut)">
+        <path d="M327 0 250-15V16ZM327 0 250-63V-42ZM327 0 258-110H284ZM327 0 298-111H315ZM327 0 250 63V42ZM327 0 258 110H284ZM327 0 298 111H315Z" fill="#ffdfa7"/>
+        <path d="M327 0 255-30M327 0 246-89M327 0 287-111M327 0 255 30M327 0 246 89M327 0 287 111" fill="none" stroke="#ffdfa7" stroke-width="2"/>
+        <use xlink:href="#side" fill="url(#dot)" opacity=".39"/>
+        <circle cx="327" r="26.5" fill="#b93922" stroke="#ffe7bb" stroke-width="1.7"/>
+        <path d="M257-103v206" stroke="#922820" stroke-width="5"/>
+      </g>
+      <path d="M248-92V94" fill="none" stroke="#10232a" stroke-width="4.2" stroke-dasharray=".1 10.2" stroke-linecap="round"/>
+      <use xlink:href="#side" fill="none" stroke="#ba381c" stroke-width="1.4"/>
+    </g>
+    <g id="fan">
+      <path d="M-231-96h37a37 37 0 0 1-37 37Z" fill="#d94725"/>
+      <path d="M-231-96l35 3-1 5ZM-231-96l32 13-3 5ZM-231-96l25 24-5 4ZM-231-96l15 31-6 2ZM-231-96l5 35h-5Z" fill="#ffeac6"/>
+      <path d="M-191-96a40 40 0 0 1-40 40" fill="none" stroke="#ae391e" stroke-width=".85"/>
+    </g>
+    <g id="border">
+      <path d="M-230-97H230V97H-230Z" fill="none" stroke="#ab361e" stroke-width="1.4"/>
+      <path d="M-237-103H237V103H-237Z" fill="none" stroke="#b73d21" stroke-width="1"/>
+      <use xlink:href="#fan"/><use xlink:href="#fan" transform="scale(-1 1)"/>
+      <use xlink:href="#fan" transform="scale(1 -1)"/><use xlink:href="#fan" transform="scale(-1 -1)"/>
+    </g>
+    <g id="rosette" fill="none" stroke="#cc6638" stroke-width=".88">
+      <ellipse rx="186" ry="54"/><ellipse rx="186" ry="54" transform="rotate(3)"/>
+      <ellipse rx="186" ry="54" transform="rotate(-3)"/><ellipse rx="186" ry="54" transform="rotate(6)"/>
+      <ellipse rx="186" ry="54" transform="rotate(-6)"/>
+    </g>
+    <g id="rock">
+      <path d="M10 27V15l5-4 5 1 5-4 6 1 5 3 6-1 5 4 1 11-4 9-6 6v8H19v-9L8 29Z"/>
+      <path d="M19 12v14l6 2 4-3V10m0 15 6 2 4-3-1-12m1 12 5 1 4-2M45 36l-8-10H24l-3 4 3 4 9 1 2 4M9 23l6 4 4-1M18 42h21" fill="none" stroke="#ffebc6" stroke-width="2.3"/>
+    </g>
+    <g id="shears">
+      <path d="M15 46 9 33l2-9 4-2h5L15 6q3-7 8-2l7 16L41 3q7-1 6 5L35 28l6 3 1 9-5 7v5H16Z"/>
+      <path d="m10 26 4 8 4 1 4-4-3-9m3 9 5 2 4-5-6-6h-6m22 10-13-3-6 6 3 4 8-1-1 6M15 46h22" fill="none" stroke="#ffebc6" stroke-width="2.25"/>
+    </g>
+    <g id="paper">
+      <path d="M15 47 6 34 1 21q1-6 6-3l8 12L10 9q1-6 6-3l7 19-1-22q3-5 7 0l2 22 5-18q5-4 7 2l-3 22 10-7q7-2 4 5L39 47v5H15Z"/>
+      <path d="M16 35q9-7 21-3M31 43q0-6 9-12M14 46h26" fill="none" stroke="#ffebc6" stroke-width="2.5"/>
+    </g>
+    <g id="line-end">
+      <path d="M-177 64H-100M-160 60H-106M-160 68H-106" stroke="#a83c23" fill="none"/>
+      <path d="M-103 64l6-4 6 4-6 4Z" fill="#bb3b23"/>
+      <use xlink:href="#star" transform="translate(-178 64) scale(.87)" fill="#ae351d"/>
+    </g>
+    <filter id="grain" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".65" numOctaves="3" seed="48" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+  </defs>
+  <image xlink:href="M01-sky.png" width="960" height="540" preserveAspectRatio="xMidYMid slice"/>
+  <use xlink:href="#wedge"/>
+  <use xlink:href="#wedge" transform="rotate(180 480 270)"/>
+  <g transform="translate(480 270)">
+    <use xlink:href="#ticks" transform="rotate(-6)" opacity=".9"/>
+    <circle r="163" fill="url(#sun)" stroke="#fff9da" stroke-width="3"/>
+    <circle r="162" fill="url(#dot)" opacity=".105"/>
+    <ellipse rx="365" ry="147" fill="none" stroke="#fff8d7" stroke-width="1.1" transform="rotate(-30)" opacity=".83"/>
+    <ellipse rx="358" ry="142" fill="none" stroke="#fff9dc" stroke-width=".95" stroke-dasharray="1.4 5" transform="rotate(-30)" opacity=".8"/>
+    <use xlink:href="#spark" transform="rotate(-6) translate(0 -209) scale(1.22)"/>
+    <use xlink:href="#spark" transform="rotate(-6) translate(0 209) scale(.9)"/>
+  </g>
+  <use xlink:href="#skyMarks"/>
+  <use xlink:href="#skyMarks" transform="rotate(180 480 270)"/>
+  <g transform="translate(480 270) rotate(-6)">
+    <use xlink:href="#ticket" transform="translate(0 8)" stroke="#10232a" stroke-width="5" fill="#17394b"/>
+    <use xlink:href="#ticket" fill="url(#stock)" stroke="#10232a" stroke-width="4"/>
+    <g opacity=".27">
+      <use xlink:href="#rosette" transform="translate(0 -14)"/>
+      <use xlink:href="#rosette" transform="translate(0 -14) scale(.94 1.1)"/>
+    </g>
+    <use xlink:href="#stub"/><use xlink:href="#stub" transform="scale(-1 1)"/>
+    <use xlink:href="#border"/>
+    <g fill="#b9341d">
+      <use xlink:href="#star" transform="translate(-214 0) scale(.92)"/>
+      <use xlink:href="#star" transform="translate(214 0) scale(.92)"/>
+      <use xlink:href="#line-end"/><use xlink:href="#line-end" transform="scale(-1 1)"/>
+      <use xlink:href="#rock" transform="translate(-81 42) scale(.74)"/>
+      <use xlink:href="#shears" transform="translate(-19 42) scale(.74)"/>
+      <use xlink:href="#paper" transform="translate(39 43) scale(.74)"/>
+      <path d="M-36 64l5-4 5 4-5 4ZM27 64l5-4 5 4-5 4Z"/>
+    </g>
+  </g>
+  <image xlink:href="../../assets/sky/menu/ajoke.svg" x="239" y="136" width="478" height="219.49"/>
+  <rect width="960" height="540" opacity=".06" filter="url(#grain)" style="mix-blend-mode:soft-light"/>
+</svg>

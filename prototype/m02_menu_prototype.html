@@ -1,0 +1,282 @@
+<!doctype html>
+<!-- M02 现行分区与早期草案。早期布局编号与四种背景主题无关。 -->
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AJOKE · M02 主菜单尺寸与早期布局</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6f6;color:#222;font:14px/1.4 "Microsoft YaHei UI","PingFang SC",sans-serif}
+button,select{font:inherit;color:inherit;background:white;border:1px solid #aaa;cursor:pointer;padding:6px 11px}
+a{color:inherit;text-underline-offset:3px}
+button:hover,select:hover{background:#eee}
+:focus-visible{outline:2px solid #111;outline-offset:2px}
+h1,h2,p,figure{margin:0}h1{font-size:18px}h2{font-size:15px}
+header,header div,label,figcaption,footer,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #ccc;padding:10px 2vw;background:#fff}
+header div{gap:18px}label{gap:7px}
+.help,#readout{color:#505050;font-size:13px}
+main{display:grid;gap:15px 26px;margin:12px auto 68px;max-width:96vw;grid-template-columns:repeat(2,minmax(0,1fr))}
+main.single{grid-template-columns:1fr}
+figcaption{height:30px;justify-content:space-between;margin-bottom:5px}
+figcaption button{background:none;border:0;padding:3px 0;font-size:13px;text-decoration:underline;text-underline-offset:3px}
+figcaption span{font-weight:400;color:#666;margin-left:11px;font-size:12px}
+.screen{position:relative;container-type:inline-size;width:100%;aspect-ratio:var(--w)/var(--h);background:white;outline:1px solid #777}
+.slot{position:absolute;padding:0;display:flex;align-items:center;justify-content:center;line-height:1.23;white-space:nowrap;font-size:clamp(9px,calc(17 * var(--unit)),24px)}
+.screen{--unit:calc(100cqw / var(--w))}
+button.slot{border:0}
+button.slot:after{content:"";position:absolute;inset:0;border:1px solid #333;pointer-events:none}
+.image{background-color:#ededed;background-image:linear-gradient(to bottom right,transparent calc(50% - .55px),#c2c2c2 50%,transparent calc(50% + .55px)),linear-gradient(to top right,transparent calc(50% - .55px),#c2c2c2 50%,transparent calc(50% + .55px));color:#555;border:1px dashed #989898}
+.image span{padding:2px 5px;background:#ededed}
+.logo{font-size:clamp(11px,calc(20 * var(--unit)),30px);color:#222}
+.brand,.version,.seal{font-size:clamp(8px,calc(14 * var(--unit)),22px)}
+.seal span{padding:0 1px}
+.version{justify-content:start;color:#555}
+.copy{flex-direction:column;align-items:flex-start;gap:calc(4 * var(--unit));font-size:clamp(11px,calc(21 * var(--unit)),32px);font-weight:600}
+.copy small{font-weight:400;font-size:clamp(8px,calc(15 * var(--unit)),21px)}
+.art{border-width:0 0 1px}
+.screen[data-layout=live] .slot{font-size:calc(17 * var(--unit))}
+.screen[data-layout=live] .slot.copy{font-size:calc(21 * var(--unit))}
+.screen[data-layout=live] .slot.copy small{font-size:calc(14 * var(--unit))}
+.screen[data-layout=live] .slot.seal{font-size:calc(14 * var(--unit))}
+.screen[data-layout=live] .slot.stub{border-left:1px dashed #777;font-size:calc(13 * var(--unit))}
+.screen[data-layout=live] .slot.logo{color:#111;font:bold 3.5cqw/1 Arial,sans-serif;letter-spacing:.06em}
+.dock-strip{background:#f1f2f1;border-top:1px solid #aaa}
+.screen .image.cast{background-color:#e4e5e4;white-space:normal;text-align:center}
+.screen .image.cast span{padding:3px 6px}
+@media(max-width:480px){nav{max-width:100%;flex-wrap:wrap}nav button{padding:5px 7px;min-width:22px}footer{position:static}main{margin-bottom:18px}}
+@container (max-width:465px){
+ .seal span{display:none}
+ .logo{font-size:clamp(8px,calc(24 * var(--unit)),11px)}
+ .logo span{padding:0 1px}
+}
+.screen .picked{outline:2px solid #111;outline-offset:-2px}
+.screen button:active{background:#ddd}
+footer{background:#fff;border-top:1px solid #bbb;padding:9px 2vw;position:fixed;bottom:0;left:0;right:0;display:grid;grid-template-columns:1fr auto 1fr;gap:12px}
+nav{gap:3px;flex-wrap:nowrap;justify-content:center}
+nav button{padding:6px 10px;min-width:32px}
+nav button[aria-pressed=true]{color:#fff;background:#333}
+#links{text-align:right;font-size:13px}
+#readout{font-variant-numeric:tabular-nums}
+@media(max-width:1000px){
+ header div{gap:10px}.help{display:none}
+ footer{display:flex;justify-content:space-between;gap:7px}
+ #readout{order:3;width:100%;text-align:center;font-size:12px}
+}
+@media(max-width:840px){
+ main{grid-template-columns:1fr;margin-bottom:112px}header{gap:8px}header,footer{padding:8px 3vw}h1{font-size:16px}
+ label,select,header div{font-size:12px}select{padding:6px}
+ figcaption span{display:none}footer{justify-content:center}#links{display:none}
+ .brand,.version,.seal,.copy small{font-size:calc(16 * var(--unit))}
+ .slot.copy{font-size:calc(22 * var(--unit))}.slot.tool{font-size:calc(18 * var(--unit))}
+ .image span{padding:0 1px}
+}
+@media(max-height:520px) and (orientation:landscape){
+ header{padding:4px 2vw}footer{position:static}main{margin-bottom:12px}
+}
+@media print{header,footer,figcaption button{display:none}main{width:100%!important;max-width:100%;margin:0;gap:12px;grid-template-columns:repeat(2,1fr)}body{print-color-adjust:exact;background:white}}
+</style>
+<header>
+  <div><h1><a href="ui_map_prototype.html#M02">M02</a>　主菜单布局白模</h1><span class="help">点击分区查看坐标。历史布局编号与背景名称无关。</span></div>
+ <div>
+  <label>平台<select id="platform"><option value="desktop">桌面</option><option value="android">安卓</option><option value="web">网页</option></select></label>
+  <label>画幅<select id="ratio"><option value="16">16∶9　960 × 540</option><option value="10">16∶10　960 × 600</option><option value="20">20∶9　1200 × 540</option><option value="21">21∶9　1260 × 540</option><option value="4">4∶3　960 × 720</option></select></label>
+ </div>
+</header>
+<main></main>
+<footer>
+ <output id="readout">选取任一按钮或图片可查看分区。坐标从画面左上角起算。</output>
+ <nav aria-label="方案切换">
+  <button id="prev" aria-label="上一个布局">←</button>
+  <button data-view="live">现行</button>
+  <button data-view="all">早期四版</button>
+  <button data-view="A">A</button><button data-view="B">B</button><button data-view="C">C</button><button data-view="D">D</button>
+  <button id="next" aria-label="下一个布局">→</button>
+ </nav>
+  <div id="links"><a href="ui_map_prototype.html#M08">封面主题 ↗</a> · <a href="ui_map_prototype.html#overview">全部白模 ↗</a></div>
+</footer>
+<script>
+const $=q=>document.querySelector(q)
+const modes=[
+ ['经典对战','1–7 名 AI 对手','C01'],
+ ['联机对战','自由混战 / 2 对 2','N01'],
+ ['慈悲尖塔','单人或组队闯关','T01']
+]
+const names={A:'左侧竖排',B:'底部横排',C:'中间竖排',D:'三图并列'}
+const ids=Object.keys(names)
+const dims={16:[960,540],10:[960,600],20:[1200,540],21:[1260,540],4:[960,720]}
+const url=new URL(location.href)
+const variant=url.searchParams.get('variant')
+let view=ids.includes(variant)||variant==='all'?variant:'live'
+for(const field of ['ratio','platform']){
+ const input=$('#'+field),v=url.searchParams.get(field)
+ if([...input.options].some(opt=>opt.value===v))input.value=v
+ input.onchange=()=>update(view)
+}
+let W,H
+const R=Math.round
+function slot(parent,kind,name,x,y,w,h,text='',target=''){
+ const tag=kind==='mode'||kind==='tool'?'button':'div'
+ const el=document.createElement(tag)
+ x=R(x);y=R(y);w=R(w);h=R(h)
+ const pw=Number(parent.dataset.w), ph=Number(parent.dataset.h)
+ const left=Number(parent.dataset.x||0)+x,top=Number(parent.dataset.y||0)+y
+ Object.assign(el.dataset,{name,x:left,y:top,w,h,target})
+ el.className='slot '+kind
+ el.style.cssText='left:'+x/pw*100+'%;top:'+y/ph*100+'%;width:'+w/pw*100+'%;height:'+h/ph*100+'%'
+ if(text)el.innerHTML=kind.includes('image')?'<span>'+text+'</span>':text
+ if(tag==='button')el.setAttribute('aria-label',name)
+ parent.append(el)
+ return el
+}
+function logo(panel,x,y,w,h){
+ slot(panel,'image logo','标题图',x,y,w,h,'早期标题图')
+ slot(panel,'brand','英文名',x,y+h,w,28,'AJOKE')
+}
+function imageBox(panel,x,y,w,h,label='主画面'){
+ slot(panel,'image',label,x,y,w,h,label)
+}
+function entry(panel,i,x,y,w,h,artHeight=0){
+ const [title,sub,id]=modes[i]
+ const btn=slot(panel,'mode',title,x,y,w,h,'',id)
+ if(artHeight)slot(btn,'image art',title+'图',0,0,w,artHeight,'模式图 '+(i+1))
+ const icon=R(Math.min(56,(h-artHeight)*.7))
+ const pad=Math.max(10,R((w-228)/2))
+ slot(btn,'image seal',title+'徽章',pad,artHeight+(h-artHeight-icon)/2,icon,icon,'徽章')
+ slot(btn,'copy',title+'文字',pad+icon+14,artHeight,w-pad-icon-19,h-artHeight,title+'<small>'+sub+'</small>')
+}
+function tools(panel,x,y){
+ const platform=$('#platform').value
+ const list=platform==='web'?[['全屏',''],['设置','M07']]:platform==='android'?[['设置','M03']]:[['设置','M03'],['退出','']]
+ list.forEach(([title,id],i)=>slot(panel,'tool',title,x-(list.length-i)*72+8,y,64,46,title,id))
+}
+function live(p){
+ const platform=$('#platform').value
+ if(platform==='web'){
+  layoutA(p)
+  slot(p,'version','版本号',24,H-34,150,25,'v2.0 / Web')
+  return
+ }
+ const art=H-108,scale=art/432
+ const width=Math.min(1040,W*.88),pitch=width/3,left=(W-width)/2,end=left+width
+ const logoScale=Math.min(scale,W/944)
+ const side=Math.max(206,(W-388*logoScale)*.5)
+ slot(p,'image','动态背景',0,0,W,art)
+ slot(p,'image cast','左侧角色活动区',0,0,side,art-25,'左侧半身角色')
+ slot(p,'image cast','右侧角色活动区',W-side,0,side,art-25,'右侧半身角色')
+ slot(p,'image logo','字标外框',W/2-196*logoScale,113*scale-90*logoScale,392*logoScale,180*logoScale,'AJOKE')
+ slot(p,'image','左手势活动区',W/2-212*scale,art*.63,164*scale,art*.23,'手势')
+ slot(p,'image','右手势活动区',W/2+48*scale,art*.63,164*scale,art*.23,'手势')
+ slot(p,'dock-strip','系统操作带',0,art,W,108)
+ modes.forEach(([title,sub,target],i)=>{
+  const w=R(pitch-3),icon=R(Math.min(w*.255,86*.78))
+  const b=slot(p,'mode',title,left+pitch*i,H-131,w,86,'',target)
+  slot(b,'image seal',title+'徽记',w*.185-icon/2,(86-icon)/2,icon,icon,'徽记')
+  slot(b,'copy',title+'文字',w*.36,9,w*.51,65,title+'<small>'+sub+'</small>')
+  slot(b,'stub',title+'票根',w*.876,0,w*.124,86,'›')
+ })
+ slot(p,'tool','设置',end-(platform==='desktop'?198:99),H-45,98,45,'设置','M03')
+ if(platform==='desktop')slot(p,'tool','退出',end-99,H-45,98,45,'退出','M09')
+}
+function layoutA(p){
+ const x=R(W*.045),y=R((H-420)/2),w=R(Math.min(360,W*.34))
+ logo(p,x,y,w,130)
+ modes.forEach((m,i)=>entry(p,i,x,y+180+i*82,w,70))
+ imageBox(p,x+w+32,82,W-x-w-56,H-106)
+ tools(p,W-24,20)
+}
+function layoutB(p){
+ logo(p,(W-344)/2,16,344,84)
+ imageBox(p,24,138,W-48,H-274)
+ const w=R((W-80)/3)
+ modes.forEach((m,i)=>entry(p,i,24+i*(w+16),H-122,w,82))
+ tools(p,W-24,20)
+}
+function layoutC(p){
+ const w=320,x=(W-w)/2,y=R((H-480)/2)
+ imageBox(p,22,22,x-42,H-66,'左侧画面')
+ imageBox(p,x+w+20,22,x-42,H-66,'右侧画面')
+ logo(p,x,y,w,125)
+ modes.forEach((m,i)=>entry(p,i,x,y+173+i*80,w,68))
+ tools(p,W/2+($('#platform').value==='android'?32:68),y+425)
+}
+function layoutD(p){
+ logo(p,24,16,280,68)
+ const w=R((W-80)/3)
+ modes.forEach((m,i)=>entry(p,i,24+i*(w+16),124,w,H-166,H-250))
+ tools(p,W-24,25)
+}
+function inspect(panel,event){
+ const clicked=event.target.closest('.slot')
+ if(!clicked)return
+ const button=clicked.closest('button')
+ const part=button&&!clicked.classList.contains('image')&&!clicked.classList.contains('stub')?button:clicked
+ const {name,x,y,w,h}=part.dataset
+ const target=button?.dataset.target
+ const links={C01:'经典选人',N01:'联机大厅',T01:'尖塔组队',M03:'系统设置',M07:'网页设置',M09:'退出确认'}
+ $('.picked')?.classList.remove('picked')
+ part.classList.add('picked')
+ const read=$('#readout')
+ read.textContent=(panel.dataset.layout==='live'?'现行':panel.dataset.layout)+' · '+name+'　X '+x+'　Y '+y+'　'+w+' × '+h
+ if(target){
+   const a=document.createElement('a');a.href='ui_map_prototype.html#'+target;a.target='_blank'
+   a.textContent=' → '+target+' '+links[target]
+   read.append(a)
+ }else if(button) read.append('　仅占位')
+}
+function fit(){
+ const wide=innerWidth>840
+ const cols=view==='all'&&wide?2:1
+ const lines=view==='all'&&wide?2:1
+ const avail=innerHeight-$('header').offsetHeight-$('footer').offsetHeight-36
+ const frameHeight=Math.max(wide&&lines===2?255:320,(avail-(lines-1)*15)/lines-35)
+ $('main').style.width=(frameHeight*W/H*cols+(cols-1)*26)+'px'
+}
+function draw(){
+ ;[W,H]=dims[$('#ratio').value]
+ const main=$('main')
+ main.replaceChildren()
+ main.classList.toggle('single',view!=='all')
+ for(const id of (view==='all'?ids:[view])){
+  const fig=document.createElement('figure')
+  const action=view==='all'?'单独查看':'早期方案对照'
+  const label=id==='live'?($('#platform').value==='web'?'独立网页 · 原布局示意':'现行 · 双人对峙 / 横排票券'):'早期布局 '+id+'　'+names[id]
+  fig.innerHTML='<figcaption><h2>'+label+'</h2><button>'+action+'</button></figcaption><div class="screen"></div>'
+  fig.querySelector('button').onclick=()=>update(view==='all'?id:'all')
+  const p=fig.querySelector('.screen')
+  Object.assign(p.dataset,{layout:id,w:W,h:H})
+  p.style.cssText='--w:'+W+';--h:'+H
+  const layouts={live,A:layoutA,B:layoutB,C:layoutC,D:layoutD}
+  layouts[id](p)
+  const version=$('#platform').value==='web'?'v2.0 / Web':'v2.0.0-dev'
+  if(id!=='live')slot(p,'version','版本号',24,H-34,150,25,version)
+  p.addEventListener('click',e=>inspect(p,e))
+  main.append(fig)
+ }
+ document.querySelectorAll('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(view===b.dataset.view)))
+ $('#readout').textContent=view==='live'?'点击分区查看尺寸。角色和手势为活动区示意。':'早期布局留档。点按可查看尺寸和入口去向。'
+ fit()
+}
+function update(next){
+ view=next
+ url.searchParams.set('variant',view)
+ url.searchParams.set('ratio',$('#ratio').value)
+ url.searchParams.set('platform',$('#platform').value)
+ try{history.replaceState(null,'',url)}catch{location.replace(url);return}
+ draw();window.scrollTo(0,0)
+}
+function step(offset){
+ const views=['live','all',...ids]
+ update(views[(views.indexOf(view)+offset+views.length)%views.length])
+}
+document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>update(b.dataset.view))
+$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1)
+window.addEventListener('keydown',e=>{
+ if(e.target.matches('select,input,textarea,[contenteditable]')||e.altKey||e.ctrlKey||e.metaKey)return
+ if(e.key==='Escape'&&view!=='all')update('all')
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();step(e.key==='ArrowLeft'?-1:1)}
+})
+window.addEventListener('resize',fit)
+draw()
+</script>
+</html>

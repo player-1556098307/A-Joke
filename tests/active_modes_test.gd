@@ -19,7 +19,7 @@ func _ready() -> void:
 	var active := ["BtnPvE","BtnPvP","BtnTower"]
 	check(home.MODES.size()==active.size(),"three modes only")
 	check(home.find_child("BtnHGW*",true,false)==null,"no retired entry")
-	for shape in [Vector2i(960,540),Vector2i(1200,540),Vector2i(960,720)]:
+	for shape in [Vector2i(960,540),Vector2i(1200,540),Vector2i(1260,540),Vector2i(960,600),Vector2i(960,720)]:
 		window.size = shape
 		await get_tree().process_frame
 		await get_tree().process_frame
@@ -33,7 +33,18 @@ func _ready() -> void:
 				check(not boxes.any(func(r): return r.intersects(rect)),"no overlap")
 				boxes.append(rect)
 			check(ResourceLoader.exists(home.MODES[i][4]),"registered mode scene")
+		for button in home._rail:
+			var r: Rect2 = button.get_global_rect()
+			check(window.get_visible_rect().encloses(r) and r.size.y>=44,"footer hit area "+button.name)
+			check(not boxes.any(func(other): return other.intersects(r)),"footer overlap "+button.name)
+			boxes.append(r)
+	for button in home._buttons:
+		for part in ["Shadow","Ticket/Letterpress","Ticket/Emblem","Ticket/Heading","Ticket/Description","Ticket/Stub"]:
+			var layer := button.get_node_or_null(part) as Control
+			check(layer!=null and layer.mouse_filter==Control.MOUSE_FILTER_IGNORE,"non-blocking "+part)
 	home.queue_free()
+	await get_tree().process_frame
+	await _check_menu_themes(window)
 	var roster = preload("res://scenes/character_select.tscn").instantiate()
 	window.add_child(roster)
 	await get_tree().process_frame
@@ -85,3 +96,57 @@ func _ready() -> void:
 	check(before_scroll>0 and before_scroll==long_list.scroll_vertical,"portrait preserves skill scroll position %d -> %d, height=%d, max=%d" % [before_scroll,long_list.scroll_vertical,long_list.size.y,long_list.get_v_scroll_bar().max_value])
 	print("PASS=%d FAIL=%d" % [passed,errors])
 	get_tree().quit(1 if errors else 0)
+
+func _check_menu_themes(window: SubViewport) -> void:
+	# 模拟从配置启动，不把测试选择写回用户目录。
+	var saved_theme := SettingsManager.menu_theme
+	var reduced := SettingsManager.reduced_fx
+	var pair := SceneManager.cover_pair.duplicate()
+	var cast = preload("res://ui/menu/cover_cast.gd")
+	check(pair.size()==2 and pair[0]!=pair[1],"two different players")
+	for id in cast.POOL:
+		check(ResourceLoader.exists("res://assets/sky/menu/cast/"+id+".png"),"independent art "+id)
+		var actor = cast.Actor.new()
+		actor.configure(id)
+		for left in [true,false]:
+			check(_hand_stays_on_side(actor,left),"forearm stays on its side "+id)
+		actor.free()
+	var subjects := ["Whale","Medusa","Astrolabe","Vault"]
+	for i in subjects.size():
+		SettingsManager.menu_theme = i
+		SettingsManager.reduced_fx = true
+		var menu = preload("res://scenes/main_menu.tscn").instantiate()
+		window.add_child(menu)
+		await get_tree().process_frame
+		var cover = menu.get_node("Cover")
+		check(not menu.find_child("Theme0",true,false),"themes only in settings")
+		check(cover.sky.get_node_or_null(subjects[i])!=null,"art for "+subjects[i])
+		check(not cover.sky.is_processing() and not cover.actors.is_processing(),"reduced effects "+subjects[i])
+		check(SceneManager.cover_pair==pair,"same pair after return")
+		menu.queue_free()
+		await get_tree().process_frame
+		var settings = preload("res://scenes/settings.tscn").instantiate()
+		window.add_child(settings)
+		settings._show_tab(3)
+		await get_tree().process_frame
+		var preview = settings.find_child("CoverPreview",true,false)
+		check(settings.find_child("Theme"+str(i),true,false).button_pressed,"selected theme "+subjects[i])
+		check(preview.sky.get_node_or_null(subjects[i])!=null,"matching preview "+subjects[i])
+		for slot in 2:
+			check(preview.actors.get_child(slot).name==pair[slot].to_pascal_case(),"preview player "+str(slot))
+		settings.queue_free()
+		await get_tree().process_frame
+	SettingsManager.menu_theme = saved_theme
+	SettingsManager.reduced_fx = reduced
+
+func _hand_stays_on_side(actor: Node2D, left: bool) -> bool:
+	var hand := actor.get_node("Shoulder/Forearm") as Polygon2D
+	for shape in [Vector2(550,247.5),Vector2(960,432),Vector2(960,600),Vector2(1260,432)]:
+		actor.fit(Rect2(Vector2.ZERO,shape),left)
+		for frame in 48:
+			actor.pose(frame*.16,left)
+			var xform: Transform2D = actor.transform*hand.get_parent().transform*hand.transform
+			for vertex in hand.polygon:
+				var point := xform*(vertex+hand.offset)
+				if (point.x<shape.x*.5)!=left: return false
+	return true

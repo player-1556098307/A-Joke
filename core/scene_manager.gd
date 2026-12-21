@@ -11,6 +11,8 @@ var last_hgw_config: Dictionary = {}
 var last_tower_config: Dictionary = {}
 ## 慈悲尖塔累计死亡次数（死亡对话用，神官会记住你死了几次）
 var tower_death_count: int = 0
+## 仅在本次启动内保留，设置预览和返回主菜单共用。与对局和存档无关。
+var cover_pair: Array[String] = []
 var _mounted := {}
 var _loading := false
 
@@ -21,6 +23,8 @@ func _ready() -> void:
 ## 场景已就绪再淡入，计时器、网络同步和点按均不等待过渡结束。
 func _reveal_scene() -> void:
 	if SettingsManager.reduced_fx: return
+	var scene := get_tree().current_scene
+	if scene and scene.has_node("BootTicket"): return
 	var layer := CanvasLayer.new()
 	layer.layer = 90
 	add_child(layer)

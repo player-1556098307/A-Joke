@@ -56,6 +56,21 @@ static func inset(kind: int, padding: int) -> StyleBox:
 	box.set_content_margin_all(padding)
 	return box
 
+## 只在菜单和设置内补足缺少的手柄映射，不覆盖项目已有的绑定。
+static func menu_gamepad(owner: Control) -> void:
+	var added := {}
+	for action in ["ui_accept","ui_cancel"]:
+		var event := InputEventJoypadButton.new()
+		event.device = -1
+		event.button_index = JOY_BUTTON_A if action=="ui_accept" else JOY_BUTTON_B
+		if not InputMap.action_has_event(action,event):
+			InputMap.action_add_event(action,event)
+			added[action] = event
+	owner.tree_exiting.connect(func():
+		for action in added:
+			InputMap.action_erase_event(action,added[action])
+	,CONNECT_ONE_SHOT)
+
 static func safe_area(view: Vector2) -> Rect2:
 	if not OS.has_feature("mobile"):
 		return Rect2(Vector2.ZERO, view)

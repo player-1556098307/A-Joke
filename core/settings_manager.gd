@@ -20,6 +20,7 @@ var ai_speed: String = DEFAULT_AI_SPEED
 ## 只改变演出，回合时钟保持真实秒数。
 var anim_speed: float = DEFAULT_ANIM_SPEED
 var reduced_fx := false
+var menu_theme := 0
 const DEFAULT_VOLUMES := {"music":0.60, "effects":0.75, "ambience":0.44, "voice":0.45}
 var volumes := DEFAULT_VOLUMES.duplicate()
 var server_address := ""
@@ -44,6 +45,7 @@ func save_settings() -> void:
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("audio", "sfx_enabled", sfx_enabled)
 	cfg.set_value("display","reduced_fx",reduced_fx)
+	cfg.set_value("display","menu_theme",menu_theme)
 	cfg.set_value("network","server",server_address)
 	cfg.set_value("network","limits",room_limits)
 	for key in volumes:
@@ -61,6 +63,8 @@ func load_settings() -> void:
 	fullscreen      = cfg.get_value("display",  "fullscreen",      DEFAULT_FULLSCREEN)
 	sfx_enabled     = cfg.get_value("audio",    "sfx_enabled",     DEFAULT_SFX_ENABLED)
 	reduced_fx      = cfg.get_value("display","reduced_fx",false)
+	var theme_id = cfg.get_value("display","menu_theme",0)
+	menu_theme = theme_id if theme_id is int and theme_id in range(4) else 0
 	server_address  = cfg.get_value("network","server","")
 	room_limits = RoomTurns.normalize(cfg.get_value("network","limits",{}))
 	for key in volumes:

@@ -15,8 +15,9 @@ config/version="2.0.0-dev"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://assets/sky/nexus_icon.png"
-boot_splash/image="res://assets/sky/atlas_land.png"
-boot_splash/bg_color=Color(0.035, 0.08, 0.16, 1)
+boot_splash/image="res://assets/sky/menu/boot.png"
+boot_splash/bg_color=Color(0.086275, 0.6, 0.870588, 1)
+boot_splash/stretch_mode=4
 
 [audio]
 

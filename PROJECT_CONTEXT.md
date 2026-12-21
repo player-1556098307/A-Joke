@@ -12,7 +12,7 @@ AIGC:
 # A-Joke Test 项目上下文
 
 > 本文件供 AI Agent 快速理解项目全貌，无需重复探索即可开始开发/测试/运维。
-> 最后更新于 2026-12-20。运行入口、规则和测试以仓库内可执行文件为准。
+> 最后更新于 2026-12-21。运行入口、规则和测试以仓库内可执行文件为准。
 
 ---
 
@@ -22,6 +22,8 @@ AIGC:
 - 工程使用 Godot 4.7 的 GL Compatibility 渲染器，回归环境为 Godot 4.7.2。下文命令从含 `project.godot` 的仓库根目录运行，Godot 路径由环境变量 `GODOT` 提供。
 - **Git 远端**: `https://github.com/player-1556098307/A-Joke.git`（main 分支）
 - 主菜单由 `scenes/main_menu.gd` 的 `MODES` 定义，包含经典对战、联机对战和慈悲尖塔。HGW 与冬木战棋保留测试，正式导出排除这些资源。
+- **UI 设计进度**见 [全部 UI 拆解清单](UI-拆解清单.md) 和 [可交互白模总览](prototype/ui_map_prototype.html#overview)。[本轮变更](prototype/ui_map_prototype.html#updates) 覆盖原生 M01 启动、M02 主菜单、M03 设置、M08 封面主题和 M09 退出确认。独立网页设置仍是 M07。
+- 原生封面由 `ui/menu/cover_stage.gd` 供主菜单和设置预览共用。`SettingsManager.menu_theme` 跨启动保存，`SceneManager.cover_pair` 仅保留本次启动的左右人物。进入设置或返回菜单时不要重新抽选。
 - **IP**: 不限于火影忍者（线下版多 IP），当前线上版以火影角色为主
 - **设计理念**: 灵感来源于三国杀（座位距离机制）+ 石头剪刀布 + 角色技能对战
 
@@ -509,7 +511,7 @@ GameManager 通过信号驱动界面。`ui/game_ui.gd` 读取玩家状态，联�
 - **胜负闭环**：小圣杯现世（第 clamp(1+人数,3,6) 夜 **或首次出局后提前**）于教会→御主取得（公开标记/移动-1/被命中掉落）→携至中央台座即胜；或歼灭。**携带小圣杯的御主不受教会中立区庇护**（圣杯暴露于神前）；第 10 夜后按 御主hp×2+从者hp×0.5+携杯2 硬性裁定
 - **教会中立区**：真停战区——攻方3格内不可发起、区内目标不可被选
 - **职阶相性**：五职环（Saber→Caster→Assassin→Berserker→Archer→Saber）克制方命中+1；职阶公开、真名隐藏至首次用技（**己方真名对自己始终可见**）
-- **入口**：主菜单「冬木战棋」→ character_select（hgw 模式：角色池+战场选择）→ hgw_battle.tscn
+- **历史入口已下架**　原路径为「冬木战棋」→ character_select（hgw 模式的角色池和战场选择）→ hgw_battle.tscn。见 [H01–H02 归档](prototype/ui_map_prototype.html#H01)。
 - **UI（2026-09-01 重设计「冬木夜战」主题）**：`scenes/hgw/hgw_theme.gd` 统一色板/样式工厂（圣杯金×令咒红×夜蓝，全 HGW 界面共用）。`hgw_battle.gd` 分层渲染——BgLayer(夜空渐变/星/月/雾/暗角) + MapSpace(pan/zoom/shake 仅改 transform) ├ TerrainLayer(静态地形+装饰，脏标记) ├ OverlayLayer(龙脉脉冲/教会中立圈/台座光柱/高亮) └ UnitLayer(棋子插值动画/受击闪白)；弹窗居中必须 `reset_size()` 后再 `set_anchors_and_offsets_preset(PRESET_CENTER)`（size 未定时设 preset 会向右下偏移）。引导与指示：开局战术简报（胜利路线/编制/地标图例）、「你的回合」横幅、从者/御主待动指示、目标追踪条（现世倒计时/护送/截杀）、hover 信息卡+攻击预检（含相性/阵地减伤）、右键/Esc 取消、空格结束移动、结算可再来一局
 - **AI**（`hgw_ai_controller.gd`）：斩首优先+低血急召（40%血）+斩杀/斩首时必胜令咒+龙脉驻留+增益技能兜底+注魔攒魔；终局：敌方携杯→从者**台座蹲守**，己方携杯→从者贴身护航
 - **模拟器**：`res://tests/hgw_sim.tscn` headless AI 全自动对局（`-- --map fuyuki --players 4 --seed 1 --games 10 [--verbose] [--scale 8]`），输出 SIM_RESULT/SIM_SUMMARY JSON（时长/命中率/令咒/结局分布/护送率）。2026-09-01 校准数据（42局）：0死锁，2人局速决(~3.7夜)、4人局护送率50%三结局混合、6人局夜限为主

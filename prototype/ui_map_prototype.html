@@ -1,0 +1,940 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AJOKE · 全部 UI 白模与进度</title>
+<style>
+
+*{box-sizing:border-box}body{margin:0;background:#f5f5f5;color:#222;font:14px/1.5 "Microsoft YaHei UI",sans-serif}button,input,select{font:inherit;color:inherit;background:white;border:1px solid #bfbfbf;border-radius:3px;padding:7px 11px;cursor:pointer}
+button:hover,summary:hover{background:#eee}button[aria-pressed=true],nav button.on{color:white;background:#303030}button:focus-visible,select:focus-visible,summary:focus-visible,input:focus-visible{outline:2px solid #111;outline-offset:2px}
+h1,h2,h3,p,dl,dd{margin:0}h1{font-size:18px}h2{font-size:21px}h3{font-size:14px}
+header,.line,.bar,.info{display:flex;gap:9px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+header{background:white;padding:14px 22px;border-bottom:1px solid #ccc}
+small,.soft{font-size:13px;color:#606060}a{color:inherit;text-underline-offset:3px}
+main{display:grid;grid-template-columns:292px minmax(0,1fr);max-width:1620px;margin:auto}
+aside{background:white;border-right:1px solid #ccc;height:calc(100dvh - 56px);position:sticky;top:0;overflow:auto}
+.filters{padding:14px 12px 10px;background:white;position:sticky;top:0;border-bottom:1px solid #ddd;z-index:2}
+.filters input,.filters select{width:100%;margin-bottom:7px}input{cursor:text}
+summary{padding:12px;font-weight:700;cursor:pointer}summary span{float:right;color:#696969;font-size:12px;font-weight:400}
+nav details{border-bottom:1px solid #ddd;padding-bottom:3px}
+nav button{border:none;width:100%;display:flex;align-items:center;gap:9px;text-align:left;font-size:13px;padding:9px 12px}
+code,.mono{font:600 13px Consolas,monospace}nav button span{font-size:11px;opacity:.78;margin-left:auto}
+article{min-width:0;padding:16px clamp(14px,2vw,38px) 82px}
+.work{max-width:1080px;margin:auto}#topic{margin:3px 0 10px;font-size:13px;color:#555}
+#workarea{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.frame{min-width:0;align-self:start}
+#paper{position:relative;background:white;aspect-ratio:16/9;border:1px solid #777;container-type:inline-size}
+.block{position:absolute;display:grid;place-items:center;align-content:center;text-align:center;padding:0 .3cqw;font-size:1.6cqw;line-height:1.3;border:1px solid #777;border-radius:0;background:white;white-space:pre-line;overflow:hidden}
+.block.img,.imgkey{background-color:#ebebeb;background-image:linear-gradient(to bottom right,transparent 49.8%,#c5c5c5 50%,transparent 50.2%),linear-gradient(to top right,transparent 49.8%,#c5c5c5 50%,transparent 50.2%);border-style:dashed;color:#484848}
+.block.label{border-color:transparent;background:transparent}
+.block.text{background:#f3f3f3;border-color:#c5c5c5}
+.block.main{border:2px solid #222;font-weight:700}
+.block.hot{outline:2px solid #222;outline-offset:-3px}
+.block[data-id]:hover{box-shadow:inset 0 0 0 2px black;background-color:#dedede}
+.block.panel{background:#fff;border:2px solid #333;box-shadow:0 0 0 110vmax #0003}
+#paper{overflow:hidden}.bar{min-height:33px;font-size:12px;color:#555}.imgkey{display:inline-block;border:1px dashed #888;width:21px;height:13px;vertical-align:-2px}
+dl{background:#fff;border:1px solid #ccc;padding:13px 16px;display:grid;grid-template-columns:90px 1fr;gap:10px;align-content:start}
+dt{color:#626262}dd{overflow-wrap:anywhere}dd a{display:inline-block;font:12px Consolas,monospace;margin:2px 9px 3px 0}
+#links{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}#links button{font-size:12px}
+
+
+
+
+#multi{display:flex;gap:4px}#multi button{font-size:12px;padding:6px}
+[hidden]{display:none!important}
+@media(min-width:1270px){#workarea{grid-template-columns:minmax(0,1fr) 286px}dl{grid-template-columns:1fr;gap:4px}dt{font-size:12px;margin-top:8px}dt:first-child{margin-top:0}}
+@media(max-width:900px){main{grid-template-columns:1fr}aside{position:static;height:auto;border-bottom:1px solid #bbb}.filters{display:grid;grid-template-columns:1fr 1fr;gap:6px}.filters input,.filters select{margin:0}.filters small{grid-column:1/-1}nav{max-height:155px;overflow:auto}article{padding:10px 10px 80px}header{padding:10px}h2{font-size:17px}dl{grid-template-columns:75px 1fr;padding:10px}.bar{padding:5px 0}.info{gap:6px}}
+#mat{display:grid;place-items:center;background:repeating-linear-gradient(135deg,#eee 0 6px,#ddd 6px 7px);outline:1px solid #bbb}
+#mat #paper{width:100%}
+#mat.wide{aspect-ratio:1200/540}
+#mat.wide #paper{width:80%}
+#mat.tall{aspect-ratio:960/720}
+#aspect{padding:6px;font-size:13px}
+#links,#path{display:flex;gap:5px;flex-wrap:wrap;margin:5px 0 12px}
+#path button,#links button{padding:5px 8px;font-size:12px}
+#path button{font-weight:600;border-color:#888}
+#paper button:disabled{pointer-events:none}
+
+:root{--ink:#182821;--quiet:#596660;--line:#d6d9d3;--surface:#f5f5f1;--hot:#a53720;--ready:#166446}
+body{background:var(--surface);color:var(--ink)}
+button,input,select{border-color:#c6ccc6;border-radius:4px}
+header{padding:14px 24px;justify-content:flex-start;gap:14px;min-height:61px}
+header strong{display:inline-block;font:italic 950 22px/1 Arial Black,Arial,sans-serif;letter-spacing:-1.2px;transform:skewX(-4deg)}
+header h1{border-left:1px solid var(--line);padding-left:14px;font-size:16px}
+header .meta{font-size:12px;color:var(--quiet);margin-left:auto}
+header a{font-size:13px}
+main{max-width:1830px;grid-template-columns:282px minmax(0,1fr)}
+aside{height:calc(100dvh - 61px);border-color:var(--line);scrollbar-width:thin}
+.filters{padding:14px;background:white}
+.filters input,.filters select{margin-bottom:9px;font-size:13px;padding:8px}
+.filters select{cursor:pointer}
+nav summary{padding:11px 14px}
+nav button.on{background:#213831}
+nav button{line-height:1.35;min-height:36px}
+nav code{color:#5d6e66}
+nav button.on code{color:inherit}
+nav button.marked:not(.on) code{color:var(--ready)}
+#count{display:block;font-size:12px;margin-top:2px}
+#switches{display:flex;gap:5px;flex-wrap:wrap;padding-bottom:14px;margin-bottom:17px;border-bottom:1px solid var(--line)}
+#switches button{font-size:13px;font-weight:500;border-radius:4px;background:transparent;border:1px solid transparent;padding:7px 10px}
+#switches button:hover{background:#e7ebe6}
+#switches button[aria-pressed=true]{background:var(--ink);color:white}
+#switches em{font-style:normal;font:12px Consolas,monospace;margin-left:7px;opacity:.85}
+article{padding:18px clamp(14px,2.1vw,38px) 54px;min-width:0}
+.work{max-width:1240px}
+#headline{font-size:23px;letter-spacing:-.4px}
+#progress{margin:9px 0 0;line-height:1.8;color:#3c4e43;max-width:940px}
+#shortcuts{display:flex;flex-wrap:wrap;margin-top:10px;gap:6px 16px}
+#shortcuts a{text-decoration:none;font-weight:600;font-size:13px;color:#285a44}
+#shortcuts a:hover{text-decoration:underline}
+.gallery-group{margin:25px 0 0}
+.gallery-group>h3{display:flex;align-items:center;gap:9px;margin-bottom:10px;font-size:16px}
+.gallery-group>h3 small{font-weight:400;font-size:12px;white-space:nowrap}
+.gallery-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:14px}
+.tile{min-width:0;max-width:530px;display:block;background:#fff;border:1px solid #d1d6cf;overflow:hidden;border-radius:4px;color:inherit;text-decoration:none;content-visibility:auto;contain-intrinsic-size:auto 220px}
+.tile:hover{border-color:#55695f;box-shadow:0 1px 5px #16292014}
+.tile:focus-visible,a:focus-visible{outline:3px solid #247251;outline-offset:2px}
+.tile-meta{padding:10px 12px;display:flex;align-items:center;gap:9px;line-height:1.35;min-height:50px}
+.tile-meta b{font-size:13px;overflow-wrap:anywhere}
+.tile-meta code{color:var(--quiet)}
+.tile-meta .kind{margin-left:auto;color:var(--quiet);font-size:12px;white-space:nowrap}
+.tile-meta .kind.now{color:var(--ready);font-weight:700}
+.tile-meta .kind.part{color:var(--hot)}
+.tile-box{background:#eceee9;padding:12px;border-bottom:1px solid #e0e3dd}
+.mini{aspect-ratio:16/9;position:relative;background:white;overflow:hidden;container-type:inline-size;border:1px solid #b5bbb6;pointer-events:none;color:#262a27}
+.mini .block{font-size:1.85cqw;padding:0;line-height:1.2;border-width:.5px}
+.mini .block.hot{outline:1px solid #222;outline-offset:-1px}
+.mini .block.main{border-width:1.5px}
+.mini .block.panel{box-shadow:0 0 0 100cqw #0003}
+#workarea{margin-top:10px}
+#workarea dl{font-size:13px;border-color:var(--line);border-radius:4px}
+#workarea dt{font-weight:600}
+#workarea dd{line-height:1.64}
+#title{font-size:21px}
+#topic{margin:0}
+#switchRow{margin-top:14px}
+#switchRow label,#platformBox{font-size:13px}
+#platform{padding:6px}
+#mat{outline:1px solid var(--line)}
+#paper{color:#242824}
+#paper .block.small{font-size:1.28cqw}
+#paper .block.img,#paper .block.text{line-height:1.4}
+#paper .block.chosen,.mini .block.chosen{background:#282f2b;color:white}
+#paper .block.art-label,.mini .block.art-label{background:white;border:1px dashed #666;font-weight:650}
+#paper .block.zone,.mini .block.zone{background:#e9ece9;border-color:#c8ccc7}
+#paper .block:focus-visible{outline-offset:-3px;outline:2px solid #000}
+#paper .block.panel{box-shadow:0 0 0 150cqw #0004}
+#reference{margin:12px 0 18px;border:1px solid var(--line);background:white}
+#reference summary{font-size:13px;cursor:pointer}
+#reference img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:#101918}
+#reference p{padding:8px 12px;font-size:12px;color:var(--quiet)}
+#entryMotion{border-top:1px solid var(--line);padding:10px 12px}
+#entryMotion button{font-size:13px}
+#entryMotion video{display:block;width:100%;margin-top:9px;aspect-ratio:16/9;background:#122831}
+#gallery.compare .tile[href="#M01"]{grid-column:1/-1}
+.admit-strip{position:absolute;inset:0;transform:rotate(-6deg);pointer-events:none}
+.admit-strip .block{pointer-events:auto}
+.admit-strip .block.pass-frame{background:white;border:2px solid #222}
+.admit-strip .block.pass-edge{border:1px dashed #505854;background:#ebeee9}
+.admit-strip .block.pass-mark{background:white;font-size:5.1cqw;font-weight:850;font-style:italic;line-height:1}
+.admit-strip .block.pass-gesture{font-size:1.45cqw;background:#fff;border-radius:50%}
+#picked{color:#2c6248;font-weight:bold;font-size:12px}
+#path button,#links button,.info button{font-size:13px}
+#returnView{display:inline-block;font-size:13px;padding:0 0 14px}
+#workarea h3{margin-top:10px}
+#nothing{padding:40px 12px;text-align:center}
+#dock{display:flex;align-items:center;padding:0;gap:5px}
+#dock button{background:#f4f5f0;border-color:var(--line);color:var(--ink);padding:5px 10px}
+#dock select{flex:1;min-width:0;margin:0}
+#dock button:hover{background:#e7e9e5}
+#gallery.compare .gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+#gallery.compare .tile{max-width:none}
+.paired{display:grid;grid-template-columns:1fr 1fr;gap:7px;align-items:center}
+.paired img{display:block;width:100%;aspect-ratio:16/9;object-fit:contain}
+#gallery.compare .tile-meta{min-height:42px}
+#paper .block.measure-rule,.mini .block.measure-rule{border:1px dashed #667069;background:transparent;pointer-events:none}
+.mini .block.label{font-size:1.72cqw}
+@media(min-width:1100px) and (max-width:1499px){.gallery-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1130px){#gallery.compare .gallery-grid{grid-template-columns:1fr}}
+@media(max-width:500px){.paired{grid-template-columns:1fr}}
+@media(min-width:1500px){.gallery-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(min-width:1270px){#workarea{grid-template-columns:minmax(0,1fr) 283px}}
+@media(max-width:900px){main{grid-template-columns:1fr}aside{height:auto;position:static}header{padding:10px 12px;gap:10px}header .meta{display:none}header a{margin-left:auto}.filters{grid-template-columns:1fr 1fr;padding:8px 12px}.filters select,.filters input{margin:0;min-width:0}.filters #count{grid-column:auto;align-self:center;text-align:right}.filters #dock{grid-column:1/2;min-width:0}nav{max-height:120px}.gallery-grid{gap:9px}article{padding:12px}.work{max-width:none}}
+@media(max-width:590px){nav{max-height:104px}.filters{padding:7px 10px}.filters #dock{grid-column:1/-1}.filters #count{grid-column:1/-1;text-align:left;margin:0;font-size:11px}#switches{gap:2px;padding-bottom:9px;margin-bottom:12px}#switches button{font-size:12px;padding:6px}#switches em{margin-left:4px}#headline,#title{font-size:18px}.info{width:100%}.tile{max-width:none}#workarea dl{grid-template-columns:70px minmax(0,1fr)}.bar{gap:6px}.gallery-group{margin-top:17px}}
+</style>
+<header><strong>AJOKE</strong><h1>UI 白模与设计进度</h1><span class="meta" id="totals"></span><a href="../UI-拆解清单.md">项目清单 ↗</a></header>
+<main>
+<aside>
+ <div class="filters">
+  <input id="query" type="search" placeholder="搜索编号、界面或操作" aria-label="搜索编号、界面或操作">
+  <select id="jump" aria-label="跳转到条目"></select>
+  <div id="dock"><button id="left" aria-label="上一种分类">←</button><select id="group" aria-label="分类"><option value="A">按推进批次</option><option value="B">按界面形态</option><option value="C">按适用范围</option></select><button id="right" aria-label="下一种分类">→</button></div>
+  <small id="count" aria-live="polite"></small>
+ </div>
+ <nav aria-label="白模目录"></nav>
+</aside>
+<article>
+ <div id="switches" role="group" aria-label="查看范围"></div>
+ <section id="overviewPanel">
+  <h2 id="headline"></h2><p id="progress"></p><div id="shortcuts"></div>
+  <div id="nothing" hidden>没有匹配的条目。<button id="clear">清空搜索</button></div>
+  <div id="gallery"></div>
+ </section>
+ <div class="work" id="detail" hidden>
+  <a href="#overview" id="returnView">← 全部白模</a>
+  <div class="line"><h2 id="title"></h2><div class="info">
+    <a id="m02" href="m02_menu_prototype.html?variant=live" hidden>分区尺寸与早期方案 ↗</a>
+    <div id="multi"><button>2 人</button><button>4 人</button><button>8 人</button></div>
+    <button id="prev">上一项</button><button id="next">下一项</button>
+  </div></div>
+  <div class="line" id="switchRow">
+   <p id="topic"></p>
+   <label id="platformBox" hidden>预览端 <select id="platform"><option value="desktop">Godot 桌面</option><option value="mobile">Godot 移动</option><option value="web">独立网页</option></select></label>
+   <label>画幅 <select id="aspect"><option value="">16∶9</option><option value="wide">20∶9</option><option value="tall">4∶3</option></select></label>
+  </div>
+  <div id="workarea">
+    <div class="frame">
+     <div id="mat"><div id="paper"></div></div>
+     <div class="bar"><span>交叉线为图位，实线为控件，双线标出关联项</span><span id="measure">960 × 540 · 分区示意</span></div>
+     <p id="gutter" class="soft" hidden></p><p id="picked" role="status"></p>
+     <details id="reference" hidden><summary>对照 Godot 实机画面 · 1280 × 720</summary><a target="_blank" rel="noopener"><img alt=""></a><p></p>
+       <div id="entryMotion" hidden>
+        <div class="line"><button id="playIntro">原速播放</button><button id="slowIntro">四分之一速回看</button><a href="../assets/sky/menu/boot.png" target="_blank" rel="noopener">启动原图 ↗</a></div>
+        <video id="introVideo" controls playsinline muted preload="none" hidden aria-label="M01 首次进入主菜单实机录像"></video>
+       </div>
+     </details>
+     <h3>流程关联</h3><div id="path"></div><h3>同组项目</h3><div id="links"></div>
+    </div>
+    <dl></dl>
+  </div>
+  <p class="soft">白模只演示分区与路径。点击控件查看关联条目，悬停查看尺寸。分类可用左右方向键切换。</p>
+ </div>
+</article>
+</main>
+<script>
+
+const rows=[
+ ["U01","组件","全局","安全区与页面容器","全屏底图、内容安全区、上下操作带","横向扩展或加高，滚动区独立","960×540 基准，不能把四角操作裁掉","project.godot:40 ui/sky_theme.gd:74 browser/game.js:40"],
+ ["U02","组件","全局","导航与按钮","标题、文字键、图标键、开关、页签和模式票券","返回、确认、切换。M02 的三张票券共用固定热区规则","底影、票面、印刷、徽记、双行文字和票根分层。检查悬停、按下、焦点及禁用","ui/mode_portal.gd:26 ui/mode_portal.gd:82 ui/menu/rail_button.gd:14 ui/sky_theme.gd:60 ui/sky_glyph.gd:1 browser/game.css:1"],
+ ["U03","组件","全局","输入与数值调节","文本框、滑杆、步进器、选项","键入、提交、增减、选择、切换","空值、边界、输入焦点与触屏软键盘","scenes/settings.gd:121 scenes/net/lobby.gd:29 browser/game.js:141"],
+ ["U04","组件","全局","列表、卡片与滚动","卡图、角标、行文本、滚动条","点按、拖动、惯性、长按","头像、卡间隙、滚动条起拖均不误选","ui/sky_roster.gd:154 ui/skill_card.gd:1 browser/game.css:1"],
+ ["U05","组件","全局","头像、图标与插图槽","独立左右封面角色、头像、战斗小人、全身像、技能图、祝福图","按角色与技能归属取图","封面两侧独立取图，换边时整人翻转。战斗缺立绘或动作时保留头像，核对变身和同名技能","ui/menu/cover_actor.gd:12 ui/menu/cover_cast.gd:5 ui/sky_actor.gd:1 ui/profile_art.gd:1 ui/skill_art.gd:66 browser/game.js:94"],
+ ["U06","组件","全局","弹窗与提示层","遮罩、标题、描述、列表、底部按钮、短提示","关闭、取消、确认或必须作答","可关闭窗口与强制作答分开。遮住底层点击，长文可滚动","scenes/main_menu.gd:113 ui/battle_choices.gd:7 ui/game_ui.gd:208 browser/game.js:61"],
+ ["U07","反馈","全局","切场与简化动效","场景遮罩、过渡、可交互内容","切换场景或预览主题，支持简化特效","简化时停用背景和角色循环，并直接切换主题。遮罩不得拦截网络响应或把点击传给下一页","core/scene_manager.gd:24 ui/menu/cover_stage.gd:30 ui/menu/cover_sky.gd:44 browser/game.js:76"],
+ ["M01","反馈","原生","启动与进入","赛璐璐云海、金色日轮、斜向入场券、五字母 AJOKE 字标和石头剪刀布印记","首次启动自动进入 M02。加载后点击、触摸或按键可跳过过渡，操作交给菜单","简化特效跳过动态段。返回菜单不重播。独立网页直接到首页，恢复提示见 X05","project.godot:18 scenes/main_menu.gd:22 scenes/main_menu.gd:191 ui/menu/boot_ticket.gd:11 ui/menu/boot_ticket.gdshader:6"],
+ ["M02","页面","全局","主菜单","Godot 动态背景、两侧独立半身角色、居中 AJOKE 字标、底部三张模式票券、右下系统按钮","经典对战 → C01，联机对战 → N01，慈悲尖塔 → T01，设置 → M03，桌面退出 → M09","启动抽取两名不同角色，返回和换主题都保留。背景只在 M08 切换。主菜单已移除提示与版本号。独立网页仍用左列、全屏和 M07","scenes/main_menu.gd:7 scenes/main_menu.gd:98 ui/menu/cover_stage.gd:15 ui/menu/cover_cast.gd:19 ui/mode_portal.gd:26 browser/index.html:15"],
+ ["M03","页面","原生","系统设置","标题、返回、恢复本页默认值、四页签、滚动区及底部说明","声音 M04、对战与显示 M05、联机房间 M06、封面主题 M08。返回 M02","默认打开声音。重置只影响当前页。返回键、Esc 或手柄 B 返回菜单，封面配对不变","scenes/settings.gd:18 scenes/settings.gd:61 scenes/settings.gd:234 scenes/settings.gd:256"],
+ ["M04","状态","原生","声音","音乐、音效、环境、语音滑杆及百分比","确认、聚气、护盾、语音试听，音效总开关","语音不可用时显示说明","scenes/settings.gd:173"],
+ ["M05","状态","原生","对战与显示","单机倒计时、演出速度、AI 速度","慢中快、简化特效、桌面全屏","倒计时可设为不限时。本地演出速度不改变网络计时。简化特效也作用于 M02、M08","scenes/settings.gd:197 ui/menu/cover_cast.gd:19"],
+ ["M06","状态","原生","联机房间默认值","服务器地址、六项时限","修改并保存建房默认值","地址留空用默认服务，房内调整见 N08","scenes/settings.gd:216 core/net/room_turns.gd:8"],
+ ["M07","弹窗","网页","网页设置","音乐、音效、速度、快捷键说明","切换全屏、完成或关闭","可从首页或战斗菜单打开，关闭回原页面","browser/game.js:69 browser/game.js:704"],
+ ["M08","状态","原生","封面主题","左侧实时封面预览，右侧依次为鲸游云海、悬浮深海、蚀日尖塔、逆向阶梯","选主题即预览并保存。恢复本页默认值回到鲸游云海，返回 M02","只改背景，保留人物、手势与字标。验证连续切换、重启恢复、简化特效及返回路径","scenes/settings.gd:77 scenes/settings.gd:234 core/settings_manager.gd:40 ui/menu/cover_stage.gd:30 ui/menu/cover_sky.gd:5"],
+ ["M09","弹窗","桌面","退出游戏确认","全屏遮罩、居中确认框、取消和退出游戏两个按钮","默认聚焦取消。取消、Esc 或手柄 B 回 M02，确认后停音并退出","遮罩阻止底层触发，取消后焦点回退出。移动端和网页无该入口。对战中离开另见 B09","scenes/main_menu.gd:113 scenes/main_menu.gd:145 scenes/main_menu.gd:181 core/sfx_manager.gd:138"],
+ ["C01","页面","经典","经典选人","顶栏、左侧角色区、右侧资料区、底栏","返回、四人演练、选人、调整 AI、开始对战","未选人时开始禁用。开局人数等于自己加对手","scenes/character_select.gd:26 browser/game.js:144"],
+ ["C02","组件","共用选人","角色筛选与列表","全部及 S/A/B/C，头像、等级、名字、职业、选中标记","切档、滑动、单选","19 名可选角色，四人演练只看指定角色。原生无对应角色的筛选禁用","ui/sky_roster.gd:168 scenes/character_select.gd:89 browser/game.js:144"],
+ ["C03","组件","共用选人","人物资料与技能行","Q 版、名称、职业、属性、技能图、费用、距离、说明","看动作、看技能、滚动详情","空态、长名、多技能、无动作图。原生可点小人预览","ui/character_preview.gd:101 browser/game.js:120"],
+ ["C04","状态","共用选人","全身立绘与形态","右栏立绘、人物名、基础属性","立绘、查看技能，原生迈特凯可切形态","无立绘隐藏入口，预览不改开局形态","ui/profile_art.gd:18 ui/character_preview.gd:89 browser/game.js:120"],
+ ["C05","状态","经典","自由选择与四人演练","左下人数、右下开始键、固定阵容提示","自由选择 1–7 名 AI，固定模式四选一","固定阵容锁定三名 AI，切回自由选择后人数可调","scenes/character_select.gd:103 browser/game.js:718"],
+ ["B01","页面","经典与联机","普通战场","连续场地、顶栏、中间座次、左下本人、右下操作","可查看场上角色，切换战报、速度、菜单","经典、混战、2 对 2 共用，尖塔用 T08 外层承载","scenes/main.gd:7 scenes/game_ui.tscn:1 ui/battle_hud.gd:151 browser/game.js:230"],
+ ["B02","组件","共用战斗","回合与阶段栏","左上回合和模式，中央阶段和秒数，右上工具","倍速、战报、菜单","普通、加赛、反应、观战及楼层标题不能互相覆盖","ui/battle_hud.gd:22 ui/game_ui.gd:888 browser/game.js:233"],
+ ["B03","组件","共用战斗","战场角色与名牌","角色动作图、名字、我方标记、血量、气、状态、手势","点角色查看，瞄准时选择目标","2、4、8 人，长名、重复角色、阵营及残血","ui/arena_unit.gd:33 ui/sky_arena.gd:108 browser/game.js:270"],
+ ["B04","状态","共用战斗","状态与资源标记","名牌旁状态、层数、思考与已选标记","详情查看持续时间、距离、附加状态","麻痹、击飞、免疫、护盾、分身、钟、门、燃烧、标记、延迟伤害、托管等可叠加","ui/arena_unit.gd:211 browser/game.js:267"],
+ ["B05","组件","共用战斗","本人信息","左下本人头像、名字、生命或气、控制方式键","切换操作方式，离场后换观战入口","不能压住聚气与技能栏，网页本人信息较简","ui/battle_trim.gd:1 ui/battle_hud.gd:134 browser/game.js:434"],
+ ["B06","弹窗","共用战斗","角色详情","状态摘要、技能图文、距离和消耗","点选查看，关闭回战场","原生可悬停或固定查看，网页含尖塔祝福。瞄准时点击走选目标","ui/game_ui.gd:422 browser/game.js:461"],
+ ["B07","弹窗","共用战斗","操作方式与接管","当前模式、可选方式、简述","手动、自动出拳、半自动、全自动、取回操作","竞技联机只开放前两项，被托管时可取回","ui/game_ui.gd:270 browser/game.js:767"],
+ ["B08","弹窗","共用战斗","战报","原生左侧抽屉、角色筛选、记录列表，网页弹窗","展开、筛选、滚动、收起","原生按角色筛选，网页倒序列表。空记录、长记录均可返回","ui/battle_hud.gd:111 ui/game_ui.gd:409 browser/game.js:215"],
+ ["B09","弹窗","共用战斗","对战菜单与离开","离开后果、继续、确认退出","继续游戏、回主菜单，网页可进入设置","普通丢失进度、联机托管、尖塔续关分别说明，不暗示联机暂停","ui/game_ui.gd:345 browser/game.js:704"],
+ ["B10","反馈","共用战斗","站位与场地切换","脚下位置、日间、暮色、星夜、塔内礼堂与月蚀","随减员、换位、复活、回溯变化","不重排规则距离。核对两人终盘、恢复名单、简化特效","ui/sky_arena.gd:83 ui/battle_court.gd:1 browser/game.js:270"],
+ ["B11","反馈","共用战斗","战斗演出","动作帧、技能特写、伤害与治疗数字、退场","跟随技能、命中、聚气、受击和变身","查看多目标与连续命中。原生有专门特写层，网页按自身演出呈现","ui/skill_cutin.gd:1 ui/arena_fx.gd:1 ui/sky_arena.gd:249 browser/game.js:315"],
+ ["A01","状态","共用战斗","手心手背","操作区两枚手势图、键位、规则、倒计时","手心、手背，按键 1 或 2","五人及以上先黑白配，人数相等或全同重选，单人晋级直接行动","ui/game_ui.gd:308 ui/game_ui.gd:1686 browser/game.js:416"],
+ ["A02","状态","共用战斗","常规猜拳","石头、剪刀、布三枚图标及克制提示","点手势或用 1、2、3","三个选项权重一致。提交前不要展现他人选择","ui/game_ui.gd:994 ui/battle_orb.gd:1 browser/game.js:416"],
+ ["A03","状态","共用战斗","已选与等待","阶段文本、剩余时间、角色已决定标记","等待其他人，自动出拳时收起输入","不可重复提交，等待期间不暴露手势","ui/game_ui.gd:567 browser/game.js:409"],
+ ["A04","反馈","共用战斗","揭示与胜负","各角色手势、胜出标记、候选人高亮","结算后转重选、加赛或胜者行动","平局、单胜、多人胜、非参与者的显示互斥","ui/game_ui.gd:1252 ui/sky_arena.gd:230 browser/game.js:350"],
+ ["A05","状态","共用战斗","加赛","复用三枚手势、加赛标签和候选人","仅晋级者可选，其他人等待","同回合可连续加赛，默认联机窗口 6 秒","ui/game_ui.gd:1665 browser/game.js:417"],
+ ["A06","状态","共用战斗","准备、等待和结束","阶段栏、当前行动者、底部等待提示","自动推进或打开 D 类决策","准备投影、夜幕、等待胜者及回合末选择无重叠输入","ui/game_ui.gd:1076 browser/game.js:425"],
+ ["A07","状态","共用战斗","行动栏与聚气","右下技能卡列、费用、聚气、限制提示","点技能或聚气，原生支持空格","气不足、击飞、禁用、限定已用、派生技能、开门提示","ui/game_ui.gd:1272 browser/game.js:425"],
+ ["A08","弹窗","共用战斗","技能详情","插图、技能名、消耗、范围、效果、不可用原因","长按或查看卡片详情，关闭","查看不施放，禁用卡也能解释原因","ui/game_ui.gd:712 ui/skill_card.gd:1 browser/game.js:796"],
+ ["A09","状态","共用战斗","选择目标","合法目标轮廓、指向、技能摘要、取消区","点场上角色，取消瞄准","普通单体选中即发，非法目标说明原因。检查聚气与技能区已让位","ui/game_ui.gd:762 ui/sky_arena.gd:175 browser/game.js:449"],
+ ["A10","状态","共用战斗","群体与无目标技能","全体影响范围或自身提示","无需点人，按规则直接释放或确认","原生可标出受影响队友。无目标技能不显示多余选人","ui/game_ui.gd:818 core/action_rules.gd:1 browser/game.js:449"],
+ ["A11","弹窗","共用战斗","高代价确认","技能名、目标、气与生命代价","确认释放或取消，原生单体可改选","大招、限定、生命支付只确认一次。原生底栏，网页弹窗","ui/game_ui.gd:1381 core/action_rules.gd:1 browser/game.js:454"],
+ ["R01","状态","经典联机","离场与观战","场上存活人数、原本人操作区","继续看战斗，打开观战选择","原生非尖塔离场后可观战，网页提供应援入口","ui/game_ui.gd:1553 browser/game.js:769"],
+ ["R02","弹窗","原生","预测与观战选项","存活者列表、选定对象、观战按钮","预测谁赢、取消、继续观战，单机可立即结算或原阵容重开","预测只记录本局，能在结算中查看结果","ui/game_ui.gd:1579 scenes/game_over.gd:152"],
+ ["R03","弹窗","联机与网页","观战应援","固定短语、发送反馈","选择短语或关闭","原生联机含冷却，网页离场入口与原生不同","ui/game_ui.gd:1592 browser/game.js:769"],
+ ["R04","页面","经典联机","普通结算","结果标题、回合和加赛、胜者、成员、操作区","主菜单，单机换人或再战，联机回大厅","胜负、平局、队伍、提前结算、无记录，网页见 R08","scenes/game_over.gd:32 browser/game.js:536"],
+ ["R05","状态","原生","战斗统计","左侧成员、右侧数据、全员比较","切换成员、上一人、下一人","胜出、伤害、承伤、抵挡、治疗、技能、聚气、解锁与离场","scenes/game_over.gd:217"],
+ ["R06","状态","原生","逐回合回放","手势与胜者、行动、状态快照、进度","列表或播放、首末回合、前后、自动和暂停、速度","记录为空、含加赛、播放到末尾均可返回","scenes/game_over.gd:271"],
+ ["R07","状态","原生","技能记录","图标、出手者、目标、回合、效果","时间线或按角色，滚动查看","无施放记录要有空态","scenes/game_over.gd:366"],
+ ["R08","状态","网页","网页结算摘要","模式摘要、成员胜场、伤害、承伤、治疗","战报、返回主菜单、再来一局或回大厅","普通与尖塔复用简表，不沿用原生回放三个页签","browser/game.js:536"],
+ ["D01","弹窗","共用战斗","招架","二选一，角色、技能图、钟数量","招架或跳过","消耗 1 钟，显示减伤与反击条件","ui/game_ui.gd:1974 browser/game.js:482"],
+ ["D02","弹窗","共用战斗","宇智波的荣耀","二选一，原行动者与费用","释放荣耀或跳过","说明行动权转移和原行动者后果","ui/game_ui.gd:1786 browser/game.js:482"],
+ ["D03","弹窗","共用战斗","别天神 · 夺舍","二选一，接管对象","接管或放弃","与回溯分开，不能只写别天神","ui/game_ui.gd:1054 browser/game.js:483"],
+ ["D04","弹窗","共用战斗","幻影瞬身","二选一，气与幻影数量","闪避或承受","明确两种资源同时消耗","ui/game_ui.gd:2521 browser/game.js:484"],
+ ["D05","弹窗","共用战斗","别天神 · 回溯","二选一，上一回合范围","回溯或跳过","恢复后的站位、存活状态与光景要同步","ui/game_ui.gd:2569 browser/game.js:484"],
+ ["D06","弹窗","共用战斗","夜之帷幕","准备阶段二选一，收益与本回合伤害代价","开启夜幕或保持进攻","超时保持进攻，旧窗口不能带到下一次","ui/game_ui.gd:2754 browser/game.js:485"],
+ ["D07","弹窗","共用战斗","飞雷神迎击","反应列表，换位候选、攻击者、资源","选人换位、可用时闪避或跳过","按标记条件显示闪避，后续可接 D08","ui/game_ui.gd:2048 browser/game.js:494"],
+ ["D08","弹窗","共用战斗","螺旋丸反击","二选一，攻击者与剩余气","消耗 2 气反击或放弃","闪避和反击分开决策","ui/game_ui.gd:2121 browser/game.js:483"],
+ ["D09","弹窗","共用战斗","投影","原生先角色后技能，网页合并为角色及技能列表","跳过、选择、返回上一步","空技能列表、同名技能归属、复制后行动卡","ui/game_ui.gd:2181 browser/game.js:509"],
+ ["D10","弹窗","共用战斗","日影舞","四段目标、段号、已选进度","选人、跳过、撤回、剩余段重复","允许重复，首段不可撤回，第四段后提交一次","ui/game_ui.gd:2615 browser/game.js:502"],
+ ["D11","弹窗","共用战斗","日晕舞","三选一，目标剩余生命与追击说明","打满或在一、二段后接九十九","与日影舞的四段分配分开","ui/game_ui.gd:2678 browser/game.js:499"],
+ ["D12","弹窗","共用战斗","梦之终结","结束阶段目标列表","选一人获得下次伤害翻倍","自己可选，与夜幕开启是不同时间点","ui/game_ui.gd:2794 browser/game.js:519"],
+ ["D13","弹窗","共用战斗","湖之加护","结束阶段目标列表","选一人获得 1 气","自己可选，显示受益者","ui/game_ui.gd:2819 browser/game.js:519"],
+ ["D14","弹窗","共用战斗","圣剑锻造","指定角色、免费技能、必要时再选目标","由锻造发起者决定，原生可退一步，网页列组合","区分决策者、施放者和受击者，处理无需目标的技能","ui/game_ui.gd:2847 browser/game.js:514"],
+ ["N01","页面","联机","联机大厅","顶部返回与昵称、建房、直连、房间列表或插图","更改昵称、建房、按码加入","原生可配服务器地址，网页只有房间码路径且可建合作房","scenes/net/lobby.gd:29 browser/game.js:129"],
+ ["N02","状态","联机","建房与直连","模式键及图标、人数步进器、房间码输入","自由混战 2–8 人、2 对 2、六位码加入","输入不全、加入失败、正在连接，原生合作建房在 T01","scenes/net/lobby.gd:153 scenes/net/lobby.gd:224 browser/game.js:738"],
+ ["N03","状态","原生","公开房间浏览","右侧搜索、筛选、刷新、房间行、分页、空态图","搜索名或码、切模式、加入、翻页","需匹配服务，未连接、无匹配、已满、对战中、可加入","scenes/net/lobby.gd:161"],
+ ["N04","页面","联机","等待室与选人","顶栏离开、模式、房间码、时限、聊天，中部 C02–04，底部座位","复制码、选人、准备、开局","连接时禁用。原生尖塔房转 T03，网页沿用房间","scenes/net/room.gd:58 browser/game.js:144"],
+ ["N05","组件","联机","房间席位","人数、阵营或座号、头像、昵称、角色、状态","查看成员，房主点两席换位","空位、房主、待定、就绪、AI、重连、待交换，上限八人","scenes/net/room.gd:203 browser/game.js:176"],
+ ["N06","状态","联机","房主与成员","顶栏主按钮与底部状态文字","房主加 AI 或开始，成员准备或取消，重选取消准备","混战至少两人，2 对 2 需四席，核对成员准备状态","scenes/net/room.gd:162 browser/game.js:154"],
+ ["N07","弹窗","联机","管理 AI","被操作的座位与姓名","调整站位、移除、关闭","只有房主可改动，满员不再添加","scenes/net/room.gd:224 browser/game.js:759"],
+ ["N08","弹窗","联机","房内时限","六行时限与秒数","房主调整并应用，成员只读","默认猜拳 10、加赛 6、行动 20、反应 5、选择 12、祝福 25 秒，范围 3–120 秒","scenes/net/room.gd:277 core/net/room_turns.gd:8 browser/game.js:187"],
+ ["N09","弹窗","联机","房间聊天","历史消息、输入框、发送键、未读反馈","输入后回车或发送，关闭","未打开时的来信和长消息，区别于观战应援","scenes/net/room.gd:301 browser/game.js:192"],
+ ["T01","页面","尖塔","尖塔组队","返回、继续、建房、加入、开始，中部 C02–04，队伍区","选择角色，单人或带队闯关","无档隐藏继续，有档切换 T05，原生主操作在顶部，网页在底部","scenes/tower/tower_select.gd:80 browser/game.js:144"],
+ ["T02","状态","尖塔","本地编队","三个席位、选中位、个人与 AI 标识","选槽、改角色、增减 AI、换位","1–3 人，不移除本人。网页另弹出队友列表","scenes/tower/tower_select.gd:403 browser/game.js:730"],
+ ["T03","状态","联机尖塔","尖塔合作房","房间码、离开、三席、网络状态","复制、选角、房主加减 AI 与换位、发起挑战","原生房主选角后可开始，未选队员随机，网页使用 N04","scenes/tower/tower_select.gd:513 browser/game.js:144"],
+ ["T04","弹窗","原生","尖塔加入房间","六位码输入、取消与加入","提交、取消连接、离房","六位码校验，进普通房间转 N04。网页经 N01 加入","scenes/tower/tower_select.gd:271 scenes/tower/tower_select.gd:343"],
+ ["T05","弹窗","尖塔","读档与覆盖确认","继续按钮、当前层、覆盖警告","继续挑战、确认新开、取消","原生可恢复待选奖励，网页按本层入口恢复。联机房与单人存档区分","scenes/tower/tower_select.gd:191 scenes/tower/tower_select.gd:593 browser/game.js:733"],
+ ["T06","页面","原生","塔门与神官","全屏背景、神官立绘、底部对白与选项","推进、跳过、进入尖塔、返回组队","首次与死亡后文案不同。新开单人经过塔门，续关与联机另走","scenes/tower/tower_gate.gd:38 scenes/tower/tower_select.gd:615"],
+ ["T07","反馈","原生","楼层过渡","楼层、守层者、副标题、可选神官与对白","无对白时点击加速，有对白时推进","首层、换层、精英与首领。网页使用楼层提示","scenes/tower/tower_floor_transition.gd:60 browser/game.js:604"],
+ ["T08","页面","尖塔","尖塔战场","B01 共用战场、敌我分组、楼层、塔内背景、祝福入口","出拳、行动、反应、查看祝福","普通、精英、16 层双阶段首领。联机不能等本地演出再开计时","scenes/tower/tower_battle.gd:58 scenes/tower/tower_manager.gd:1 browser/game.js:270"],
+ ["T09","组件","原生","剧情对话框","说话者、立绘、打字文本、分支按钮、跳过","显示全文、推进、选择分支、跳过","塔门、层间、战中与战后复用，分支不被普通点击跳过","scenes/tower/dialogue_box.gd:168 scenes/tower/dialogue_box.gd:211"],
+ ["T10","状态","原生","战斗叙事与转阶段","战场上层对白与立绘","低血量、阵亡、宙斯转阶段、离场和通关对白","本地叙事结束恢复原阶段。联机等待与本地对白分开","scenes/tower/tower_battle.gd:547 scenes/tower/tower_battle.gd:732"],
+ ["T11","弹窗","尖塔","已有祝福","原生祝福按钮、浮窗、分角色图文与消耗状态","展开或收起，网页点角色看祝福","无祝福时隐藏入口，对话、过渡和选择奖励时收起","scenes/tower/tower_battle.gd:433 browser/game.js:461"],
+ ["T12","弹窗","尖塔","层末祝福三选一","标题、受益者、层数、三张插图、名称和效果","整卡点选，逐人结算或等待队友","普通、精英、唯一角标。原生独立奖励层，网页弹窗，防止连点","scenes/tower/tower_reward_ui.gd:45 ui/blessing_card.gd:1 browser/game.js:524"],
+ ["T13","状态","尖塔","通层等待与分发","已通关提示、当前受益者、等待遮罩","AI 代选或等待其他玩家完成","正在选、已领、队友未领、超时和重进，本人只选一次","scenes/tower/tower_battle.gd:295 scenes/tower/tower_battle.gd:608 browser/game.js:614"],
+ ["T14","页面","尖塔","尖塔结算","胜负插图、层数进度、累计阵亡、队伍数据、守层者","重新组队或返回主菜单","胜利、失败、单人、联机。网页复用 R08，联机可回大厅","scenes/tower/tower_result.gd:10 browser/game.js:536"],
+ ["X01","反馈","全局","资源准备与横竖屏","加载文案、失败提示、竖屏横放提示","等待加载，失败后重试","网页角色资源按需加载，原生启动与场景切换不虚构进度条","browser/index.html:30 browser/game.js:145 browser/game.js:648"],
+ ["X02","反馈","联机","连接与房间异常","房间状态、失败原因、重试或取消入口","连接中取消、失败重试、返回大厅","原生房间断开清座位并停用操作，网页另用连接弹窗","scenes/net/room.gd:349 scenes/tower/tower_select.gd:292 browser/game.js:638"],
+ ["X03","反馈","共用战斗","断线、托管与重同步","托管标识、恢复提示或等待罩、原决策","恢复席位，取回手动操作，重显有效选择","尖塔有等待遮罩，网页单人也走服务器。不能重复领取或重复作答","scenes/tower/tower_battle.gd:252 ui/game_ui.gd:1023 browser/game.js:656"],
+ ["X04","弹窗","联机","无法恢复对局","原因与退出入口","原生确认或取消回主菜单，网页按凭据提供重连","已过期、房间不存在、重连耗尽，不可卡在等待态","scenes/net/native_match_connection.gd:16 browser/game.js:567 browser/game.js:666"],
+ ["X05","弹窗","网页","打开网页时恢复","发现未结束的对局提示","重新连接或返回主菜单","有会话凭据才出现，和尖塔单人存档分开","browser/game.js:841"],
+ ["X06","反馈","尖塔","存档异常与冲突","存档失败文字、被其他页面接管提示","提示后留在当前流程或返回主菜单","原生检查空间，网页处理存档失败和跨标签冲突","scenes/tower/tower_battle.gd:202 browser/game.js:564 browser/game.js:610"],
+ ["X07","反馈","全局","轻提示与错误回执","状态行、短提示、未读标记","复制结果、输入无效、网络错误、全屏失败","不能吞掉当前输入或盖住下一步按钮","scenes/net/room.gd:328 scenes/tower/tower_select.gd:381 browser/game.js:47"],
+ ["H01","归档","冬木战棋","地图与导航","棋盘、地形、城镇、单位、昼夜、目标和状态","缩放、拖动、定位、查看单位和地格","已排除导出，仅做历史索引","scenes/hgw/hgw_battle.gd:298 ui/board_gestures.gd:1 ui/city_art.gd:1 export_presets.cfg:16"],
+ ["H02","归档","冬木战棋","开场、行动、交战与结束","开局介绍、卡槽、指令、瞄准、猜拳窗、技能图、战报与结算","移动、选敌、攻击、取消、再战或退出","独立战棋交互，不混入 A 类","scenes/hgw/hgw_battle.gd:580 scenes/hgw/rps_modal.gd:1"],
+ ["H03","归档","圣杯大逃杀","选组、棋盘与观战","开局角色、战场、顶部信息、队伍、跟随定位","选组、缩放、全图、定位、倍速","旧模式，不作为主菜单入口","scenes/hgw2/hgw2_battle.gd:142"],
+ ["H04","归档","圣杯大逃杀","行动、升级与结算","动作页签、落点、地格说明、升级弹窗、事件条、结算","移动、攻击、技能、待机、结束回合、返回","单独登记历史状态，不纳入本轮联机","scenes/hgw2/hgw2_battle.gd:382 scenes/hgw2/hgw2_battle.gd:623"]
+]
+const phases=[
+ ["U","公共控件与适配","先统一位置、触控与遮挡规则。","先行","用 960×540 排版，横屏 20∶9、4∶3 和触屏安全区均有可点的返回或取消。"],
+ ["M","启动、主菜单与设置","核对模式入口、四页签设置、封面预览和桌面退出。","U","切换主题后返回，人物保持不变。重启恢复主题并重新抽人。移动端无退出，独立网页设置见 M07。"],
+ ["C","选人与角色资料","先做一套角色列表与资料，给经典、房间、尖塔共用。","U M","能完成选人、查看技能和立绘、返回列表、调整人数并开局。"],
+ ["B","共用战场与状态","站位、名牌、个人信息及顶栏先固定，给下方操作留空。","U C","对照 2、4、8 人及尖塔敌我分组。减员、复活、回溯时遮挡关系正确。"],
+ ["A","手势、技能与目标","在同一战场切换操作区，走通取得行动权到释放技能。","B","走通 4 人出拳、5 人以上黑白配、加赛、瞄准取消和生命支付。"],
+ ["R","离场、结算与回看","先闭合经典单局，再扩展角色特例。","B A","从淘汰或胜利抵达正确结果，能重开、换人、返回或查看记录。"],
+ ["D","角色特殊选择","用二选一、候选列表、多步选择和逐段分配组织 14 个事件。","A","每种事件都有明确决策人、目标、代价和结束条件。重复消息不能重复提交。"],
+ ["N","联机大厅与房间","沿用选人和座位，在相同空间区分房主、成员与 AI。","M C B A R D","房主与成员可走完建房、加人、换位、准备、开战和回厅。网页保留房间码路径。"],
+ ["T","慈悲尖塔","复用选人与战斗，补组队、存档、剧情、奖励及终局。","C B A D N","分别看单人、带 AI 和联机合作，覆盖续关、待选祝福、失败与通关。"],
+ ["X","跨页面异常与反馈","分散在各阶段处理，最后集中演练中断恢复。","贯穿各批","加载、断线、托管、恢复失败、存档冲突都能看出当前状态和下一步。"],
+ ["H","历史模块与非入口","只留索引，不进入当前白模排期。","暂不排期","从三个正式入口都不能误入旧模式。"]
+]
+
+const $=s=>document.querySelector(s)
+const lookup = Object.fromEntries(rows.map(row=>[row[0],row]))
+const order = Object.fromEntries(phases.map((p,i)=>[p[0],i]))
+const active = rows.filter(r=>r[1]!=='归档')
+const changes = {
+ M01:['已实装','Godot 原生启动采用明亮的赛璐璐云海与入场券。首次进入过渡已验证，亮度和节奏待复核。'],
+ M02:['已实装','Godot 已使用双人半身构图和分层票券。字标细节与大黑塔最新手势待复核。'],
+ M03:['局部更新','新增第四个页签，保留三项原设置功能。独立网页见 M07。'],
+ M08:['已实装','封面随选择实时预览，自动保存背景，人物保持不变。实体手柄和触屏待核。'],
+ M09:['已实装','Windows 已验证取消、确认、输入遮挡和焦点返回。']
+}
+const statusOf = r=>changes[r[0]]?.[0] || (r[1]==='归档'?'历史归档':'结构白模')
+const scopes={
+ overview:['全部白模',active],
+ pages:['主页面',active.filter(r=>r[1]==='页面')],
+ updates:['本轮更新',active.filter(r=>changes[r[0]])],
+ pending:['保留白模',active.filter(r=>!changes[r[0]])],
+ archive:['历史归档',rows.filter(r=>r[1]==='归档')]
+}
+const themes=['鲸游云海','悬浮深海','蚀日尖塔','逆向阶梯']
+const currentId=()=>location.hash.slice(1)
+const cur=()=>Object.hasOwn(lookup,currentId())?lookup[currentId()]:undefined
+let scope='overview', num=4, palms=5, chosen=1
+let canvas, focusId, thumb=false, hits=[]
+function go(id){
+ if(!lookup[id]&&!Object.hasOwn(scopes,id))return
+ if(id===currentId()){render();return}
+ location.hash=id
+}
+function link(text,id){
+ const b=document.createElement('button')
+ b.textContent=text
+ b.onclick=()=>go(id)
+ return b
+}
+function create(parent,tag,content,cls){
+ const x=document.createElement(tag)
+ if(cls)x.className=cls
+ if(content)x.textContent=content
+ parent.append(x)
+ return x
+}
+function groupName(r){
+ const p=phases[order[r[0][0]]]
+ switch($('#group').value){
+ case 'B':return r[1]
+ case 'C':return r[2]
+ default:return (p[0]==='H'?'H':String(order[p[0]]).padStart(2,'0')+'   '+p[0])+'　'+p[1]
+ }
+}
+function groupRows(items){
+ const groups=new Map()
+ for(const r of items){
+  const k=groupName(r)
+  if(!groups.has(k))groups.set(k,[])
+  groups.get(k).push(r)
+ }
+ return groups
+}
+function index(){
+ const list=$('nav'), field=$('#jump'), q=$('#query').value.trim().toLowerCase()
+ const base=q ? rows : scopes[scope][1]
+ hits=base.filter(r=>!q||r.concat(phases[order[r[0][0]]][1],statusOf(r),changes[r[0]]?.[1]).join(' ').toLowerCase().includes(q))
+ list.replaceChildren();field.replaceChildren()
+ const groups=groupRows(hits)
+ for(const [name,arr] of groups){
+  const d=create(list,'details')
+  const summary=create(d,'summary',name)
+  create(summary,'span',String(arr.length))
+  d.open=!!q||arr.includes(cur())||['updates','pages','archive'].includes(scope)
+  const group=create(field,'optgroup');group.label=name
+  for(const r of arr){
+   const b=link('',r[0])
+   create(b,'code',r[0]);b.append(r[3]);create(b,'span',r[1])
+   b.classList.toggle('marked',!!changes[r[0]])
+   if(r===cur()){b.classList.add('on');b.setAttribute('aria-current','page')}
+   d.append(b);group.append(new Option(r[0]+'　'+r[3],r[0]))
+  }
+ }
+ field.insertBefore(new Option('跳转到条目',''),field.firstChild)
+ field.value=cur()?.[0]||''
+ field.disabled=!hits.length
+ $('#count').textContent=q?'跨组搜索 · '+hits.length+' 项':scopes[scope][0]+' · '+hits.length+' 项'
+ return groups
+}
+function overview(groups){
+ const q=$('#query').value.trim()
+ const note={
+  overview:'本轮已实装 M01 启动、M02 主菜单、M08 封面主题和 M09 退出确认。M03 系统设置新增页签。其余条目保留结构白模。',
+  updates:'每项并列展示结构白模和 Godot 桌面实机。字标细节和大黑塔手势待复核，独立网页沿用原布局。',
+  pages:'按主菜单、选人、战场、结算、联机与尖塔查看。弹窗、页内状态和共用控件收在对应页面的关联条目中。',
+  pending:'这些条目已有结构示意，尚未按本轮视觉方向逐项评审。部分功能在游戏内已有实现。建议下一批先看 C01–C05。',
+  archive:'冬木战棋和圣杯大逃杀仅保留历史说明，未接入当前三个主入口。'
+ }
+ $('#headline').textContent=q?'搜索结果 · '+hits.length+' 项':scope==='overview'?'现役界面总览 · '+active.length+' 项':scopes[scope][0]
+ $('#progress').textContent=q?'搜索覆盖现役和历史条目。':note[scope]
+ const shortcuts=$('#shortcuts')
+ shortcuts.replaceChildren()
+ if(!q&&scope!=='archive'){
+  for(const [id,txt] of [['M01','启动与进入'],['M02','主菜单'],['M03','系统设置'],['M08','封面主题'],['M09','退出确认'],['C01','下一批建议 · 经典选人']]){
+   create(shortcuts,'a',id+'  '+txt+' ↗').href='#'+id
+  }
+ }
+ shortcuts.hidden=!shortcuts.childElementCount
+ $('#nothing').hidden=hits.length>0
+ const gallery=$('#gallery')
+ gallery.replaceChildren()
+ gallery.classList.toggle('compare',scope==='updates'&&!q)
+ for(const [key,arr] of groups){
+  const g=create(gallery,'section',null,'gallery-group')
+  const h=create(g,'h3',key)
+  create(h,'small',arr.length+' 项')
+  const grid=create(g,'div',null,'gallery-grid')
+  for(const r of arr){
+   const tile=create(grid,'a',null,'tile')
+   tile.href='#'+r[0]
+   const holder=create(tile,'div',null,'tile-box')
+   const frame=create(holder,'div',null,'mini')
+   frame.setAttribute('aria-hidden','true')
+   draw(r,frame)
+   if(scope==='updates'&&!q){
+    holder.classList.add('paired')
+    const img=create(holder,'img')
+    img.src='review/'+r[0]+'.png'
+    img.alt=r[3]+'实机'
+   }
+   const meta=create(tile,'div',null,'tile-meta')
+   create(meta,'code',r[0]);create(meta,'b',r[3])
+   const tag=changes[r[0]]
+   create(meta,'span',tag?tag[0]:r[1],'kind '+(tag?(r[0]==='M03'?'part':'now'):''))
+  }
+ }
+}
+function box(x,y,w,h,text,id='',style=''){
+ const b=id&&!thumb?link(text,id):document.createElement('div')
+ b.textContent=text;b.className='block '+style+(id===focusId?' hot':'')
+ if(id){b.dataset.id=id;b.title=id+' · '+lookup[id][3]}
+ Object.assign(b.style,{left:x/9.6+'%',top:y/5.4+'%',width:w/9.6+'%',height:h/5.4+'%'})
+ if(!thumb){
+  b.onpointerenter=b.onfocus=()=>$('#measure').textContent='X '+x+'　Y '+y+'　'+w+' × '+h
+  b.onpointerleave=b.onblur=()=>$('#measure').textContent='960 × 540 · 分区示意'
+ }
+ canvas.append(b)
+ return b
+}
+const img=(x,y,w,h,t,id)=>box(x,y,w,h,t,id,'img')
+const label=(x,y,w,h,t)=>box(x,y,w,h,t,'','label')
+function act(x,y,w,h,t,onclick,cls=''){
+ const b=box(x,y,w,h,t,focusId,cls)
+ b.classList.remove('hot')
+ if(!thumb){b.removeAttribute('data-id');b.title=t;b.onclick=onclick}
+ return b
+}
+function home(web=false){
+ const plat=thumb?'desktop':$('#platform').value
+ const modes=[['经典对战','1–7 名 AI 对手','C01'],['联机对战','自由混战 / 2 对 2','N01'],['慈悲尖塔','单人或组队闯关','T01']]
+ if(web||(!thumb&&focusId==='M02'&&plat==='web')){
+  img(380,18,560,505,'独立网页 · 原背景','U05')
+  img(52,56,310,136,'网页标题图','M02');label(54,192,306,33,'网页版本')
+  modes.forEach(([t,sub,id],i)=>box(56,240+i*74,310,64,t+'\n'+sub,id))
+  box(797,20,62,42,'全屏','U02');box(872,20,62,42,'设置','M07');label(34,491,148,30,'版本号')
+  return
+ }
+ img(0,0,960,432,'','U05')
+ img(0,0,287,406,'左侧角色\n独立半身图','U05')
+ img(673,0,287,406,'右侧角色\n独立半身图','U05')
+ box(313,52,334,124,'AJOKE\n字标槽','U05','art-label')
+ label(306,197,348,52,'动态背景 · '+themes[chosen])
+ img(268,276,162,110,'左手势','U05');img(530,276,162,110,'右手势','U05')
+ box(0,432,960,108,'','','zone')
+ modes.forEach(([t,sub,id],i)=>{
+  const x=Math.round(57.6+i*281.6)
+  box(x,409,279,86,'　　　'+t+'\n　　　'+sub,id,'main')
+  img(x+14,422,57,57,'徽记',id)
+ })
+ const desktop=thumb||focusId!=='M02'||plat==='desktop'
+ box(desktop?704:803,495,98,45,'设置','M03')
+ if(desktop)box(803,495,98,45,'退出','M09')
+}
+function settings(id){
+ box(89,22,82,42,'返回','M02')
+ label(188,22,300,42,'系统设置')
+ const reset=()=>{if(id==='M08'){chosen=0;draw(cur())}$('#picked').textContent='示意 · 仅还原当前页，未写入游戏设置。'}
+ act(720,22,151,42,'恢复本页默认值',reset)
+ const tabs=[['声音','M04'],['对战与显示','M05'],['联机房间','M06'],['封面主题','M08']]
+ tabs.forEach(([t,to],i)=>box(111+187*i,97,180,45,t,to,(to===id||id==='M03'&&!i)?'main':''))
+ if(id==='M08'){
+  img(119,152,550,247,'','U05')
+  img(119,152,155,247,'左侧角色','U05');img(514,152,155,247,'右侧角色','U05')
+  box(293,180,202,63,'AJOKE','U05','art-label')
+  label(275,259,238,81,'预览背景\n'+themes[chosen])
+  themes.forEach((t,i)=>{
+   const b=act(685,151+i*64,156,58,t,()=>{
+    chosen=i;draw(cur())
+    $('#picked').textContent='白模预览 · '+t+'。实机选择会自动保存，人物保持不变。'
+    $('#paper [aria-pressed="true"]')?.focus({preventScroll:true})
+   },chosen===i?'chosen':'')
+   b.setAttribute('aria-pressed',String(chosen===i))
+  })
+  label(119,461,722,45,'换背景不换人 · 下次启动重新抽取角色')
+  return
+ }
+ const rowsByTab={
+  M05:['单机倒计时','演出速度','AI 决策速度 · 慢 / 中 / 快','简化特效','全屏显示 · 仅桌面'],
+  M06:['服务器地址','猜拳时限','加赛时限','行动时限','招架与闪避时限','技能选择时限','尖塔祝福时限']
+ }
+ if(id==='M03'){
+  box(119,151,722,302,'当前页内容 · 默认进入声音\n滑杆 / 按钮 / 开关 / 可滚动','M04','text')
+  label(119,461,722,45,'本页说明 / 操作反馈')
+  return
+ }
+ const lines=rowsByTab[id]||['音乐','音效','环境','语音','试听 · 确认 / 聚气 / 护盾 / 语音','游戏音效开关']
+ lines.forEach((v,i)=>box(119,151+i*(id==='M06'?43:49),722,id==='M06'?39:43,v+'　　　　　调节 / 选择','U03','text'))
+ label(119,461,722,45,'本页说明 / 操作反馈')
+}
+
+function pageTop(t,back='M02'){box(16,14,82,42,'返回',back);label(112,14,289,42,t)}
+function picker(id){
+ const room=id[0]==='N',tower=id[0]==='T',online=id==='T03',classic=!tower&&!room
+ pageTop(room?'联机房间':tower?'慈悲尖塔 / 组队':'经典对战 / 选择角色',room?'N01':'M02')
+ const controls=room?['复制码:N04','时限:N08','聊天:N09','加 AI:N07','开战:N06']:tower?(online?['房间码:T03','离开:T01','开始:T08']:['建房:T03','加入:T04','继续:T05','开始:T06']):[id==='C05'?'自由选择:C01':'四人演练:C05']
+ controls.forEach((t,i)=>box(946-(controls.length-i)*106,14,98,42,t.split(':')[0],t.split(':')[1]))
+ const h=room?319:classic?392:358
+ if(id==='C02'){
+  ;['全部','S 级','A 级','B 级','C 级'].forEach((t,i)=>box(16+91*i,68,88,42,t,'C02',i===0?'chosen':''))
+ }else box(16,68,453,42,'全部　　 S 级　　 A 级　　 B 级　　 C 级','C02')
+ for(let i=0;i<(id==='C05'?4:8);i++)img(16+i%4*115,118+Math.floor(i/4)*Math.floor((h-50)/2),107,Math.floor((h-50)/2)-6,'头像 '+(i+1)+'\n'+(id==='C02'&&i===0?'已选中':'名字 / 等级'),'C03')
+ if(id==='C05')label(19,314,444,55,'仅显示演练阵容 · 四选一')
+ if(id==='C04'){
+ img(485,68,459,h,'全身立绘 / 形态预览','U05');box(509,298,115,42,'切换形态','C04');box(509,349,115,42,'查看技能','C03')
+ }else{
+ img(485,68,105,100,'Q 版动作','C03');label(593,68,255,100,'角色名 / 职业 / 等级\n生命 · 普攻 · 射程')
+ box(851,82,89,42,'立绘','C04')
+ for(let i=0;i<(id==='C03'?4:3);i++){img(485,180+i*68,60,60,'图标','U05');box(553,180+i*68,391,60,'技能 '+(i+1)+'　消耗 / 距离 / 说明','C03','text')}
+ }
+ if(classic){
+ box(16,476,453,48,id==='C05'?'固定阵容 · 3 名 AI':'AI 对手　　−　　 3　　 ＋','C05')
+ box(485,476,459,48,'开始对战　/　4 人','B01','main')
+ }else{
+ label(40,room?390:430,880,27,room?(id==='N06'?'房主开战 / 成员准备 · 等待全员就绪':'准备状态 · 换位提示'):'选择站位与角色 · 存档提示')
+ const cols=room?4:3,step=Math.floor(928/cols)
+ const seats=id==='N05'?['房主','我 · 准备','AI · 管理','玩家 · 等待','空位','空位','空位','空位']:id==='T02'?['本人 · 已选','AI 队友 · 移除','空位 · 加 AI']:null
+ for(let i=0;i<(room?8:3);i++)box(16+i%cols*step,room?420+Math.floor(i/4)*53:468,step-5,48,(i+1)+'　'+(seats?seats[i]:room?'头像 / 座位状态':'头像 / 角色 · AI · 换位'),id==='N05'&&i===2?'N07':room?'N05':'T02')
+ }
+}
+
+function battle(id){
+ const count=thumb?(id==='A01'?5:4):id==='A01'&&focusId==='A01'?palms:num
+ const tower=id[0]==='T',act=['A07','A08','A09','A10','A11'].includes(id),palm=id==='A01'
+ img(0,0,960,540,'','B10')
+ if(id==='B10')box(302,206,356,49,'场地光带 / 存活席位重排','B10','text')
+ if(id==='B11')box(302,206,356,49,'技能特写 / 伤害与状态反馈','B11','text')
+ if(id==='A05')box(302,206,356,49,'加赛 · 仅同赢者再次出拳','A05','text')
+ if(id==='A03')box(302,206,356,49,'手势已锁定 · 对手尚不可见','A03','text')
+ if(id==='T13')box(302,206,356,49,'祝福已选 · 等待队友','T13','text')
+ box(16,14,172,43,tower?'回合 / 楼层':'回合 / 模式','B02')
+ box(319,14,322,43,(lookup[id][1]==='状态'?lookup[id][3]:'当前阶段')+'　/　倒计时','B02','text')
+ if(tower)box(682,14,72,43,'祝福','T11')
+ ;['倍速','战报','菜单'].forEach((s,i)=>box(765+i*61,14,56,43,s,['B02','B08','B09'][i]))
+ const points=count===2?[[260,298],[701,172]]:count===4?[[327,331],[157,162],[659,153],[812,325]]:count===5?[[480,329],[151,307],[298,148],[662,148],[809,307]]:count===6?[[342,329],[123,246],[342,148],[620,148],[837,246],[620,329]]:[[358,329],[122,317],[122,152],[358,146],[600,146],[834,152],[834,317],[600,329]]
+ points.slice(0,count).forEach(([x,y],i)=>{
+  const aim=id==='A09'&&i>0
+  box(x-88,y-72,176,41,(i===0?'我 · ':'')+'角色 '+(i+1)+'　气\n'+(id==='B04'?'护盾 / 标记 / 层数':'生命条 / 状态'),'B04','text')
+  img(x-47,y-28,94,98,aim?'可选目标':id==='A04'?'手势揭晓':id==='B03'?'角色动作位':'角色占位',aim?'A06':id==='A04'?'A07':'B06')
+ })
+ if(id==='B02')box(10,7,940,58,'','','measure-rule')
+ if(id==='B03')box(points[0][0]-96,points[0][1]-78,192,155,'','','measure-rule')
+ if(id==='B05')box(9,430,246,101,'','','measure-rule')
+ img(15,441,76,79,'头像','B05');box(98,439,150,35,'本人 / 生命 / 气','B05','text');box(98,479,150,42,id==='R01'?'观战选项':'操作方式',id==='R01'?'R02':'B07')
+ if(['A03','A04','A06','R01','T13','X03'].includes(id)){box(300,446,630,66,id==='R01'?'已离场 · 等待战斗结束':id==='A04'?'胜者行动 / 加赛 / 平局重出':'等待状态 · 提示文字',({R01:'R04',A03:'A04',T13:'T07'})[id]||'A07','text')}
+ else if(['A09','A10','A11'].includes(id)){
+  box(272,445,416,76,'技能图 · 目标 · 消耗 · 影响范围','A08','text')
+  box(699,445,93,76,'取消','A07')
+  box(803,445,142,76,id==='A09'?'点高亮角色':'确认释放',id==='A09'?'A11':'A06','main')
+ }else if(act){
+  for(let j=0;j<6;j++)img(280+112*j,427,102,92,j===5?'聚气':j===0?'普攻':'技能 '+j+'\n费用 / 状态',['A09','A08','A10','A11','A08','A06'][j])
+ }else{
+  const hands=palm?['手心','手背']:['石头','剪刀','布']
+  hands.forEach((h,i)=>img(950-(hands.length-i)*111,425,102,80,'手势图\n'+h,'A03'))
+  label(559,506,384,29,palm?'人数少的一方晋级 · 平分或全同重选':'石头胜剪刀　剪刀胜布　布胜石头')
+ }
+}
+function common(id){
+ const title=lookup[id][3]
+ label(35,16,890,50,'公共控件 · '+title)
+ if(id==='U01'){
+  box(28,61,904,451,'','','measure-rule')
+  box(48,82,105,49,'返回','U02')
+  label(164,82,573,49,'顶部导航 / 安全区内')
+  box(756,82,156,49,'系统入口','M03')
+  img(48,147,423,259,'内容图位','U05')
+  box(487,147,425,259,'可滚动内容\n独立于导航和操作带','U04','text')
+  box(48,422,589,68,'底部说明','','text')
+  box(653,422,259,68,'主要操作','U02','main')
+ }else if(id==='U02'){
+  box(57,93,140,50,'返回','M02')
+  ;['默认','悬停','焦点','按下','禁用'].forEach((s,i)=>box(228+i*136,93,126,50,s,'',i===2?'main':i===3?'chosen':i===4?'text':''))
+  label(60,165,840,46,'M02 票券分层 · 共用一个点击区域')
+  box(186,244,595,152,'','','zone')
+  box(173,229,596,151,'','','main')
+  img(189,243,124,123,'徽记','M02')
+  box(329,245,337,59,'模式名称','M02','main')
+  box(329,310,337,52,'人数 / 模式说明','M02','text')
+  box(681,244,71,120,'票根','M02')
+  label(64,408,832,66,'底影与票面分离 · 印刷纹样不接收输入\n焦点上浮时保留原热区')
+ }else if(id==='U03'){
+  ;['输入框','人数调节','百分比滑杆','单选项','开关'].forEach((t,i)=>label(80,85+i*81,172,57,t))
+  box(267,85,575,57,'房间码 / 昵称','N02','text')
+  box(267,166,81,57,'−','C05');box(357,166,394,57,'当前值','C05','text');box(761,166,81,57,'＋','C05')
+  box(267,247,463,57,'轨道　　　　滑块　　　　范围','M04');box(742,247,100,57,'数值','M04','text')
+  ;['慢','中','快'].forEach((t,i)=>box(267+i*195,328,185,57,t,'M05',i===1?'main':''))
+  box(267,409,182,57,'开启 / 关闭','M05')
+  label(468,409,374,57,'状态与可用性说明')
+ }else if(id==='U04'){
+  ;['全部','筛选条件','筛选条件','筛选条件'].forEach((s,i)=>box(63+i*207,79,200,47,s,'C02',i===0?'main':''))
+  for(let i=0;i<8;i++){
+   const x=63+(i%4)*207,y=139+Math.floor(i/4)*172
+   img(x,y,200,113,'卡片图位 '+(i+1),'C03')
+   box(x,y+113,200,48,i===0?'已选中':'名称 / 等级','C03',i===0?'main':'')
+  }
+  box(897,139,12,332,'','','zone');box(897,139,12,106,'','','chosen')
+  label(90,484,788,36,'卡片与间隙均可起拖 · 滑动后不触发选中')
+ }else if(id==='U05'){
+  img(46,81,245,248,'左侧半身角色','M02')
+  img(669,81,245,248,'右侧半身角色','M02')
+  img(311,81,338,104,'AJOKE 字标','M02')
+  img(311,201,161,128,'左手势','M02');img(488,201,161,128,'右手势','M02')
+  ;[['头像','C02'],['战斗动作','B03'],['全身立绘','C04'],['技能图','A08'],['祝福图','T12']].forEach(([s,to],i)=>img(46+i*176,354,164,141,s,to))
+ }else if(id==='U06'){
+  box(40,86,880,400,'','','zone')
+  label(87,111,788,32,'阻断式遮罩 · 背景不响应点击')
+  box(204,160,552,291,'','','main')
+  label(245,175,470,40,'标题与说明')
+  box(232,225,496,105,'候选列表 / 可滚动说明','D07','text')
+  box(232,354,238,67,'取消','M09');box(486,354,242,67,'确认','M09','main')
+ }else{
+  img(44,116,344,226,'离开当前场景','M02')
+  label(394,170,172,114,'场景切换\n→')
+  img(572,116,344,226,'新场景就绪','C01')
+  box(44,363,872,53,'过渡遮罩 · 不阻挡输入与网络同步','U01','text')
+  box(44,432,428,59,'简化特效','M05')
+  box(488,432,428,59,'封面预览过渡','M08')
+ }
+}
+function opening(){
+ img(0,0,960,540,'')
+ box(300,43,360,48,'赛璐璐天空 / 日轮 / 轨道','','art-label')
+ const frame=canvas
+ canvas=create(frame,'div',null,'admit-strip')
+ box(153,159,654,222,'','','pass-frame')
+ box(153,159,79,222,'左票根','','pass-edge')
+ box(728,159,79,222,'右票根','','pass-edge')
+ box(266,185,428,119,'AJOKE','','pass-mark')
+ ;['石头','剪刀','布'].forEach((text,i)=>box(395+63*i,310,46,46,text,'','pass-gesture'))
+ canvas=frame
+ box(254,456,452,49,'首次自动进入 M02 · 不设按钮与进度条','','art-label')
+}
+function other(id){
+ const group=id[0]
+ if(id==='M01'){opening();return}
+ if(group==='M'){
+  settings(id)
+ }else if(group==='N'){
+ pageTop('联机对战');box(691,14,248,42,'昵称输入','U03')
+ box(16,76,308,65,id==='N02'?'混战人数上限　−　4　＋':'混战人数设置','N02')
+ box(16,153,148,51,'自由混战','N04');box(176,153,148,51,'2 对 2','N04')
+ box(16,229,193,48,'六位房间码','N02');box(218,229,106,48,'加入','N04')
+ box(16,308,308,122,'服务器地址\n直连说明','M06','text')
+ box(338,76,606,45,'搜索房间　/　模式筛选　/　刷新','N03')
+ if(id==='N03')for(let i=0;i<5;i++)box(338,131+60*i,606,51,'徽章　房间名　模式　人数　加入 / 已满 / 对战中','N04')
+ else img(338,131,606,296,'大厅插图 / 列表空态','N03')
+ box(338,442,606,41,'上一页　　 页码　　 下一页','N03');label(20,487,910,42,'连接状态 / 加入提示')
+ }else if(group==='R'&&id!=='R08'){
+ label(15,15,320,55,'胜负标题 / 回合摘要');img(72,73,210,144,'胜者形象','U05')
+ box(15,230,321,287,'胜者与成员列表\n头像 / 血量 / 离场回合','R05')
+ ;['战斗统计','逐回合回放','技能记录'].forEach((t,i)=>box(352+i*199,18,193,45,t,'R0'+(i+5)))
+ box(352,76,591,49,id==='R06'?'列表 / 首末 / 前后 / 自动 / 倍速':id==='R07'?'时间线 / 按角色':'上一人 / 当前角色 / 下一人',id==='R04'?'R05':id)
+ if(id==='R05'){
+  ;['手势与胜负','伤害 / 承伤 / 治疗','技能与资源'].forEach((t,i)=>box(352,136+i*109,591,101,t+'　/　成员对照','R05','text'))
+ }else box(352,136,591,323,id==='R06'?'逐回合手势 · 操作 · 状态快照':id==='R07'?'技能图标 · 技能记录':'数据与成员对比',id==='R04'?'R05':id,'text')
+ ;['主菜单','更换角色','再战一局'].forEach((t,i)=>box(352+i*199,475,193,48,t,['M02','C01','B01'][i]))
+ }else if(id==='T14'||id==='R08'){
+ img(97,55,123,107,'结果插图','U05');label(234,60,630,99,'胜负标题 / 队伍摘要')
+ box(97,180,766,45,id==='T14'?'楼层进度　1 — 16':'战报','B08')
+ box(97,240,766,182,'成员　胜出　伤害　承伤　治疗','R05','text')
+ box(260,449,206,49,'主菜单','M02');box(480,449,218,49,id==='T14'?'重新组队':'再来一局',id==='T14'?'T01':'C01')
+ }else if(id==='T12'){
+ label(100,14,760,74,'选择祝福\n角色 / 层数 / 剩余时间')
+ for(let i=0;i<3;i++){const x=87+i*265;img(x,102,254,226,'祝福图 '+(i+1)+'\n品级 / 唯一标记','T13');box(x,328,254,167,'名称\n效果说明\n整卡可选','T13')}
+ }else if(group==='T'){
+ img(0,0,960,540,'背景 / 神官立绘','U05');box(16,14,90,43,'返回','T01');box(840,14,100,43,'跳过','T08')
+ if(id==='T10')box(270,85,420,70,'战斗叙事 / 阶段切换提示','T10','text')
+ if(id==='T07')box(320,183,320,128,'楼层 / 守层者\n点击继续','T08')
+ box(58,348,844,115,'说话者 / 对话文本 / 分支','T09','text');box(672,475,230,45,id==='T06'?'进入尖塔':'继续','T08','main')
+ }else if(group==='H'){
+ label(80,42,800,78,'历史模块 · 不进当前排期')
+ img(90,137,780,274,lookup[id][4]);box(338,449,280,48,'查看现役主菜单','M02')
+ }else common(id)
+}
+
+function overlay(r,back){
+ const [id,,,name,slot,control]=r
+ canvas.querySelectorAll('button').forEach(b=>{b.disabled=true;b.tabIndex=-1})
+ if(id==='M09'){
+  box(303,195,354,150,'','','panel')
+  label(315,212,330,48,'退出游戏？')
+  box(326,273,146,48,'取消','M02','main')
+  act(488,273,146,48,'退出游戏',()=>{$('#picked').textContent='实机确认后停止音频并退出。白模不会关闭页面。'})
+  return
+ }
+ if(['X01','X06','X07'].includes(id)){
+  box(193,215,574,92,name+'\n'+slot,back,'text');return
+ }
+ if(id==='B08'||id==='T11'){
+  box(16,73,320,343,'','','panel');box(26,84,300,42,id==='B08'?'全部角色 / 筛选':'按角色分组','','text')
+  label(33,141,287,210,id==='B08'?'战报条目 / 滚动区':'祝福图标 / 名称 / 状态')
+  box(26,360,300,45,'收起',back);return
+ }
+ box(207,77,546,386,'','','panel')
+ label(228,95,504,44,name)
+ if(id[0]==='D'||['A08','B06'].includes(id)){img(234,148,81,81,'技能图');label(330,134,392,108,slot)}
+ else label(231,142,498,72,slot)
+ const choices={
+  D01:['招架','跳过'],D02:['释放荣耀','跳过'],D03:['接管','放弃'],D04:['闪避','硬抗'],D05:['发动回溯','跳过'],D06:['开启夜幕','保持进攻'],
+  D07:['选择换位者','闪避','跳过'],D08:['反击','放弃'],D09:['选择角色','查看技能','跳过投影'],D10:['跳过本段','撤回上一段','剩余段同一人'],
+  D11:['打满三段','一段后衔接','二段后衔接'],D12:['选择受益者'],D13:['选择受益者'],D14:['选择技能','选择目标','返回上一步'],
+  B06:['关闭'],A08:['关闭'],B07:['手动','自动出拳','半自动','全自动','关闭'],B09:['继续游戏','确定返回'],
+  N07:['调整站位','移除 AI','关闭'],N08:['应用到本房间','关闭'],N09:['发送','关闭'],M07:['全屏','完成'],
+  R02:['预测胜者','立即结算','原阵容重开','继续观战'],R03:['短语一','短语二','短语三','短语四'],
+  T04:['加入','取消'],T05:['开始新挑战','取消'],X02:['重试连接','返回大厅'],X03:['取回操作'],X04:['返回主菜单'],X05:['重新连接','返回主菜单']
+ }[id]||['返回']
+ if(['D07','D09','D10','D12','D13','D14'].includes(id)){
+  for(let i=0;i<3;i++)img(232+i*168,250,159,92,(id==='D14'?'技能':'候选角色')+' '+(i+1),back)
+ }else box(231,244,498,102,control,'','text')
+ const step=Math.floor(504/choices.length)
+ choices.forEach((t,i)=>box(231+i*step,382,step-6,55,t,({'确定返回':'M02','返回主菜单':'M02','开始新挑战':'T06','加入':'T03','立即结算':'R04','原阵容重开':'B01','进入尖塔':'T08','返回大厅':'N01','重新连接':'X03'})[t]||back))
+}
+
+function draw(r,target=$('#paper')){
+ canvas=target
+ thumb=canvas.id!=='paper'
+ canvas.replaceChildren()
+ const [id,kind]=r,k=id[0]
+ focusId=id
+ let back=''
+ if(kind==='弹窗'&&!['A11','T12'].includes(id)){
+  back={B:'B01',A:'A07',D:'A06',R:'R01',M:'M02',U:'U01',T:'T01',N:'N04',X:'M02'}[k]
+  if(id==='T11')back='T08'
+ }
+ if(k==='X'&&!back)back={X01:'M02',X02:'N04',X03:'B01',X06:'T08',X07:'N01'}[id]
+ const base=back||id
+ const fight=/^[BA]/.test(base)||['T08','R01','T13'].includes(base)
+ if(!thumb){
+  $('#multi').hidden=!fight
+  const sizes=base==='A01'?[5,6,8]:[2,4,8]
+  const selected=base==='A01'?palms:num
+  $('#multi').querySelectorAll('button').forEach((b,i)=>{b.textContent=sizes[i]+' 人';b.setAttribute('aria-pressed',sizes[i]===selected)})
+  $('#measure').textContent='960 × 540 · 分区示意'
+  $('#picked').textContent=''
+ }
+ if(base==='M02')home(['M07','X05'].includes(id))
+ else if(/^C/.test(base)||['N04','N05','N06','T01','T02','T03'].includes(base))picker(base)
+ else if(fight)battle(!thumb&&base==='B01'&&num===8?'A01':base)
+ else other(base)
+ if(back)overlay(r,back)
+}
+const routes=[
+ 'M02 C01 B01 A02 A04 A07 A09 R04','M02 N01 N04 N06 B01 R04 N01','M02 T01 T06 T07 T08 T12 T13 T07 T14',
+ 'M01 M02 M03 M04','M03 M05 M08 M03','M03 M06 N08','M02 M09','M02 M07','M08 M02',
+ 'C01 C02 C03 C04 C05','B01 A01 A03 A04 A05 A06 A07 A08 A09 A10 A11 A06',
+ 'B01 R01 R02 R03 R04 R05 R06 R07 R08','T01 T02 T03 T04 N04','T01 T05 T08 T09 T10 T11 T12','T08 T14 T01',
+ 'N01 N02 N03 N04 N05 N06 N07 N08 N09 N04','X01 X02 X03 X04 X05 X06 X07'
+]
+function detail(r){
+ const [id,t,who,title,content,action,check,src]=r,p=phases[order[id[0]]]
+ $('#title').textContent=id+'　'+title
+ $('#m02').hidden=id!=='M02'
+ $('#platformBox').hidden=id!=='M02'
+ $('#topic').textContent=p[1]+'　/　'+t+'　/　'+who
+ $('#returnView').href='#'+scope
+ $('#returnView').textContent='← '+scopes[scope][0]
+ draw(r)
+ const onWeb=id==='M02'&&$('#platform').value==='web'
+ const ref=$('#reference')
+ ref.hidden=!changes[id]||id==='M02'&&$('#platform').value!=='desktop'
+ $('#entryMotion').hidden=id!=='M01'
+ $('#reference p').textContent=id==='M01'
+  ?'Windows 首帧 · 仅启动页使用此天空。播放过渡可查看票根分离和字标落位。'
+  :'2026-12-21 · 同一批 Windows 截图，背景为悬浮深海。白模切换不改变截图。点击图片可看原尺寸。'
+ if(id==='M01')ref.open=true
+ if(!ref.hidden){
+  const file='review/'+id+'.png'
+  $('#reference img').src=file
+  $('#reference img').alt=id+' '+title+' · Godot 桌面实机'
+  $('#reference a').href=file
+ }
+ const pairs=[['设计进度',onWeb?'独立网页 · 原布局，网页版设置见 M07':statusOf(r)+(changes[id]?' · '+changes[id][1]:'')]]
+ if(id==='M01')pairs.push(['过渡顺序','云海沿票面斜向揭开 → 双侧票根分离 → AJOKE 字标收至 M02。过渡约 0.56 秒，静态启动图的显示时长取决于加载速度。'])
+ if(id==='M02'&&!onWeb)pairs.push(['分层','背景 → 两位独立角色 → 字标。三张模式票券各有底影、票面、印刷、徽记、文字和票根，装饰层不接收点击。'])
+ if(id==='M08')pairs.push(['保存范围','display/menu_theme 跨启动保存。SceneManager.cover_pair 只在当前启动内保留。'])
+ if(onWeb){
+  pairs.push(['画面与图位','左列标题、三种模式与徽记，右上角系统工具，左下版本信息。'],['按钮与操作','经典对战 → C01，联机对战 → N01，慈悲尖塔 → T01。全屏与网页设置 M07 在右上方。'],['状态核对','独立网页保留原布局，未接入 M08 和桌面退出。'])
+ }else pairs.push(['画面与图位',content],['按钮与操作',action],['状态核对',check])
+ pairs.push(['本组验收',p[4]],['前置分组',p[3]])
+ const dl=$('dl');dl.replaceChildren()
+ for(const [key,value] of pairs){create(dl,'dt',key);create(dl,'dd',value)}
+ create(dl,'dt','源码定位')
+ const locations=create(dl,'dd')
+ for(const v of src.split(' ')){
+  const [path,n]=v.split(':')
+  const a=create(locations,'a',path.split('/').pop()+':'+n)
+  a.href='../'+path+'#L'+n;a.title=v;a.target='_blank';a.rel='noopener'
+ }
+ const siblings=rows.filter(x=>x[0][0]===id[0]&&x!==r)
+ $('#links').replaceChildren(...siblings.map(a=>link(a[0]+' '+a[3],a[0])))
+ const pos=hits.indexOf(r)
+ $('#prev').disabled=pos<=0
+ $('#next').disabled=pos<0||pos===hits.length-1
+ const related=new Set()
+ for(const route of routes){const a=route.split(' ');a.forEach((v,i)=>{if(v===id){related.add(a[i-1]);related.add(a[i+1])}})}
+ if(id[0]==='D'){related.add('A06');related.add('A07');related.add('X03')}
+ if(id[0]==='B'&&id!=='B01'){related.add('B01');related.add('T08')}
+ if(id==='A06')related.add('D01')
+ if(id==='A02')related.add('A03')
+ if(['C02','C03','C04'].includes(id)){related.add('N04');related.add('T01')}
+ if(['U01','U02','U05','U06','U07'].includes(id))related.add('M02')
+ if(id==='M03')related.add('M08')
+ if(id==='M08'){related.add('U05');related.add('U07')}
+ if(id==='M09')related.add('U06')
+ if(![...related].some(i=>lookup[i]))related.add('M02')
+ $('#path').replaceChildren(...[...related].filter(i=>lookup[i]&&i!==id).map(i=>link(i+' '+lookup[i][3],i)))
+ const on=$('nav .on')
+ if(on){
+  const pane=innerWidth>900?$('aside'):$('nav')
+  pane.scrollTop+=on.getBoundingClientRect().top-pane.getBoundingClientRect().top-(innerWidth>900?242:38)
+ }
+}
+function render(){
+ $('#introVideo').pause()
+ $('#introVideo').hidden=true
+ const r=cur()
+ if(!r)scope=Object.hasOwn(scopes,currentId())?currentId():'overview'
+ else if(!scopes[scope][1].includes(r))scope=r[1]==='归档'?'archive':'overview'
+ if(r&&$('#query').value.trim()&&!hits.includes(r))$('#query').value=''
+ $('#overviewPanel').hidden=!!r;$('#detail').hidden=!r
+ $('#switches').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.scope===scope))
+ const groups=index()
+ if(r){detail(r)}else{overview(groups)}
+}
+for(const [key,[name,items]] of Object.entries(scopes)){
+ const b=create($('#switches'),'button',name)
+ b.dataset.scope=key
+ create(b,'em',String(items.length))
+ b.onclick=()=>{$('#query').value='';go(key)}
+}
+function replay(speed){
+ const clip=$('#introVideo')
+ if(!clip.getAttribute('src'))clip.src='review/M01.mp4'
+ clip.hidden=false
+ clip.currentTime=0
+ clip.defaultPlaybackRate=speed
+ clip.playbackRate=speed
+ clip.play().catch(()=>{$('#picked').textContent='可直接打开 prototype/review/M01.mp4 查看实机过渡。'})
+ clip.scrollIntoView({block:'nearest'})
+}
+$('#playIntro').onclick=()=>replay(1)
+$('#slowIntro').onclick=()=>replay(.25)
+$('#reference').ontoggle=()=>{if(!$('#reference').open)$('#introVideo').pause()}
+$('#totals').textContent=['页面','状态','弹窗','组件','反馈'].map(t=>active.filter(r=>r[1]===t).length+' '+t).join('　·　')
+$('#jump').onchange=e=>{if(e.target.value)go(e.target.value)}
+$('#query').oninput=()=>{
+ const groups=index()
+ if(!cur())overview(groups)
+ else{
+  const i=hits.indexOf(cur())
+  $('#prev').disabled=i<=0;$('#next').disabled=i<0||i>=hits.length-1
+ }
+}
+$('#query').onkeydown=e=>{if(e.key==='Enter'&&hits.length)go(hits[0][0])}
+$('#clear').onclick=()=>{$('#query').value='';render();$('#query').focus()}
+$('#prev').onclick=()=>go(hits[hits.indexOf(cur())-1]?.[0])
+$('#next').onclick=()=>go(hits[hits.indexOf(cur())+1]?.[0])
+$('#multi').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+ if(currentId()==='A01')palms=parseInt(b.textContent)
+ else num=parseInt(b.textContent)
+ draw(cur())
+})
+$('#aspect').onchange=e=>{
+ const a=e.target.value
+ $('#mat').className=a;$('#gutter').hidden=!a
+ $('#gutter').textContent=(a==='wide'?'1200 × 540，左右各扩展 120。':'960 × 720，上下各扩展 90。')+'斜线表示基准外空间，分区坐标仍按 960 × 540。'
+}
+$('#platform').onchange=()=>detail(cur())
+function variant(i){
+ const select=$('#group');select.selectedIndex=(select.selectedIndex+i+3)%3
+ const url=new URL(location.href);url.searchParams.set('variant',select.value)
+ try{history.replaceState(null,'',url)}catch{location.replace(url);return}
+ render()
+}
+$('#group').onchange=()=>variant(0)
+$('#left').onclick=()=>variant(-1)
+$('#right').onclick=()=>variant(1)
+document.onkeydown=e=>{
+ if(e.target.matches('input,select,textarea,[contenteditable]')||e.altKey||e.ctrlKey||e.metaKey)return
+ if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();variant(e.key==='ArrowRight'?1:-1)}
+ if(e.key==='Escape'&&cur())go(scope)
+}
+const way=new URL(location).searchParams.get('variant')
+if(['A','B','C'].includes(way))$('#group').value=way
+window.onhashchange=()=>{render();window.scrollTo(0,0)}
+render()
+</script></html>
