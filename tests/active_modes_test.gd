@@ -42,6 +42,9 @@ func _ready() -> void:
 		for part in ["Shadow","Ticket/Letterpress","Ticket/Emblem","Ticket/Heading","Ticket/Description","Ticket/Stub"]:
 			var layer := button.get_node_or_null(part) as Control
 			check(layer!=null and layer.mouse_filter==Control.MOUSE_FILTER_IGNORE,"non-blocking "+part)
+	window.size=Vector2i(1200,540)
+	await get_tree().process_frame
+	_check_boot(window,home)
 	home.queue_free()
 	await get_tree().process_frame
 	await _check_menu_themes(window)
@@ -96,6 +99,35 @@ func _ready() -> void:
 	check(before_scroll>0 and before_scroll==long_list.scroll_vertical,"portrait preserves skill scroll position %d -> %d, height=%d, max=%d" % [before_scroll,long_list.scroll_vertical,long_list.size.y,long_list.get_v_scroll_bar().max_value])
 	print("PASS=%d FAIL=%d" % [passed,errors])
 	get_tree().quit(1 if errors else 0)
+
+func _check_boot(window: SubViewport,home: Control) -> void:
+	if not home.has_node("BootTicket"):
+		home._reveal_boot()
+	var ticket = home.get_node("BootTicket")
+	ticket._frame(.62)
+	check(home._cover.actors.modulate.a>0 and home._stack.modulate.a==0,"cast appears ahead of controls")
+	# 20∶9 的旧误触点 (350,561)。只计激活次数，不让测试切换到选人场景。
+	ticket._frame(.327)
+	check(home._stack.modulate.a==0.0 and home._cover.actors.modulate.a==0.0,"ticket clears before actors and actions")
+	var entry := home.find_child("BtnPvE",true,false) as ModePortal
+	var hover := InputEventMouseMotion.new()
+	hover.position = home.find_child("BtnTower",true,false).get_global_rect().get_center()
+	hover.global_position = hover.position
+	window.push_input(hover,true)
+	check(entry.active,"hidden tower cannot steal initial selection")
+	for link in entry.pressed.get_connections():
+		entry.pressed.disconnect(link.callable)
+	var hits := []
+	entry.pressed.connect(func(): hits.append(1))
+	for i in 2:
+		for down in [true,false]:
+			var click := InputEventMouseButton.new()
+			click.button_index=MOUSE_BUTTON_LEFT
+			click.pressed=down
+			click.position=Vector2(350,561)*.75
+			window.push_input(click,true)
+		check(hits.size()==i,"first click only skips, next click activates once")
+	check(not ticket.visible and home._stack.modulate.a==1.0 and home._cover.actors.modulate.a==1.0 and home.get_node("Cover/AJOKE").visible,"skip restores full menu")
 
 func _check_menu_themes(window: SubViewport) -> void:
 	# 模拟从配置启动，不把测试选择写回用户目录。

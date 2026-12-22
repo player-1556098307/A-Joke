@@ -198,7 +198,7 @@ article{padding:18px clamp(14px,2.1vw,38px) 54px;min-width:0}
      <p id="gutter" class="soft" hidden></p><p id="picked" role="status"></p>
      <details id="reference" hidden><summary>对照 Godot 实机画面 · 1280 × 720</summary><a target="_blank" rel="noopener"><img alt=""></a><p></p>
        <div id="entryMotion" hidden>
-        <div class="line"><button id="playIntro">原速播放</button><button id="slowIntro">四分之一速回看</button><a href="../assets/sky/menu/boot.png" target="_blank" rel="noopener">启动原图 ↗</a></div>
+        <div class="line"><button id="playIntro">原速播放</button><button id="slowIntro">四分之一速回看</button><a href="review/M01-compare.mp4" target="_blank" rel="noopener">新旧对照 ↗</a><a href="../assets/sky/menu/boot.png" target="_blank" rel="noopener">启动原图 ↗</a></div>
         <video id="introVideo" controls playsinline muted preload="none" hidden aria-label="M01 首次进入主菜单实机录像"></video>
        </div>
      </details>
@@ -218,17 +218,17 @@ const rows=[
  ["U03","组件","全局","输入与数值调节","文本框、滑杆、步进器、选项","键入、提交、增减、选择、切换","空值、边界、输入焦点与触屏软键盘","scenes/settings.gd:192 scenes/net/lobby.gd:29 browser/game.js:141"],
  ["U04","组件","全局","列表、卡片与滚动","卡图、角标、行文本、滚动条","点按、拖动、惯性、长按","头像、卡间隙、滚动条起拖均不误选","ui/sky_roster.gd:154 ui/skill_card.gd:1 browser/game.css:1"],
  ["U05","组件","全局","头像、图标与插图槽","独立左右封面角色、头像、战斗小人、全身像、技能图、祝福图","按角色与技能归属取图","封面两侧独立取图，换边时整人翻转。战斗缺立绘或动作时保留头像，核对变身和同名技能","ui/menu/cover_actor.gd:12 ui/menu/cover_cast.gd:5 ui/sky_actor.gd:1 ui/profile_art.gd:1 ui/skill_art.gd:66 browser/game.js:94"],
- ["U06","组件","全局","弹窗与提示层","遮罩、标题、描述、列表、底部按钮、短提示","关闭、取消、确认或必须作答","可关闭窗口与强制作答分开。遮住底层点击，长文可滚动","scenes/main_menu.gd:113 ui/battle_choices.gd:7 ui/game_ui.gd:208 browser/game.js:61"],
+ ["U06","组件","全局","弹窗与提示层","遮罩、标题、描述、列表、底部按钮、短提示","关闭、取消、确认或必须作答","可关闭窗口与强制作答分开。遮住底层点击，长文可滚动","scenes/main_menu.gd:115 ui/battle_choices.gd:7 ui/game_ui.gd:208 browser/game.js:61"],
  ["U07","反馈","全局","切场与简化动效","场景遮罩、过渡、可交互内容","切换场景或预览主题，支持简化特效","简化时停用背景和角色循环，并直接切换主题。遮罩不得拦截网络响应或把点击传给下一页","core/scene_manager.gd:24 ui/menu/cover_stage.gd:30 ui/menu/cover_sky.gd:44 browser/game.js:76"],
- ["M01","反馈","原生","启动与进入","赛璐璐云海、金色日轮、斜向入场券、五字母 AJOKE 字标和石头剪刀布印记","首次启动自动进入 M02。加载后点击、触摸或按键可跳过过渡，操作交给菜单","简化特效跳过动态段。返回菜单不重播。独立网页直接到首页，恢复提示见 X05","project.godot:18 scenes/main_menu.gd:22 scenes/main_menu.gd:191 ui/menu/boot_ticket.gd:11 ui/menu/boot_ticket.gdshader:6"],
- ["M02","页面","全局","主菜单","Godot 动态背景、两侧独立半身角色、居中 AJOKE 字标、底部三张模式票券、右下系统按钮","经典对战 → C01，联机对战 → N01，慈悲尖塔 → T01，设置 → M03，桌面退出 → M09","启动抽取两名不同角色，返回和换主题都保留。背景只在 M08 切换。主菜单已移除提示与版本号。独立网页仍用左列、全屏和 M07","scenes/main_menu.gd:7 scenes/main_menu.gd:98 ui/menu/cover_stage.gd:15 ui/menu/cover_cast.gd:19 ui/mode_portal.gd:26 browser/index.html:15"],
+ ["M01","反馈","原生","启动与进入","赛璐璐云海、金色日轮、斜向入场券、五字母 AJOKE 字标和石头剪刀布印记","自动进入 M02。入口隐藏时首击只跳过，显现后首击直达，方向输入可立即导航","简化特效跳过动态段。返回菜单不重播。独立网页直接到首页，恢复提示见 X05","project.godot:18 scenes/main_menu.gd:22 scenes/main_menu.gd:193 ui/menu/boot_ticket.gd:15 ui/menu/boot_ticket.gdshader:9"],
+ ["M02","页面","全局","主菜单","Godot 动态背景、两侧独立半身角色、居中 AJOKE 字标、底部三张模式票券、右下系统按钮","经典对战 → C01，联机对战 → N01，慈悲尖塔 → T01，设置 → M03，桌面退出 → M09","启动抽取两名不同角色，返回和换主题都保留。背景只在 M08 切换。主菜单已移除提示与版本号。独立网页仍用左列、全屏和 M07","scenes/main_menu.gd:7 scenes/main_menu.gd:100 ui/menu/cover_stage.gd:15 ui/menu/cover_cast.gd:19 ui/mode_portal.gd:26 browser/index.html:15"],
  ["M03","页面","原生","系统设置","左侧返回与四类目录，右侧票纸含标题、恢复本页默认值和设置项","声音 M04、对战与显示 M05、联机房间 M06、封面主题 M08。返回 M02","默认打开声音。重置只影响当前页。返回键、Esc 或手柄 B 返回菜单，封面配对不变","scenes/settings.gd:21 scenes/settings.gd:87 scenes/settings.gd:309 scenes/settings.gd:337 ui/menu/settings_style.gd:1"],
  ["M04","状态","原生","声音","游戏音效开关，音乐、音效、环境、语音滑杆及百分比","确认、聚气、护盾、语音试听","静音或语音不可用时在试听按钮内短暂反馈","scenes/settings.gd:234"],
  ["M05","状态","原生","对战与显示","单机倒计时、演出速度、AI 速度","慢中快、简化特效、桌面全屏","倒计时为零时显示不限时。本地演出速度不改变网络计时。简化特效也作用于 M02、M08","scenes/settings.gd:263 ui/menu/cover_cast.gd:19"],
  ["M06","状态","原生","联机房间默认值","服务器地址、六项时限","修改并保存建房默认值","地址留空用默认服务，房内调整见 N08","scenes/settings.gd:282 core/net/room_turns.gd:8"],
  ["M07","弹窗","网页","网页设置","音乐、音效、速度、快捷键说明","切换全屏、完成或关闭","可从首页或战斗菜单打开，关闭回原页面","browser/game.js:69 browser/game.js:704"],
  ["M08","状态","原生","封面主题","上方实时封面预览，下方依次为鲸游云海、悬浮深海、蚀日尖塔、逆向阶梯","选主题即预览并保存。恢复本页默认值回到鲸游云海，返回 M02","外层远景跟随主题，保留人物、手势与字标。验证连续切换、重启恢复、简化特效及返回路径","scenes/settings.gd:79 scenes/settings.gd:138 core/settings_manager.gd:40 ui/menu/cover_stage.gd:30 ui/menu/cover_sky.gd:5"],
- ["M09","弹窗","桌面","退出游戏确认","全屏遮罩、居中确认框、取消和退出游戏两个按钮","默认聚焦取消。取消、Esc 或手柄 B 回 M02，确认后停音并退出","遮罩阻止底层触发，取消后焦点回退出。移动端和网页无该入口。对战中离开另见 B09","scenes/main_menu.gd:113 scenes/main_menu.gd:145 scenes/main_menu.gd:181 core/sfx_manager.gd:138"],
+ ["M09","弹窗","桌面","退出游戏确认","全屏遮罩、居中确认框、取消和退出游戏两个按钮","默认聚焦取消。取消、Esc 或手柄 B 回 M02，确认后停音并退出","遮罩阻止底层触发，取消后焦点回退出。移动端和网页无该入口。对战中离开另见 B09","scenes/main_menu.gd:115 scenes/main_menu.gd:147 scenes/main_menu.gd:183 core/sfx_manager.gd:138"],
  ["C01","页面","经典","经典选人","顶栏、左侧角色区、右侧资料区、底栏","返回、四人演练、选人、调整 AI、开始对战","未选人时开始禁用。开局人数等于自己加对手","scenes/character_select.gd:26 browser/game.js:144"],
  ["C02","组件","共用选人","角色筛选与列表","全部及 S/A/B/C，头像、等级、名字、职业、选中标记","切档、滑动、单选","19 名可选角色，四人演练只看指定角色。原生无对应角色的筛选禁用","ui/sky_roster.gd:168 scenes/character_select.gd:89 browser/game.js:144"],
  ["C03","组件","共用选人","人物资料与技能行","Q 版、名称、职业、属性、技能图、费用、距离、说明","看动作、看技能、滚动详情","空态、长名、多技能、无动作图。原生可点小人预览","ui/character_preview.gd:101 browser/game.js:120"],
@@ -332,7 +332,7 @@ const lookup = Object.fromEntries(rows.map(row=>[row[0],row]))
 const order = Object.fromEntries(phases.map((p,i)=>[p[0],i]))
 const active = rows.filter(r=>r[1]!=='归档')
 const changes = {
- M01:['已实装','Godot 原生启动采用明亮的赛璐璐云海与入场券。首次进入过渡已验证，亮度和节奏待复核。'],
+ M01:['已实装','保留明亮的赛璐璐云海与入场券，人物和菜单错峰出现。已验证遮挡区首击和隐藏悬停。'],
  M02:['已实装','Godot 已使用双人半身构图和分层票券。字标细节与大黑塔最新手势待复核。'],
  M03:['已实装','B 版左侧目录，右侧票纸随分类切换。独立网页见 M07。'],
  M04:['已实装','音效开关、四条音量滑杆和四种试听。'],
@@ -826,7 +826,7 @@ function detail(r){
   $('#reference a').href=file
  }
  const pairs=[['设计进度',onWeb?'独立网页 · 原布局，网页版设置见 M07':statusOf(r)+(changes[id]?' · '+changes[id][1]:'')]]
- if(id==='M01')pairs.push(['过渡顺序','云海沿票面斜向揭开 → 双侧票根分离 → AJOKE 字标收至 M02。过渡约 0.56 秒，静态启动图的显示时长取决于加载速度。'])
+ if(id==='M01')pairs.push(['过渡顺序','主票上收、票根分离淡出 → 人物和底部入口依次显现 → 字标对齐，纸面淡去。过渡约 0.56 秒，静态启动图的显示时长取决于加载速度。'])
  if(id==='M02'&&!onWeb)pairs.push(['分层','背景 → 两位独立角色 → 字标。三张模式票券各有底影、票面、印刷、徽记、文字和票根，装饰层不接收点击。'])
  if(id==='M08')pairs.push(['保存范围','display/menu_theme 跨启动保存。SceneManager.cover_pair 只在当前启动内保留。'])
  if(onWeb){
@@ -886,12 +886,12 @@ for(const [key,[name,items]] of Object.entries(scopes)){
 }
 function replay(speed){
  const clip=$('#introVideo')
- if(!clip.getAttribute('src'))clip.src='review/M01.mp4'
+ if(!clip.getAttribute('src'))clip.src='review/M01-entry.mp4'
  clip.hidden=false
  clip.currentTime=0
  clip.defaultPlaybackRate=speed
  clip.playbackRate=speed
- clip.play().catch(()=>{$('#picked').textContent='可直接打开 prototype/review/M01.mp4 查看实机过渡。'})
+ clip.play().catch(()=>{$('#picked').textContent='可直接打开 prototype/review/M01-entry.mp4 查看实机过渡。'})
  clip.scrollIntoView({block:'nearest'})
 }
 $('#playIntro').onclick=()=>replay(1)

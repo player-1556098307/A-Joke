@@ -38,9 +38,11 @@ func _ready() -> void:
 	_trim.name = "Keyline"
 	_trim.color = ModePortal.PAPER
 	_stack.name = "Actions"
-	for item in [_bar,_trim,_stack]:
+	for item in [_bar,_stack]:
 		item.mouse_filter = MOUSE_FILTER_IGNORE
 		add_child(item)
+	_trim.mouse_filter = MOUSE_FILTER_IGNORE
+	_stack.add_child(_trim)
 	_stack.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	for i in MODES.size():
 		var b := ModePortal.new()
@@ -192,4 +194,4 @@ func _reveal_boot() -> void:
 	var ticket := preload("res://ui/menu/boot_ticket.gd").new()
 	ticket.name = "BootTicket"
 	add_child(ticket)
-	ticket.reveal(_cover.get_node("AJOKE"))
+	ticket.reveal(_cover.get_node("AJOKE"),_cover.actors,_stack)
