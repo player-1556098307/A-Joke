@@ -97,7 +97,6 @@ article{padding:18px clamp(14px,2.1vw,38px) 54px;min-width:0}
 .tile-meta code{color:var(--quiet)}
 .tile-meta .kind{margin-left:auto;color:var(--quiet);font-size:12px;white-space:nowrap}
 .tile-meta .kind.now{color:var(--ready);font-weight:700}
-.tile-meta .kind.part{color:var(--hot)}
 .tile-box{background:#eceee9;padding:12px;border-bottom:1px solid #e0e3dd}
 .mini{aspect-ratio:16/9;position:relative;background:white;overflow:hidden;container-type:inline-size;border:1px solid #b5bbb6;pointer-events:none;color:#262a27}
 .mini .block{font-size:1.85cqw;padding:0;line-height:1.2;border-width:.5px}
@@ -182,6 +181,8 @@ article{padding:18px clamp(14px,2.1vw,38px) 54px;min-width:0}
   <a href="#overview" id="returnView">← 全部白模</a>
   <div class="line"><h2 id="title"></h2><div class="info">
     <a id="m02" href="m02_menu_prototype.html?variant=live" hidden>分区尺寸与早期方案 ↗</a>
+    <a id="m03" href="m03_settings_prototype.html?variant=B" hidden>设置交互稿 ↗</a>
+    <a id="m03Video" href="review/M03.mp4" hidden>设置实机录像 ↗</a>
     <div id="multi"><button>2 人</button><button>4 人</button><button>8 人</button></div>
     <button id="prev">上一项</button><button id="next">下一项</button>
   </div></div>
@@ -214,19 +215,19 @@ article{padding:18px clamp(14px,2.1vw,38px) 54px;min-width:0}
 const rows=[
  ["U01","组件","全局","安全区与页面容器","全屏底图、内容安全区、上下操作带","横向扩展或加高，滚动区独立","960×540 基准，不能把四角操作裁掉","project.godot:40 ui/sky_theme.gd:74 browser/game.js:40"],
  ["U02","组件","全局","导航与按钮","标题、文字键、图标键、开关、页签和模式票券","返回、确认、切换。M02 的三张票券共用固定热区规则","底影、票面、印刷、徽记、双行文字和票根分层。检查悬停、按下、焦点及禁用","ui/mode_portal.gd:26 ui/mode_portal.gd:82 ui/menu/rail_button.gd:14 ui/sky_theme.gd:60 ui/sky_glyph.gd:1 browser/game.css:1"],
- ["U03","组件","全局","输入与数值调节","文本框、滑杆、步进器、选项","键入、提交、增减、选择、切换","空值、边界、输入焦点与触屏软键盘","scenes/settings.gd:121 scenes/net/lobby.gd:29 browser/game.js:141"],
+ ["U03","组件","全局","输入与数值调节","文本框、滑杆、步进器、选项","键入、提交、增减、选择、切换","空值、边界、输入焦点与触屏软键盘","scenes/settings.gd:192 scenes/net/lobby.gd:29 browser/game.js:141"],
  ["U04","组件","全局","列表、卡片与滚动","卡图、角标、行文本、滚动条","点按、拖动、惯性、长按","头像、卡间隙、滚动条起拖均不误选","ui/sky_roster.gd:154 ui/skill_card.gd:1 browser/game.css:1"],
  ["U05","组件","全局","头像、图标与插图槽","独立左右封面角色、头像、战斗小人、全身像、技能图、祝福图","按角色与技能归属取图","封面两侧独立取图，换边时整人翻转。战斗缺立绘或动作时保留头像，核对变身和同名技能","ui/menu/cover_actor.gd:12 ui/menu/cover_cast.gd:5 ui/sky_actor.gd:1 ui/profile_art.gd:1 ui/skill_art.gd:66 browser/game.js:94"],
  ["U06","组件","全局","弹窗与提示层","遮罩、标题、描述、列表、底部按钮、短提示","关闭、取消、确认或必须作答","可关闭窗口与强制作答分开。遮住底层点击，长文可滚动","scenes/main_menu.gd:113 ui/battle_choices.gd:7 ui/game_ui.gd:208 browser/game.js:61"],
  ["U07","反馈","全局","切场与简化动效","场景遮罩、过渡、可交互内容","切换场景或预览主题，支持简化特效","简化时停用背景和角色循环，并直接切换主题。遮罩不得拦截网络响应或把点击传给下一页","core/scene_manager.gd:24 ui/menu/cover_stage.gd:30 ui/menu/cover_sky.gd:44 browser/game.js:76"],
  ["M01","反馈","原生","启动与进入","赛璐璐云海、金色日轮、斜向入场券、五字母 AJOKE 字标和石头剪刀布印记","首次启动自动进入 M02。加载后点击、触摸或按键可跳过过渡，操作交给菜单","简化特效跳过动态段。返回菜单不重播。独立网页直接到首页，恢复提示见 X05","project.godot:18 scenes/main_menu.gd:22 scenes/main_menu.gd:191 ui/menu/boot_ticket.gd:11 ui/menu/boot_ticket.gdshader:6"],
  ["M02","页面","全局","主菜单","Godot 动态背景、两侧独立半身角色、居中 AJOKE 字标、底部三张模式票券、右下系统按钮","经典对战 → C01，联机对战 → N01，慈悲尖塔 → T01，设置 → M03，桌面退出 → M09","启动抽取两名不同角色，返回和换主题都保留。背景只在 M08 切换。主菜单已移除提示与版本号。独立网页仍用左列、全屏和 M07","scenes/main_menu.gd:7 scenes/main_menu.gd:98 ui/menu/cover_stage.gd:15 ui/menu/cover_cast.gd:19 ui/mode_portal.gd:26 browser/index.html:15"],
- ["M03","页面","原生","系统设置","标题、返回、恢复本页默认值、四页签、滚动区及底部说明","声音 M04、对战与显示 M05、联机房间 M06、封面主题 M08。返回 M02","默认打开声音。重置只影响当前页。返回键、Esc 或手柄 B 返回菜单，封面配对不变","scenes/settings.gd:18 scenes/settings.gd:61 scenes/settings.gd:234 scenes/settings.gd:256"],
- ["M04","状态","原生","声音","音乐、音效、环境、语音滑杆及百分比","确认、聚气、护盾、语音试听，音效总开关","语音不可用时显示说明","scenes/settings.gd:173"],
- ["M05","状态","原生","对战与显示","单机倒计时、演出速度、AI 速度","慢中快、简化特效、桌面全屏","倒计时可设为不限时。本地演出速度不改变网络计时。简化特效也作用于 M02、M08","scenes/settings.gd:197 ui/menu/cover_cast.gd:19"],
- ["M06","状态","原生","联机房间默认值","服务器地址、六项时限","修改并保存建房默认值","地址留空用默认服务，房内调整见 N08","scenes/settings.gd:216 core/net/room_turns.gd:8"],
+ ["M03","页面","原生","系统设置","左侧返回与四类目录，右侧票纸含标题、恢复本页默认值和设置项","声音 M04、对战与显示 M05、联机房间 M06、封面主题 M08。返回 M02","默认打开声音。重置只影响当前页。返回键、Esc 或手柄 B 返回菜单，封面配对不变","scenes/settings.gd:21 scenes/settings.gd:87 scenes/settings.gd:309 scenes/settings.gd:337 ui/menu/settings_style.gd:1"],
+ ["M04","状态","原生","声音","游戏音效开关，音乐、音效、环境、语音滑杆及百分比","确认、聚气、护盾、语音试听","静音或语音不可用时在试听按钮内短暂反馈","scenes/settings.gd:234"],
+ ["M05","状态","原生","对战与显示","单机倒计时、演出速度、AI 速度","慢中快、简化特效、桌面全屏","倒计时为零时显示不限时。本地演出速度不改变网络计时。简化特效也作用于 M02、M08","scenes/settings.gd:263 ui/menu/cover_cast.gd:19"],
+ ["M06","状态","原生","联机房间默认值","服务器地址、六项时限","修改并保存建房默认值","地址留空用默认服务，房内调整见 N08","scenes/settings.gd:282 core/net/room_turns.gd:8"],
  ["M07","弹窗","网页","网页设置","音乐、音效、速度、快捷键说明","切换全屏、完成或关闭","可从首页或战斗菜单打开，关闭回原页面","browser/game.js:69 browser/game.js:704"],
- ["M08","状态","原生","封面主题","左侧实时封面预览，右侧依次为鲸游云海、悬浮深海、蚀日尖塔、逆向阶梯","选主题即预览并保存。恢复本页默认值回到鲸游云海，返回 M02","只改背景，保留人物、手势与字标。验证连续切换、重启恢复、简化特效及返回路径","scenes/settings.gd:77 scenes/settings.gd:234 core/settings_manager.gd:40 ui/menu/cover_stage.gd:30 ui/menu/cover_sky.gd:5"],
+ ["M08","状态","原生","封面主题","上方实时封面预览，下方依次为鲸游云海、悬浮深海、蚀日尖塔、逆向阶梯","选主题即预览并保存。恢复本页默认值回到鲸游云海，返回 M02","外层远景跟随主题，保留人物、手势与字标。验证连续切换、重启恢复、简化特效及返回路径","scenes/settings.gd:79 scenes/settings.gd:138 core/settings_manager.gd:40 ui/menu/cover_stage.gd:30 ui/menu/cover_sky.gd:5"],
  ["M09","弹窗","桌面","退出游戏确认","全屏遮罩、居中确认框、取消和退出游戏两个按钮","默认聚焦取消。取消、Esc 或手柄 B 回 M02，确认后停音并退出","遮罩阻止底层触发，取消后焦点回退出。移动端和网页无该入口。对战中离开另见 B09","scenes/main_menu.gd:113 scenes/main_menu.gd:145 scenes/main_menu.gd:181 core/sfx_manager.gd:138"],
  ["C01","页面","经典","经典选人","顶栏、左侧角色区、右侧资料区、底栏","返回、四人演练、选人、调整 AI、开始对战","未选人时开始禁用。开局人数等于自己加对手","scenes/character_select.gd:26 browser/game.js:144"],
  ["C02","组件","共用选人","角色筛选与列表","全部及 S/A/B/C，头像、等级、名字、职业、选中标记","切档、滑动、单选","19 名可选角色，四人演练只看指定角色。原生无对应角色的筛选禁用","ui/sky_roster.gd:168 scenes/character_select.gd:89 browser/game.js:144"],
@@ -314,7 +315,7 @@ const rows=[
 ]
 const phases=[
  ["U","公共控件与适配","先统一位置、触控与遮挡规则。","先行","用 960×540 排版，横屏 20∶9、4∶3 和触屏安全区均有可点的返回或取消。"],
- ["M","启动、主菜单与设置","核对模式入口、四页签设置、封面预览和桌面退出。","U","切换主题后返回，人物保持不变。重启恢复主题并重新抽人。移动端无退出，独立网页设置见 M07。"],
+ ["M","启动、主菜单与设置","核对模式入口、四类设置、封面预览和桌面退出。","U","切换主题后返回，人物保持不变。重启恢复主题并重新抽人。移动端无退出，独立网页设置见 M07。"],
  ["C","选人与角色资料","先做一套角色列表与资料，给经典、房间、尖塔共用。","U M","能完成选人、查看技能和立绘、返回列表、调整人数并开局。"],
  ["B","共用战场与状态","站位、名牌、个人信息及顶栏先固定，给下方操作留空。","U C","对照 2、4、8 人及尖塔敌我分组。减员、复活、回溯时遮挡关系正确。"],
  ["A","手势、技能与目标","在同一战场切换操作区，走通取得行动权到释放技能。","B","走通 4 人出拳、5 人以上黑白配、加赛、瞄准取消和生命支付。"],
@@ -333,8 +334,11 @@ const active = rows.filter(r=>r[1]!=='归档')
 const changes = {
  M01:['已实装','Godot 原生启动采用明亮的赛璐璐云海与入场券。首次进入过渡已验证，亮度和节奏待复核。'],
  M02:['已实装','Godot 已使用双人半身构图和分层票券。字标细节与大黑塔最新手势待复核。'],
- M03:['局部更新','新增第四个页签，保留三项原设置功能。独立网页见 M07。'],
- M08:['已实装','封面随选择实时预览，自动保存背景，人物保持不变。实体手柄和触屏待核。'],
+ M03:['已实装','B 版左侧目录，右侧票纸随分类切换。独立网页见 M07。'],
+ M04:['已实装','音效开关、四条音量滑杆和四种试听。'],
+ M05:['已实装','倒计时、速度与显示选项。'],
+ M06:['已实装','服务器地址和六项房间时限。'],
+ M08:['已实装','封面与设置背景随选择更新，自动保存主题，人物保持不变。实体手柄和触屏待核。'],
  M09:['已实装','Windows 已验证取消、确认、输入遮挡和焦点返回。']
 }
 const statusOf = r=>changes[r[0]]?.[0] || (r[1]==='归档'?'历史归档':'结构白模')
@@ -414,7 +418,7 @@ function index(){
 function overview(groups){
  const q=$('#query').value.trim()
  const note={
-  overview:'本轮已实装 M01 启动、M02 主菜单、M08 封面主题和 M09 退出确认。M03 系统设置新增页签。其余条目保留结构白模。',
+  overview:'本轮已实装 M01 启动、M02 主菜单、M03 系统设置及其四个分类、M09 退出确认。其余条目保留结构白模。',
   updates:'每项并列展示结构白模和 Godot 桌面实机。字标细节和大黑塔手势待复核，独立网页沿用原布局。',
   pages:'按主菜单、选人、战场、结算、联机与尖塔查看。弹窗、页内状态和共用控件收在对应页面的关联条目中。',
   pending:'这些条目已有结构示意，尚未按本轮视觉方向逐项评审。部分功能在游戏内已有实现。建议下一批先看 C01–C05。',
@@ -455,7 +459,7 @@ function overview(groups){
    const meta=create(tile,'div',null,'tile-meta')
    create(meta,'code',r[0]);create(meta,'b',r[3])
    const tag=changes[r[0]]
-   create(meta,'span',tag?tag[0]:r[1],'kind '+(tag?(r[0]==='M03'?'part':'now'):''))
+   create(meta,'span',tag?tag[0]:r[1],'kind '+(tag?'now':''))
   }
  }
 }
@@ -506,40 +510,37 @@ function home(web=false){
  if(desktop)box(803,495,98,45,'退出','M09')
 }
 function settings(id){
- box(89,22,82,42,'返回','M02')
- label(188,22,300,42,'系统设置')
+ box(45,27,90,44,'返回','M02')
+ label(45,91,209,58,'系统设置')
+ box(280,27,642,486,'','','zone')
  const reset=()=>{if(id==='M08'){chosen=0;draw(cur())}$('#picked').textContent='示意 · 仅还原当前页，未写入游戏设置。'}
- act(720,22,151,42,'恢复本页默认值',reset)
+ act(746,39,147,44,'恢复本页默认值',reset)
  const tabs=[['声音','M04'],['对战与显示','M05'],['联机房间','M06'],['封面主题','M08']]
- tabs.forEach(([t,to],i)=>box(111+187*i,97,180,45,t,to,(to===id||id==='M03'&&!i)?'main':''))
+ const current=id==='M03'?'M04':id
+ tabs.forEach(([t,to],i)=>box(38,167+69*i,216,63,t,to,to===current?'main':''))
+ label(309,39,158,44,tabs.find(t=>t[1]===current)[0])
  if(id==='M08'){
-  img(119,152,550,247,'','U05')
-  img(119,152,155,247,'左侧角色','U05');img(514,152,155,247,'右侧角色','U05')
-  box(293,180,202,63,'AJOKE','U05','art-label')
-  label(275,259,238,81,'预览背景\n'+themes[chosen])
+  img(311,135,580,261,'','U05')
+  img(311,135,162,261,'左侧角色','U05');img(729,135,162,261,'右侧角色','U05')
+  box(500,163,202,63,'AJOKE','U05','art-label')
+  label(482,242,238,81,'预览背景\n'+themes[chosen])
   themes.forEach((t,i)=>{
-   const b=act(685,151+i*64,156,58,t,()=>{
+   const b=act(309+i*148,414,138,50,t,()=>{
     chosen=i;draw(cur())
     $('#picked').textContent='白模预览 · '+t+'。实机选择会自动保存，人物保持不变。'
     $('#paper [aria-pressed="true"]')?.focus({preventScroll:true})
    },chosen===i?'chosen':'')
    b.setAttribute('aria-pressed',String(chosen===i))
   })
-  label(119,461,722,45,'换背景不换人 · 下次启动重新抽取角色')
   return
  }
  const rowsByTab={
   M05:['单机倒计时','演出速度','AI 决策速度 · 慢 / 中 / 快','简化特效','全屏显示 · 仅桌面'],
   M06:['服务器地址','猜拳时限','加赛时限','行动时限','招架与闪避时限','技能选择时限','尖塔祝福时限']
  }
- if(id==='M03'){
-  box(119,151,722,302,'当前页内容 · 默认进入声音\n滑杆 / 按钮 / 开关 / 可滚动','M04','text')
-  label(119,461,722,45,'本页说明 / 操作反馈')
-  return
- }
- const lines=rowsByTab[id]||['音乐','音效','环境','语音','试听 · 确认 / 聚气 / 护盾 / 语音','游戏音效开关']
- lines.forEach((v,i)=>box(119,151+i*(id==='M06'?43:49),722,id==='M06'?39:43,v+'　　　　　调节 / 选择','U03','text'))
- label(119,461,722,45,'本页说明 / 操作反馈')
+ const lines=rowsByTab[id]||['游戏音效开关','音乐','音效','环境','语音','试听 · 确认 / 聚气 / 护盾 / 语音']
+ const h=394/lines.length
+ lines.forEach((v,i)=>box(309,Math.round(103+i*h),584,Math.floor(h)-4,v,id==='M03'?'M04':'U03','text'))
 }
 
 function pageTop(t,back='M02'){box(16,14,82,42,'返回',back);label(112,14,289,42,t)}
@@ -803,6 +804,8 @@ function detail(r){
  const [id,t,who,title,content,action,check,src]=r,p=phases[order[id[0]]]
  $('#title').textContent=id+'　'+title
  $('#m02').hidden=id!=='M02'
+ $('#m03').hidden=!['M03','M04','M05','M06','M08'].includes(id)
+ $('#m03Video').hidden=$('#m03').hidden
  $('#platformBox').hidden=id!=='M02'
  $('#topic').textContent=p[1]+'　/　'+t+'　/　'+who
  $('#returnView').href='#'+scope
@@ -814,7 +817,7 @@ function detail(r){
  $('#entryMotion').hidden=id!=='M01'
  $('#reference p').textContent=id==='M01'
   ?'Windows 首帧 · 仅启动页使用此天空。播放过渡可查看票根分离和字标落位。'
-  :'2026-12-21 · 同一批 Windows 截图，背景为悬浮深海。白模切换不改变截图。点击图片可看原尺寸。'
+  :'Windows 实机 · 悬浮深海。白模切换不改变截图。点击图片可看原尺寸。'
  if(id==='M01')ref.open=true
  if(!ref.hidden){
   const file='review/'+id+'.png'

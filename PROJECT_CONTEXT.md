@@ -22,7 +22,7 @@ AIGC:
 - 工程使用 Godot 4.7 的 GL Compatibility 渲染器，回归环境为 Godot 4.7.2。下文命令从含 `project.godot` 的仓库根目录运行，Godot 路径由环境变量 `GODOT` 提供。
 - **Git 远端**: `https://github.com/player-1556098307/A-Joke.git`（main 分支）
 - 主菜单由 `scenes/main_menu.gd` 的 `MODES` 定义，包含经典对战、联机对战和慈悲尖塔。HGW 与冬木战棋保留测试，正式导出排除这些资源。
-- **UI 设计进度**见 [全部 UI 拆解清单](UI-拆解清单.md) 和 [可交互白模总览](prototype/ui_map_prototype.html#overview)。[本轮变更](prototype/ui_map_prototype.html#updates) 覆盖原生 M01 启动、M02 主菜单、M03 设置、M08 封面主题和 M09 退出确认。独立网页设置仍是 M07。
+- **UI 设计进度**见 [全部 UI 拆解清单](UI-拆解清单.md) 和 [可交互白模总览](prototype/ui_map_prototype.html#overview)。[本轮变更](prototype/ui_map_prototype.html#updates) 覆盖原生 M01 启动、M02 主菜单、M03 设置及 M04–M06、M08 四个分类和 M09 退出确认。设置采用 B 版左侧目录，外层跟随主题，取消底部提示。独立网页设置仍是 M07。
 - 原生封面由 `ui/menu/cover_stage.gd` 供主菜单和设置预览共用。`SettingsManager.menu_theme` 跨启动保存，`SceneManager.cover_pair` 仅保留本次启动的左右人物。进入设置或返回菜单时不要重新抽选。
 - **IP**: 不限于火影忍者（线下版多 IP），当前线上版以火影角色为主
 - **设计理念**: 灵感来源于三国杀（座位距离机制）+ 石头剪刀布 + 角色技能对战

@@ -76,14 +76,10 @@ func configure(theme_id: int) -> void:
 			_cover = _plate("disc",Vector2(505,231))
 			_cover.show_behind_parent = false
 		ThemeId.STAIRS:
-			_sky = _plate("arcade",Vector2(480,225),true)
-			_subject = _plate("vault",Vector2(480,126.5),true)
-			_front = _plate("steps",Vector2(480,348))
-			_cover = _plate("door",Vector2(510,255))
-			_halo = _plate("glow",Vector2(510,233))
-			_lens = _plate("planet",Vector2(351,192))
-			_lens.scale *= .69
-			_plate("planet",Vector2(613,218)).scale *= .36
+			_sky = _plate("stairs_sky",Vector2(480,225))
+			_subject = _plate("stairs_route",Vector2(480,225))
+			_halo = _plate("glow",Vector2(480,199))
+			_halo.scale = Vector2(.27,.34)
 	_pose()
 	set_process(not SettingsManager.reduced_fx)
 
@@ -100,7 +96,8 @@ func fit(area: Rect2) -> void:
 		_sky.position.x = 505.0-25.0*_width
 		_sky.scale.x = .5*_width + .03*(_width-1.0)
 	elif _id == ThemeId.STAIRS:
-		_subject.scale.x = .52*_width
+		# 画稿自带左右各 240 单位的余量，常用宽屏直接露出两翼。
+		_sky.scale.x = .5*maxf(1.0,_width/1.5)
 	_pose()
 
 func _process(delta: float) -> void:
@@ -136,11 +133,7 @@ func _pose() -> void:
 			_cover.scale = Vector2.ONE*(.49+.042*cos(.74*t))
 			_front.self_modulate.a = .68+.31*sin(1.67*t)
 		ThemeId.STAIRS:
-			_subject.position = Vector2(480+10*sin(t*.16),123+4*cos(t*.38))
-			_front.position.x = 480-2*sin(t*.16)
-			_halo.scale = Vector2(.41,.78) * (1.0+.13*sin(1.37*t))
-			_halo.self_modulate.a = .52+.23*sin(t*1.37)
-			_lens.position = Vector2(351+10*sin(t*.26),196+8*sin(t*.68))
+			_halo.self_modulate.a = .15+.09*sin(t*1.18)
 	queue_redraw()
 
 func _draw() -> void:
@@ -153,10 +146,15 @@ func _draw() -> void:
 			_school(359,205,12,.61,Color("#07283bc9"))
 			_school(617,282,-26,1.02,Color("#041529ef"))
 			_school(941,160,-10,.45,Color("#8ce0ca80"))
-		ThemeId.ECLIPSE, ThemeId.STAIRS:
+		ThemeId.STAIRS:
+			if SettingsManager.reduced_fx: return
+			for i in 14:
+				var h := fposmod(i*13.6+_time*(6+i%5),118)
+				var x := 480+sin(i*4.68+_time*.4)*4+154*(fmod(i*.618,1.0)-.5)
+				draw_circle(Vector2(x,288-h),.6+(i%3)*.25,Color(1,.88,.58,.52*sin(h/118*PI)),true,-1,true)
+		ThemeId.ECLIPSE:
 			for i in 44:
-				var span := 380.0 if _id==ThemeId.STAIRS else 510.0
-				var x := 502+sin(i*4.68+_time*.44)*10+span*(fmod(i*.618,1.0)-.5)
+				var x := 502+sin(i*4.68+_time*.44)*10+510.0*(fmod(i*.618,1.0)-.5)
 				var y := 440-fposmod(i*47.24 + _time*(7+i%9),300)
 				var light := .65*sin((440-y)/300*PI)
 				draw_circle(Vector2(x,y),.6+(i%4)*.28,Color(1,.88,.58,light),true,-1,true)

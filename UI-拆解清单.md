@@ -2,19 +2,22 @@
 
 [全部白模](prototype/ui_map_prototype.html#overview)　·　[11 个主页面](prototype/ui_map_prototype.html#pages)　·　[本轮更新](prototype/ui_map_prototype.html#updates)　·　[UI 设计规范](UI-设计规范.md)　·　[试玩流程](试玩说明.md)
 
-## 当前进度 · 2026-12-21
+## 当前进度 · 2026-12-22
 
-**M01 已更新为明亮的赛璐璐入场券，下一批建议看 C01 经典选人。** 现役清单从 93 项增至 95 项，保留原编号，新增 M08 封面主题、M09 退出游戏确认。四套主题、八张人物图和六层票券属于同一套界面，不按素材数量重复计数。
+**M03 系统设置已接入 [B 版左侧目录](prototype/m03_settings_prototype.html?variant=B)，四个分类均已移除底部提示栏。** 现役清单从 93 项增至 95 项，保留原编号，新增 M08 封面主题、M09 退出游戏确认。四套主题、八张人物图和六层票券属于同一套界面，不按素材数量重复计数。
 
 | 本轮条目 | Godot 实装进度 | 白模与实机 | 尚待复核 |
 |---|---|---|---|
 | M01 启动与进入 | 已实装 · 青蓝云海、朱红票根和三个手势，字标收至 M02 | [白模](prototype/ui_map_prototype.html#M01) · [实机首帧](prototype/review/M01.png) · [过渡录像](prototype/review/M01.mp4) | 亮度、云影与过渡节奏待确认 |
 | M02 主菜单 | 已实装 · 保留双人半身布局，三模式底排，设置与退出在右下 | [白模](prototype/ui_map_prototype.html#M02) · [分区尺寸](prototype/m02_menu_prototype.html?variant=live) · [实机](prototype/review/M02.png) | 新字标的五处细节、大黑塔最新剪刀手仍待美术确认 |
-| M03 系统设置 | 局部更新 · 三页签增至四页签，保留声音、对战与显示、联机房间 | [白模](prototype/ui_map_prototype.html#M03) · [实机](prototype/review/M03.png) | 只记录新增入口及返回流程，不代表全部设置页完成视觉改版 |
-| M08 封面主题 | 已实装 · 左侧实时预览，右侧四选一，即选即存 | [白模](prototype/ui_map_prototype.html#M08) · [实机](prototype/review/M08.png) | 触屏真机和实体手柄操作 |
+| M03 系统设置 | 已实装 · 左侧目录、右侧票纸、按页恢复、外层背景联动 | [B 版交互稿](prototype/m03_settings_prototype.html?variant=B) · [白模](prototype/ui_map_prototype.html#M03) · [实机](prototype/review/M03.png) · [操作录像](prototype/review/M03.mp4) | 触屏真机与实体手柄 |
+| M04 声音 | 已实装 · 音效开关、四条音量滑杆、四种试听 | [白模](prototype/ui_map_prototype.html#M04) · [实机](prototype/review/M04.png) | 设备中文合成语音 |
+| M05 对战与显示 | 已实装 · 单机倒计时为零时显示「不限时」，保留速度与显示设置 | [白模](prototype/ui_map_prototype.html#M05) · [实机](prototype/review/M05.png) | 桌面全屏与窗口切换 |
+| M06 联机房间 | 已实装 · 服务器地址和六项房间时限 | [白模](prototype/ui_map_prototype.html#M06) · [实机](prototype/review/M06.png) | 移动端软键盘 |
+| M08 封面主题 | 已实装 · 上方实时预览，下方四选一，即选即存 | [白模](prototype/ui_map_prototype.html#M08) · [实机](prototype/review/M08.png) · [逆向阶梯](prototype/review/M08-stairs-B.png) | 触屏真机和实体手柄操作 |
 | M09 退出游戏确认 | 已实装 · 桌面弹窗，取消优先，关闭后回到退出按钮 | [白模](prototype/ui_map_prototype.html#M09) · [实机](prototype/review/M09.png) | 仅限桌面，和对战内 B09 分开验收 |
 
-本轮共 **4 项已实装、1 项局部更新、90 项保留结构白模**。进度指本轮新版设计覆盖范围。保留白模的条目中有许多已有可运行的功能，不能据此计算游戏开发完成率。H01–H04 只作历史索引。独立网页的主菜单和设置仍按原布局记录。
+本轮共 **8 项已实装、87 项保留结构白模**。进度指本轮新版设计覆盖范围。保留白模的条目中有许多已有可运行的功能，不能据此计算游戏开发完成率。H01–H04 只作历史索引。独立网页的主菜单和设置仍按原布局记录。
 
 ### M01 原生启动
 
@@ -26,16 +29,24 @@
 
 | 分层 | 当前实现与约束 | 工程位置 |
 |---|---|---|
-| 背景 | A 鲸游云海有漂移云层、鲸、流星和星光。B 悬浮深海有波面折射、水母、远近鱼群和气泡。C 蚀日尖塔有星盘、黑色天体和红云。D 逆向阶梯用倒悬拱廊、远景桥身、折返楼梯和门光区分深度 | [背景](ui/menu/cover_sky.gd) · [材质](ui/menu/surface.gdshader) |
+| 背景 | A 鲸游云海有漂移云层、鲸、流星和星光。B 悬浮深海有波面折射、水母、远近鱼群和气泡。C 蚀日尖塔有星盘、黑色天体和红云。D 逆向阶梯的正梯通向暖门，右上方的支路连同扶手翻转至倒悬门廊 | [背景](ui/menu/cover_sky.gd) · [材质](ui/menu/surface.gdshader) |
 | 左右角色 | 8 张独立透明图，启动抽两名不同角色，计左右顺序共 56 种。允许相同手势。换边整人翻转，保留肩、前臂和眼睑的关系。进入设置、换主题和回到首页不重抽 | [角色池](ui/menu/cover_cast.gd) · [关节与眨眼](ui/menu/cover_actor.gd) · [人物素材](assets/sky/menu/cast/) |
 | 手势选稿 | 石头为迈特凯、鸣人、水门。剪刀为佐助、小樱、大黑塔。布为卫宫、奥伯龙。佐助用确认的图 1，奥伯龙用 B，水门用 A。大黑塔保留已确认的短前臂，手部使用待复核稿 | [左右角色分层](ui/menu/cover_actor.gd#L12) |
 | 字标 | AJOKE 居中，A 钥匙孔、J 弯月、O 眼睛、K 剪刀、E 笑嘴。中上部留给字标，不压脸和手势 | [可编辑字标](assets/sky/menu/ajoke.svg) |
 | 模式票券 | 从下到上为底影、票面、印刷纹样、徽记、双行文字、票根。热区固定，焦点与票面升降分离。整张可点，子层不拦截 | [票券](ui/mode_portal.gd#L26) · [热区](ui/mode_portal.gd#L82) |
-| 系统入口 | 首页取消版本与提示，封面选择只在 M03 → M08。桌面有设置、退出，移动端只显示设置。主题保存在 `user://settings.cfg` 的 `display/menu_theme`，默认 A。M05 简化特效停用循环动画 | [菜单](scenes/main_menu.gd#L94) · [设置](scenes/settings.gd#L77) · [存储](core/settings_manager.gd#L40) |
+| 系统入口 | 首页取消版本与提示，封面选择只在 M03 → M08。桌面有设置、退出，移动端只显示设置。主题保存在 `user://settings.cfg` 的 `display/menu_theme`，默认 A。M05 简化特效停用循环动画 | [菜单](scenes/main_menu.gd#L94) · [设置](scenes/settings.gd#L138) · [存储](core/settings_manager.gd#L40) |
 
 **验证记录**　Godot 4.7.2，2026-12-21。检查过 1280×720、1920×1080、2560×1440、1920×1200 和 2520×1080 的布局。菜单与选人回归 274 项、设置及导航交互 40 项通过。另检查 56 种组合的前臂活动边界和重启恢复。手柄为模拟输入。M02、M03、M08、M09 截图使用同一组人物和主题。M01 的实机过渡单独录制。
 
+**逆向阶梯复核 · 2026-12-22**　[冻结评分标准](prototype/review/M08-stairs-rubric.md) 共 50 个检查点。首轮 94/100，奥伯龙抬手遮住翻转处、两指贴梯梁、卷发贴倒门平台。第二轮将支路移至字标右下方，60 张画面评审为 100/100，无缺证及否决项。接入后复测的 51 张 Godot 画面与送审稿逐张一致，菜单与选人回归 276 项通过。此结论仅覆盖主题 D。[B 版设置外层](prototype/review/M08-stairs-B.png) 使用压暗的[云城远景](assets/sky/menu/stairs_sky.png)，[翻转梯桥](assets/sky/menu/stairs_route.png) 只出现在封面与预览中。
+
 [早期四版布局](prototype/m02_menu_prototype.html?variant=all) 仅供追溯。旧布局 A–D 与现行背景主题 A–D 是两套不同的编号。
+
+### M03 原生设置 · B 版
+
+四个分类取消底部提示栏，票纸下半部留给控件。声音页在试听按钮内短暂显示静音或语音不可用状态。对战与显示页的倒计时设为零时直接显示「不限时」。封面主题同步更新设置页远景与上方动态预览，返回后保留封面配对。见[布局与交互](scenes/settings.gd)、[控件绘制](ui/menu/settings_style.gd)和[背景遮色](ui/menu/settings_veil.gdshader)。
+
+**验证记录 · 2026-12-22**　Godot 4.7.2 已检查 960×540、1280×720、1920×1080、1600×720 和 960×720。菜单与选人回归通过 296 项。使用独立存档验证鼠标、键盘、模拟手柄和模拟触摸、按页恢复以及重启读取。录像为静音采集。
 
 
 ## 覆盖范围
@@ -63,7 +74,7 @@
 ## 分批推进
 
 - [ ] **00 U · 公共控件与适配**（7 项，先行）　先统一位置、触控与遮挡规则。 用 960×540 排版，横屏 20∶9、4∶3 和触屏安全区均有可点的返回或取消。
-- [ ] **01 M · 启动、主菜单与设置**（9 项，依赖 U）　原生 M01、M02、M08、M09 已实装，M03 已增加页签。M04–M07 保留原结构。新版仅覆盖 Godot，独立网页仍走 M07。
+- [ ] **01 M · 启动、主菜单与设置**（9 项，依赖 U）　原生 M01–M06、M08、M09 已实装。新版仅覆盖 Godot，独立网页仍走 M07。
 - [ ] **02 C · 选人与角色资料**（5 项，依赖 U M）　先做一套角色列表与资料，给经典、房间、尖塔共用。 能完成选人、查看技能和立绘、返回列表、调整人数并开局。
 - [ ] **03 B · 共用战场与状态**（11 项，依赖 U C）　站位、名牌、个人信息及顶栏先固定，给下方操作留空。 对照 2、4、8 人及尖塔敌我分组。减员、复活、回溯时遮挡关系正确。
 - [ ] **04 A · 手势、技能与目标**（11 项，依赖 B）　在同一战场切换操作区，走通取得行动权到释放技能。 走通 4 人出拳、5 人以上黑白配、加赛、瞄准取消和生命支付。
@@ -98,7 +109,7 @@
 |---|---|---|---|---|---|---|
 | [U01](prototype/ui_map_prototype.html#U01) | 组件 / 全局 | 安全区与页面容器 | 全屏底图、内容安全区、上下操作带 | 横向扩展或加高，滚动区独立 | 960×540 基准，不能把四角操作裁掉 | [project.godot:40](project.godot#L40) · [sky_theme.gd:74](ui/sky_theme.gd#L74) · [game.js:40](browser/game.js#L40) |
 | [U02](prototype/ui_map_prototype.html#U02) | 组件 / 全局 | 导航与按钮 | 标题、文字键、图标键、开关、页签和模式票券 | 返回、确认、切换。M02 的三张票券共用固定热区规则 | 底影、票面、印刷、徽记、双行文字和票根分层。检查悬停、按下、焦点及禁用 | [mode_portal.gd:26](ui/mode_portal.gd#L26) · [mode_portal.gd:82](ui/mode_portal.gd#L82) · [rail_button.gd:14](ui/menu/rail_button.gd#L14) · [sky_theme.gd:60](ui/sky_theme.gd#L60) · [sky_glyph.gd:1](ui/sky_glyph.gd#L1) · [game.css:1](browser/game.css#L1) |
-| [U03](prototype/ui_map_prototype.html#U03) | 组件 / 全局 | 输入与数值调节 | 文本框、滑杆、步进器、选项 | 键入、提交、增减、选择、切换 | 空值、边界、输入焦点与触屏软键盘 | [settings.gd:121](scenes/settings.gd#L121) · [lobby.gd:29](scenes/net/lobby.gd#L29) · [game.js:141](browser/game.js#L141) |
+| [U03](prototype/ui_map_prototype.html#U03) | 组件 / 全局 | 输入与数值调节 | 文本框、滑杆、步进器、选项 | 键入、提交、增减、选择、切换 | 空值、边界、输入焦点与触屏软键盘 | [settings.gd:192](scenes/settings.gd#L192) · [lobby.gd:29](scenes/net/lobby.gd#L29) · [game.js:141](browser/game.js#L141) |
 | [U04](prototype/ui_map_prototype.html#U04) | 组件 / 全局 | 列表、卡片与滚动 | 卡图、角标、行文本、滚动条 | 点按、拖动、惯性、长按 | 头像、卡间隙、滚动条起拖均不误选 | [sky_roster.gd:154](ui/sky_roster.gd#L154) · [skill_card.gd:1](ui/skill_card.gd#L1) · [game.css:1](browser/game.css#L1) |
 | [U05](prototype/ui_map_prototype.html#U05) | 组件 / 全局 | 头像、图标与插图槽 | 独立左右封面角色、头像、战斗小人、全身像、技能图、祝福图 | 按角色与技能归属取图 | 封面两侧独立取图，换边时整人翻转。战斗缺立绘或动作时保留头像，核对变身和同名技能 | [cover_actor.gd:12](ui/menu/cover_actor.gd#L12) · [cover_cast.gd:5](ui/menu/cover_cast.gd#L5) · [sky_actor.gd:1](ui/sky_actor.gd#L1) · [profile_art.gd:1](ui/profile_art.gd#L1) · [skill_art.gd:66](ui/skill_art.gd#L66) · [game.js:94](browser/game.js#L94) |
 | [U06](prototype/ui_map_prototype.html#U06) | 组件 / 全局 | 弹窗与提示层 | 遮罩、标题、描述、列表、底部按钮、短提示 | 关闭、取消、确认或必须作答 | 可关闭窗口与强制作答分开。遮住底层点击，长文可滚动 | [main_menu.gd:113](scenes/main_menu.gd#L113) · [battle_choices.gd:7](ui/battle_choices.gd#L7) · [game_ui.gd:208](ui/game_ui.gd#L208) · [game.js:61](browser/game.js#L61) |
@@ -110,12 +121,12 @@
 |---|---|---|---|---|---|---|
 | [M01](prototype/ui_map_prototype.html#M01) | 反馈 / 原生 | 启动与进入 | 赛璐璐云海、金色日轮、斜向入场券、五字母 AJOKE 字标和石头剪刀布印记 | 首次启动自动进入 M02。加载后点击、触摸或按键可跳过过渡，操作交给菜单 | 简化特效跳过动态段。返回菜单不重播。独立网页直接到首页，恢复提示见 X05 | [project.godot:18](project.godot#L18) · [main_menu.gd:22](scenes/main_menu.gd#L22) · [main_menu.gd:191](scenes/main_menu.gd#L191) · [boot_ticket.gd:11](ui/menu/boot_ticket.gd#L11) · [boot_ticket.gdshader:6](ui/menu/boot_ticket.gdshader#L6) |
 | [M02](prototype/ui_map_prototype.html#M02) | 页面 / 全局 | 主菜单 | Godot 动态背景、两侧独立半身角色、居中 AJOKE 字标、底部三张模式票券、右下系统按钮 | 经典对战 → C01，联机对战 → N01，慈悲尖塔 → T01，设置 → M03，桌面退出 → M09 | 启动抽取两名不同角色，返回和换主题都保留。背景只在 M08 切换。主菜单已移除提示与版本号。独立网页仍用左列、全屏和 M07 | [main_menu.gd:7](scenes/main_menu.gd#L7) · [main_menu.gd:98](scenes/main_menu.gd#L98) · [cover_stage.gd:15](ui/menu/cover_stage.gd#L15) · [cover_cast.gd:19](ui/menu/cover_cast.gd#L19) · [mode_portal.gd:26](ui/mode_portal.gd#L26) · [index.html:15](browser/index.html#L15) |
-| [M03](prototype/ui_map_prototype.html#M03) | 页面 / 原生 | 系统设置 | 标题、返回、恢复本页默认值、四页签、滚动区及底部说明 | 声音 M04、对战与显示 M05、联机房间 M06、封面主题 M08。返回 M02 | 默认打开声音。重置只影响当前页。返回键、Esc 或手柄 B 返回菜单，封面配对不变 | [settings.gd:18](scenes/settings.gd#L18) · [settings.gd:61](scenes/settings.gd#L61) · [settings.gd:234](scenes/settings.gd#L234) · [settings.gd:256](scenes/settings.gd#L256) |
-| [M04](prototype/ui_map_prototype.html#M04) | 状态 / 原生 | 声音 | 音乐、音效、环境、语音滑杆及百分比 | 确认、聚气、护盾、语音试听，音效总开关 | 语音不可用时显示说明 | [settings.gd:173](scenes/settings.gd#L173) |
-| [M05](prototype/ui_map_prototype.html#M05) | 状态 / 原生 | 对战与显示 | 单机倒计时、演出速度、AI 速度 | 慢中快、简化特效、桌面全屏 | 倒计时可设为不限时。本地演出速度不改变网络计时。简化特效也作用于 M02、M08 | [settings.gd:197](scenes/settings.gd#L197) · [cover_cast.gd:19](ui/menu/cover_cast.gd#L19) |
-| [M06](prototype/ui_map_prototype.html#M06) | 状态 / 原生 | 联机房间默认值 | 服务器地址、六项时限 | 修改并保存建房默认值 | 地址留空用默认服务，房内调整见 N08 | [settings.gd:216](scenes/settings.gd#L216) · [room_turns.gd:8](core/net/room_turns.gd#L8) |
+| [M03](prototype/ui_map_prototype.html#M03) | 页面 / 原生 | 系统设置 | 左侧返回与四类目录，右侧票纸含标题、恢复本页默认值和设置项 | 声音 M04、对战与显示 M05、联机房间 M06、封面主题 M08。返回 M02 | 默认打开声音。重置只影响当前页。返回键、Esc 或手柄 B 返回菜单，封面配对不变 | [settings.gd:21](scenes/settings.gd#L21) · [settings.gd:87](scenes/settings.gd#L87) · [settings.gd:309](scenes/settings.gd#L309) · [settings.gd:337](scenes/settings.gd#L337) |
+| [M04](prototype/ui_map_prototype.html#M04) | 状态 / 原生 | 声音 | 游戏音效开关，音乐、音效、环境、语音滑杆及百分比 | 确认、聚气、护盾、语音试听 | 静音或语音不可用时在试听按钮内短暂反馈 | [settings.gd:234](scenes/settings.gd#L234) |
+| [M05](prototype/ui_map_prototype.html#M05) | 状态 / 原生 | 对战与显示 | 单机倒计时、演出速度、AI 速度 | 慢中快、简化特效、桌面全屏 | 倒计时为零时显示不限时。本地演出速度不改变网络计时。简化特效也作用于 M02、M08 | [settings.gd:263](scenes/settings.gd#L263) · [cover_cast.gd:19](ui/menu/cover_cast.gd#L19) |
+| [M06](prototype/ui_map_prototype.html#M06) | 状态 / 原生 | 联机房间默认值 | 服务器地址、六项时限 | 修改并保存建房默认值 | 地址留空用默认服务，房内调整见 N08 | [settings.gd:282](scenes/settings.gd#L282) · [room_turns.gd:8](core/net/room_turns.gd#L8) |
 | [M07](prototype/ui_map_prototype.html#M07) | 弹窗 / 网页 | 网页设置 | 音乐、音效、速度、快捷键说明 | 切换全屏、完成或关闭 | 可从首页或战斗菜单打开，关闭回原页面 | [game.js:69](browser/game.js#L69) · [game.js:704](browser/game.js#L704) |
-| [M08](prototype/ui_map_prototype.html#M08) | 状态 / 原生 | 封面主题 | 左侧实时封面预览，右侧依次为鲸游云海、悬浮深海、蚀日尖塔、逆向阶梯 | 选主题即预览并保存。恢复本页默认值回到鲸游云海，返回 M02 | 只改背景，保留人物、手势与字标。验证连续切换、重启恢复、简化特效及返回路径 | [settings.gd:77](scenes/settings.gd#L77) · [settings.gd:234](scenes/settings.gd#L234) · [settings_manager.gd:40](core/settings_manager.gd#L40) · [cover_stage.gd:30](ui/menu/cover_stage.gd#L30) · [cover_sky.gd:5](ui/menu/cover_sky.gd#L5) |
+| [M08](prototype/ui_map_prototype.html#M08) | 状态 / 原生 | 封面主题 | 上方实时封面预览，下方依次为鲸游云海、悬浮深海、蚀日尖塔、逆向阶梯 | 选主题即预览并保存。恢复本页默认值回到鲸游云海，返回 M02 | 外层远景跟随主题，保留人物、手势与字标。验证连续切换、重启恢复、简化特效及返回路径 | [settings.gd:138](scenes/settings.gd#L138) · [settings.gd:309](scenes/settings.gd#L309) · [settings_manager.gd:40](core/settings_manager.gd#L40) · [cover_stage.gd:30](ui/menu/cover_stage.gd#L30) · [cover_sky.gd:5](ui/menu/cover_sky.gd#L5) |
 | [M09](prototype/ui_map_prototype.html#M09) | 弹窗 / 桌面 | 退出游戏确认 | 全屏遮罩、居中确认框、取消和退出游戏两个按钮 | 默认聚焦取消。取消、Esc 或手柄 B 回 M02，确认后停音并退出 | 遮罩阻止底层触发，取消后焦点回退出。移动端和网页无该入口。对战中离开另见 B09 | [main_menu.gd:113](scenes/main_menu.gd#L113) · [main_menu.gd:145](scenes/main_menu.gd#L145) · [main_menu.gd:181](scenes/main_menu.gd#L181) · [sfx_manager.gd:138](core/sfx_manager.gd#L138) |
 
 ### C · 选人与角色资料（5）

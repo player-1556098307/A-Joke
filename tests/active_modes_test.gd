@@ -111,7 +111,8 @@ func _check_menu_themes(window: SubViewport) -> void:
 		for left in [true,false]:
 			check(_hand_stays_on_side(actor,left),"forearm stays on its side "+id)
 		actor.free()
-	var subjects := ["Whale","Medusa","Astrolabe","Vault"]
+	var subjects := ["Whale","Medusa","Astrolabe","StairsRoute"]
+	var skies := ["clouds","ocean","storm","stairs_sky"]
 	for i in subjects.size():
 		SettingsManager.menu_theme = i
 		SettingsManager.reduced_fx = true
@@ -121,17 +122,28 @@ func _check_menu_themes(window: SubViewport) -> void:
 		var cover = menu.get_node("Cover")
 		check(not menu.find_child("Theme0",true,false),"themes only in settings")
 		check(cover.sky.get_node_or_null(subjects[i])!=null,"art for "+subjects[i])
+		if i==cover.Backdrop.ThemeId.STAIRS:
+			for layer in ["StairsSky","StairsRoute"]:
+				var plate := cover.sky.get_node_or_null(layer) as Sprite2D
+				check(plate!=null and plate.texture!=null and plate.texture.get_size()==Vector2(2880,900),"full-width "+layer)
 		check(not cover.sky.is_processing() and not cover.actors.is_processing(),"reduced effects "+subjects[i])
 		check(SceneManager.cover_pair==pair,"same pair after return")
 		menu.queue_free()
 		await get_tree().process_frame
 		var settings = preload("res://scenes/settings.tscn").instantiate()
 		window.add_child(settings)
+		await get_tree().process_frame
+		check(settings._tabs.get_global_rect().end.x <= settings._body.global_position.x,"settings navigation left of paper")
+		check(settings.get_node("Scenery").texture.resource_path.ends_with(skies[i]+".png"),"settings landscape "+skies[i])
+		check(settings._scroll.get_rect().end.y >= settings._body.size.y-24,"no reserved footer or tip")
 		settings._show_tab(3)
+		await get_tree().process_frame
 		await get_tree().process_frame
 		var preview = settings.find_child("CoverPreview",true,false)
 		check(settings.find_child("Theme"+str(i),true,false).button_pressed,"selected theme "+subjects[i])
 		check(preview.sky.get_node_or_null(subjects[i])!=null,"matching preview "+subjects[i])
+		check(preview.get_global_rect().end.y <= settings.find_child("Theme0",true,false).global_position.y,"theme choices below preview")
+		check(absf(preview.size.x*0.45-preview.size.y)<1.0,"cover preview proportions")
 		for slot in 2:
 			check(preview.actors.get_child(slot).name==pair[slot].to_pascal_case(),"preview player "+str(slot))
 		settings.queue_free()
