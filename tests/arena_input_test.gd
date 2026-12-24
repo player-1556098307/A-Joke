@@ -71,6 +71,48 @@ func button(prefix: String) -> Vector2:
 	check(false,"missing button " + prefix)
 	return Vector2.ZERO
 
+func check_marks_and_dodge() -> void:
+	await start(["minato","big_herta","naruto","minato"])
+	var attacker := gm.get_player(3)
+	await win()
+	await click(button("飞雷神"))
+	await click(ui._player_cards[3].get_global_rect().get_center())
+	check(attacker.ftg_marked_by == [0],"飞雷神实战挂标")
+	attacker.jiedu_by.append(1)
+	attacker.shield = 1
+	var card: ArenaUnit = ui._player_cards[3]
+	card.refresh()
+	check(card.marks.is_visible_in_tree() and card.marks.text=="飞雷神 · 解","名牌同时显示两类标记")
+	await click(card.marks.get_global_rect().get_center())
+	var details := ""
+	if ui._skill_tooltip:
+		for line in ui._skill_tooltip.find_children("*","Label",true,false):
+			details += line.text + "\n"
+		await click(ui._skill_tooltip.find_children("*","Button",true,false)[0].get_global_rect().get_center())
+	check("飞雷神标记" in details and "1 号" in details and "【解】" in details and "2 号" in details,
+		"能区分身上两类标记、施加者和水门自己的库存")
+	await click(card.global_position+card.status_box.end-Vector2(4,7))
+	check(ui._tooltip_fixed and "+1" in card.state.text,"点按状态条的 +1 也可展开完整列表")
+	ui._hide_skill_tooltip()
+	for i in 4:
+		gm.submit_gesture(i,PlayerState.Gesture.ROCK if i==3 else PlayerState.Gesture.SCISSORS)
+	gm._resolve_timer.stop()
+	gm._on_resolve_timer_timeout()
+	attacker.energy = 2
+	var index := attacker.get_all_skills().find(gm._get_skill_by_name(attacker,"螺旋丸"))
+	check(gm.submit_action(3,PlayerState.ActionType.USE_SKILL,index,0),"被标记的水门用螺旋丸攻击")
+	await settle()
+	var dialog := ui._ftg_intercept_dialog
+	check(is_instance_valid(dialog) and dialog.is_visible_in_tree(),"零气水门收到飞雷神提示")
+	if dialog:
+		for option in dialog.find_children("*","Button",true,false):
+			if "闪避" in option.text:
+				await click(option.get_global_rect().get_center())
+				break
+	check(gm.get_player(0).hp==8 and gm.get_player(0).energy==0 and not ui._rasengan_counter_dialog
+		and attacker.ftg_marked_by.is_empty() and attacker.jiedu_by==[1] and gm._current_round_number==3,
+		"点击闪避只移除自己的飞雷神标记，零气时不弹反击")
+
 func _ready() -> void:
 	add_child(surface)
 	surface.size = Vector2i(960,540)
@@ -167,5 +209,6 @@ func _ready() -> void:
 	if ui._skill_tooltip:
 		await click(ui._skill_tooltip.find_children("*","Button",true,false)[0].get_global_rect().get_center())
 	check(gm.get_player(0).energy == 3,"inspecting disabled card has no cost")
+	await check_marks_and_dodge()
 	print("PASS=%d FAIL=%d" % [passed,failed])
 	get_tree().quit(1 if failed else 0)

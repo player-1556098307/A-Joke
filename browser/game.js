@@ -263,8 +263,17 @@ function updateFrame(d) {
   if(game.choosingRewards)phase(reward?'选择祝福':'等待队友选择祝福')
   else if(!keep)controls()
 }
-function flags(p){
-  return [p.shield===-1?['圣盾',true]:['盾',p.shield],['麻痹',p.paralyze],['击飞',p.knockdown],['分身',p.clone],['门',p.gate_count],['钟',p.bell_count],['标记',p.ftg_marks],['幻影',p.phantom_count],['无敌',p.invincible_turns],['怒',p.fury_marks],['封印',p.skill_disabled],['九尾',p.nine_tails_stage],['灼烧',p.burning],['夜幕',p.night],['双倍',p.double],['招架',p.counter_stance],['延迟伤害',p.delayed_dmg?.length]].filter(x=>x[1]>0).map(([k,v])=>k+(v===true?'':'×'+v)).join(' ')
+function flags(p,detailed=false){
+  const marks=[]
+  for(const [name,ids] of [['飞雷神',p.ftg_marked_by],['解',p.jiedu_by]]){
+    if(!ids?.length)continue
+    if(detailed){
+      const sources=ids.map(id=>(id+1)+' 号 '+(id===game.seat?'我':player(id)?.name||'')).join('、')
+      marks.push((name==='解'?'【解】':'飞雷神标记')+'　来自 '+sources)
+    }else marks.push(name+(ids.length>1?'×'+ids.length:''))
+  }
+  const effects=[p.shield===-1?['圣盾',true]:['盾',p.shield],['麻痹',p.paralyze],['击飞',p.knockdown],['分身',p.clone],['门',p.gate_count],['钟',p.bell_count],['飞雷神余量',p.ftg_marks],['幻影',p.phantom_count],['无敌',p.invincible_turns],['怒',p.fury_marks],['封印',p.skill_disabled],['九尾',p.nine_tails_stage],['灼烧',p.burning],['夜幕',p.night],['双倍',p.double],['招架',p.counter_stance],['延迟伤害',p.delayed_dmg?.length]].filter(x=>x[1]>0).map(([k,v])=>k+(v===true?'':'×'+v)).join(' ')
+  return [...marks,effects].filter(Boolean).join(detailed?'\n':' ')
 }
 function drawField(){
   const live=game.players.filter(p=>p.alive)
@@ -306,7 +315,7 @@ function drawField(){
       }else node.insertAdjacentHTML('afterbegin',art)
     }
     const name=(mine?'我 · ':p.team?'队'+p.team+' · ':'')+p.label
-    node.title=p.name+' · '+p.label+' '+flags(p)
+    node.title=p.name+' · '+p.label+' '+flags(p,true)
     node.querySelector('.state').innerHTML=`<strong>${esc(name)}</strong><div class="hp" style="--hp:${Math.max(0,Math.min(100,100*p.hp/p.max_hp))}%">HP ${Number(p.hp)}/${Number(p.max_hp)}</div><b>${p.energy}</b>`
     node.querySelector('.flags').textContent=flags(p)
   })
@@ -357,6 +366,7 @@ function effect(d){
       const target=player(e.target_id)
       if(target && e.result){
         target.hp=e.result.remaining_hp??target.hp
+        if(e.result.ftg_removed)target.ftg_marked_by=[]
         const shield=e.result.remaining_shield??e.result.total_shield??(e.effect_type===1?e.result.shield_value:null)
         if(shield!=null)target.shield=shield
         else if(e.result.shield_gained)target.shield+=e.result.shield_gained
@@ -382,11 +392,18 @@ function effect(d){
   }else if(d.type==='eliminated' && p){
     p.alive=false
     log(p.label+' 离场');sound('eliminate');drawField()
-  }else if(d.type==='ftg_swap' && game.order){
-    game.order=game.order.map(id=>id===d.swapper_id?d.swapped_id:id===d.swapped_id?d.swapper_id:id)
-    drawField();sound('teleport')
-  }else if(d.type==='ftg_dodge'){
-    sound('dodge')
+  }else if(d.type==='ftg_mark_applied'||d.type==='jiedu_applied'){
+    const target=player(d.target_id)
+    if(!target)return
+    const ids=target[d.type==='jiedu_applied'?'jiedu_by':'ftg_marked_by']??=[]
+    if(!ids.includes(d.attacker_id))ids.push(d.attacker_id)
+    drawField()
+  }else if(d.type==='ftg_swap'||d.type==='ftg_dodge'){
+    const swap=d.type==='ftg_swap'
+    const target=player(swap?d.swapped_id:d.attacker_id)
+    if(target?.ftg_marked_by)target.ftg_marked_by=target.ftg_marked_by.filter(id=>id!==(swap?d.swapper_id:d.player_id))
+    if(swap)game.order=game.order.map(id=>id===d.swapper_id?d.swapped_id:id===d.swapped_id?d.swapper_id:id)
+    drawField();sound(swap?'teleport':'dodge')
   }else if(d.type==='counter_triggered'){
     const attacker=player(d.attacker_id)
     if(attacker && d.attacker_hp!=null)attacker.hp=d.attacker_hp
@@ -457,10 +474,10 @@ function cast(index,target=-1){
     dialog('confirm',s.name,`<p>${esc(s.description)}</p><b>${s.cost} 气${s.hp?' · 支付 '+s.hp+' 生命':''}${target>=0?'　→ '+esc(who(target)):''}</b>`,btn('confirm','确认释放','gold'))
   }else submit([2,s.index,target,s.hp])
 }
-function inspect(id){
+function inspect(id,fromFlags=false){
   const p=player(id)
   if(!p)return
-  if(aim){
+  if(aim&&!fromFlags){
     if(!aim.targets.includes(id))return toast('请选择高亮目标')
     return cast(aim.index,id)
   }
@@ -468,7 +485,8 @@ function inspect(id){
     const spent=b.id==='immortal_medal'?!p.immortal_medal:b.id==='niepan'?!p.niepan_active:false
     return `<p><b>${esc(b.name)}${spent?'（已消耗）':''}</b>　${esc(b.desc)}</p>`
   }).join('')
-  dialog('inspect',p.name,`<p>${Number(p.hp)} / ${Number(p.max_hp)} 生命　${p.energy} 气　${esc(flags(p))}</p>`+buffs+
+  dialog('inspect',p.name,`<p>${Number(p.hp)} / ${Number(p.max_hp)} 生命　${p.energy} 气</p>`+
+    flags(p,true).split('\n').filter(Boolean).map(line=>`<p>${esc(line)}</p>`).join('')+buffs+
     (p.hero?`<div class="detail">${details(p.hero)}</div>`:''))
 }
 
@@ -493,6 +511,7 @@ function promptChoice(d){
     list=[[yes,[true]],[d.kind==='curtain'?'保持进攻':'放弃',[false]]]
   }else if(d.kind==='ftg'){
     title='飞雷神 · 拦截'
+    help=(a+1)+' 号 '+esc(who(a))+' 向你发动攻击。'+(c?'可移除对方身上的飞雷神标记，免费闪避。':'')
     list=b.map(id=>['与 '+who(id)+' 换位',[1,id]])
     if(c)list.push(['闪避',[2,-1]])
     list.push(['跳过',[3,-1]])
@@ -810,6 +829,7 @@ root.addEventListener('click',event=>{
   const button=event.target.closest('button[data-do]')
   if(!button||button.disabled||(modal&&!overlay.contains(button)))return
   sound('ui_click')
+  if(button.classList.contains('unit')&&event.target.closest('.flags'))return inspect(Number(button.dataset.id),true)
   Promise.resolve(command(button.dataset.do)).catch(e=>{console.error(e);toast('暂时无法加载，请重试')})
 })
 root.addEventListener('input',event=>{

@@ -78,6 +78,9 @@ func _connect_signals() -> void:
 	_game_manager.hp_payment_made.connect(_on_hp_payment_made)
 	_game_manager.ftg_marks_changed.connect(_on_ftg_marks_changed)
 	_game_manager.ftg_mark_applied.connect(_on_ftg_mark_applied)
+	_game_manager.jiedu_applied.connect(func(target_id, attacker_id):
+		_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
+			{"type":"jiedu_applied","target_id":target_id,"attacker_id":attacker_id},_spectator_peers))
 	_game_manager.ftg_mark_removed.connect(_on_ftg_mark_removed)
 	_game_manager.ftg_swap_triggered.connect(_on_ftg_swap_triggered)
 	_game_manager.ftg_dodge_triggered.connect(_on_ftg_dodge_triggered)

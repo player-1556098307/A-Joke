@@ -71,6 +71,9 @@ func deliver(op: int, data: Dictionary) -> void:
 	if op == Op.ACTION_RESULT:
 		events.append(data.type)
 		match data.type:
+			"jiedu_applied":
+				var card: ArenaUnit = ui._player_cards[data.target_id]
+				check(card.marks.visible and "解" in card.marks.text and "飞雷神" in card.marks.text,"收到解读事件立即显示两类标记")
 			"charge":
 				var p := GameManager.get_player(data.player_id)
 				check(p.energy==data.energy and ui._player_cards[p.player_id].energy.text==str(p.energy),"数值同步后名牌立即刷新")
@@ -184,6 +187,19 @@ func parry() -> void:
 	check(GameManager.get_player(0).hp==5 and GameManager.get_player(1).energy==1 and web.players[1].energy==1,"反击扣血和回气各一次")
 	print("EVENT_ORDER ",events)
 
+func marks() -> void:
+	await open(["minato","big_herta","naruto","minato"])
+	var marked := gm.get_player(2)
+	marked.ftg_marked_by.assign([0,3])
+	gm.get_player(1).energy = 1
+	await get_tree().process_frame
+	win(1)
+	check(host.turns.submit(1,host.turns.ticket,"action",[Action.USE_SKILL,0,2,0]),"大黑塔普攻挂解")
+	check(events.count("jiedu_applied")==1 and web.results.count("jiedu_applied")==1,"原生与网页各收到一次解读事件")
+	replay()
+	var card: ArenaUnit = ui._player_cards[2]
+	check(card.marks.text=="飞雷神×2 · 解" and web.players[2].jiedu_by==[1] and web.players[2].ftg_marked_by==[0,3],"重复同步保留所有标记且不叠加")
+
 func summon() -> void:
 	await open(["naruto","zeus"])
 	await get_tree().process_frame
@@ -205,6 +221,7 @@ func _ready() -> void:
 	await blood_payment()
 	await swap_and_rewind()
 	await parry()
+	await marks()
 	await summon()
 	client.free()
 	web.free()

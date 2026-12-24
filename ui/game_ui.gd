@@ -122,7 +122,8 @@ func _ready() -> void:
 	GameManager.tower_blessing_triggered.connect(_on_tower_blessing_triggered)
 	# ── 波风水门专属信号 ──
 	GameManager.ftg_marks_changed.connect(_on_ftg_marks_changed)
-	GameManager.ftg_mark_applied.connect(_on_ftg_mark_applied)
+	GameManager.ftg_mark_applied.connect(_on_mark_applied)
+	GameManager.jiedu_applied.connect(_on_mark_applied)
 	GameManager.ftg_mark_removed.connect(_on_ftg_mark_removed)
 	GameManager.ftg_swap_triggered.connect(_on_ftg_swap_triggered)
 	GameManager.ftg_dodge_triggered.connect(_on_ftg_dodge_triggered)
@@ -457,11 +458,7 @@ func _show_skill_tooltip(pid: int, fixed := false) -> void:
 	panel.add_child(body)
 	var title := S.label(body,p.character.character_name,17,S.GOLD,700)
 	title.custom_minimum_size = Vector2(314,25)
-	var status := card.statuses()
-	status.insert(0,"生命 %s  ·  气 %d  ·  距离 %d" % [p.hp,p.energy,card.distance])
-	var brief := S.label(body,"  /  ".join(status),13,S.JADE)
-	brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	brief.clip_text = false
+	S.label(body,"生命 %s  ·  气 %d  ·  距离 %d" % [p.hp,p.energy,card.distance],13,S.JADE)
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.custom_minimum_size = Vector2(320,220)
@@ -470,6 +467,15 @@ func _show_skill_tooltip(pid: int, fixed := false) -> void:
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
+	var status := card.mark_labels(true)
+	var effects := card.statuses(false)
+	if not effects.is_empty():
+		status.append("  /  ".join(effects))
+	if not status.is_empty():
+		var brief := S.label(list,"\n".join(status),14,S.JADE,600)
+		brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		brief.clip_text = false
+		S.rule(list)
 	var skills: Array[SkillData] = p.character.skills.duplicate()
 	for skill in p.get_all_skills():
 		if skill not in skills:
@@ -1903,12 +1909,12 @@ func _on_burn_damage_triggered(player_id: int, damage: float, remaining_hp: floa
 func _on_ftg_marks_changed(player_id: int, _marks: int) -> void:
 	_refresh_player_card(player_id)
 
-func _on_ftg_mark_applied(target_id: int, _attacker_id: int) -> void:
+func _on_mark_applied(target_id: int, _attacker_id: int) -> void:
 	_refresh_player_card(target_id)
 
 func _on_ftg_mark_removed(player_id: int) -> void:
 	var player := GameManager.get_player(player_id)
-	_append_log("🌀 %s 拔除了飞雷神标记" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
+	_append_log("🌀 %s 身上的飞雷神标记已移除" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
 	_refresh_player_card(player_id)
 
 func _on_ftg_swap_triggered(swapper_id: int, swapped_id: int, original_target_id: int) -> void:
@@ -2053,8 +2059,13 @@ func _show_ftg_intercept_dialog(target_id: int, attacker_id: int, marked_player_
 	vbox.add_theme_constant_override("separation",9)
 	_ftg_intercept_dialog.add_child(vbox)
 	var attacker := GameManager.get_player(attacker_id)
+	var hint := "%d 号 %s 向你发动攻击。" % [attacker_id+1,CharacterRegistry.short_name(attacker.character)]
+	if attacker_is_marked:
+		hint += "可移除对方身上的飞雷神标记，免费闪避。"
+	if not marked_player_ids.is_empty():
+		hint += "可与下方角色换位，由对方承受本次攻击。"
 	BattleChoices.header(vbox,GameManager.get_player(target_id),"飞雷神","飞雷神   /   迎击",
-		"%s 发动了攻击。可与已标记的角色换位，由对方承受本次攻击。" % attacker.character.character_name)
+		hint)
 	if not marked_player_ids.is_empty():
 		BattleChoices.targets(vbox,marked_player_ids,target_id,func(pid):
 			_submit_ftg_intercept_choice(GameManager.FTGChoice.SWAP,pid))
@@ -2062,12 +2073,12 @@ func _show_ftg_intercept_dialog(target_id: int, attacker_id: int, marked_player_
 	# ── 闪避按钮 ──
 	if attacker_is_marked:
 		var minato := GameManager.get_player(target_id)
-		var can_dodge := minato != null and minato.energy >= 2
+		var can_counter := minato != null and minato.energy >= 2
 		var btn_dodge := Button.new()
-		if can_dodge:
+		if can_counter:
 			btn_dodge.text = "闪避此次攻击，可再消耗 2 气反击"
 		else:
-			btn_dodge.text = "仅闪避此次攻击（反击需 2 气）"
+			btn_dodge.text = "闪避此次攻击（反击需 2 气）"
 		btn_dodge.add_theme_font_size_override("font_size", 13)
 		btn_dodge.pressed.connect(func():
 			_submit_ftg_intercept_choice(GameManager.FTGChoice.DODGE, -1)
@@ -2388,8 +2399,8 @@ func _on_action_result(data: Dictionary) -> void:
 			_refresh_player_card(pid)
 		'ftg_marks_changed':
 			_on_ftg_marks_changed(data.get('player_id', -1), data.get('marks', 0))
-		'ftg_mark_applied':
-			_on_ftg_mark_applied(data.get('target_id', -1), data.get('attacker_id', -1))
+		'ftg_mark_applied', 'jiedu_applied':
+			_on_mark_applied(data.get('target_id', -1), data.get('attacker_id', -1))
 		'ftg_mark_removed':
 			_on_ftg_mark_removed(data.get('player_id', -1))
 		'ftg_swap':

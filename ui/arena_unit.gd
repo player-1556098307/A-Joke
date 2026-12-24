@@ -16,6 +16,8 @@ var label: Label
 var hp: Label
 var energy: Label
 var state: Label
+var marks: Label
+var status_box := Rect2()
 var intent: Label
 var focus := false
 var selection := false
@@ -47,6 +49,8 @@ func setup(p: PlayerState, local_id: int) -> void:
 	state.add_theme_stylebox_override("normal",S.flat(Color("#0a1734f2"),Color.TRANSPARENT,0,4))
 	state.add_theme_color_override("font_outline_color",S.NIGHT)
 	state.add_theme_constant_override("outline_size",3)
+	marks = S.label(self,"",12,S.GOLD,700,HORIZONTAL_ALIGNMENT_CENTER)
+	marks.add_theme_stylebox_override("normal",S.flat(Color("#101a2ef5"),Color("#d89f48"),1,5))
 	intent = S.label(self,"",10,S.IVORY,600,HORIZONTAL_ALIGNMENT_CENTER)
 	intent.add_theme_stylebox_override("normal",S.flat(Color("#0b182ee8"),Color.TRANSPARENT,0,8))
 	intent.hide()
@@ -82,9 +86,14 @@ func _arrange() -> void:
 func _place_state() -> void:
 	var w := clampf(S.font(700).get_string_size(state.text,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x+12,34,83)
 	S.place(state,size.x-w*.64, size.y-21, w,18)
+	status_box = state.get_rect() if state.visible and not selection else Rect2()
+	if marks.visible:
+		var width := S.font(700).get_string_size(marks.text,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x+16
+		S.place(marks,(size.x-width)*.5,size.y-(43 if state.visible else 23),width,21)
 
 func _has_point(point: Vector2) -> bool:
 	if not player or not player.is_alive: return false
+	if status_box.has_point(point): return true
 	var offset := point-Vector2(size.x*.5,size.y-3)
 	if absf(offset.x)<=size.x*.54 and offset.y>=-size.x*.12 and offset.y<=10: return true
 	return Rect2(Vector2.ZERO,size).has_point(point)
@@ -97,7 +106,10 @@ func _gui_input(event: InputEvent) -> void:
 		elif _pressed >= 0:
 			_pressed = -1
 			if _press_pos.distance_to(event.position) <= 14:
-				activated.emit(player.player_id)
+				if status_box.has_point(event.position) or (marks.visible and marks.get_rect().has_point(event.position)):
+					inspect.emit(player.player_id)
+				else:
+					activated.emit(player.player_id)
 		accept_event()
 	elif event is InputEventMouseMotion and _pressed >= 0 and _press_pos.distance_to(event.position) > 14:
 		_pressed = -1
@@ -182,13 +194,17 @@ func refresh() -> void:
 	hp.text = "HP %s/%s" % [_number(player.hp),_number(player.get_max_hp())]
 	energy.text = str(player.energy)
 	actor.set_identity(player.character, player.gate_count >= 8)
-	var effects := statuses()
+	var effects := statuses(false)
+	marks.text = " · ".join(mark_labels())
+	marks.visible = not marks.text.is_empty()
 	state.text = effects[0] if not effects.is_empty() else ""
 	if effects.size() > 1:
 		state.text += "  +%d" % (effects.size()-1)
 	if selection:
 		state.text = ("自己" if player.player_id == self_id else ("队友 " if ally else "距离 ") + str(distance)) if valid else "不可选"
 	state.visible = state.text != ""
+	effects.append_array(mark_labels(true))
+	accessibility_name = "%s，生命 %s，%s 气，%s" % [label.text,hp.text.trim_prefix("HP "),energy.text,"，".join(effects)]
 	_place_state()
 	if not player.is_alive:
 		intent.hide()
@@ -208,7 +224,24 @@ func refresh() -> void:
 func _number(n: float) -> String:
 	return str(n).trim_suffix(".0")
 
-func statuses() -> PackedStringArray:
+func mark_labels(detailed := false) -> PackedStringArray:
+	var result := PackedStringArray()
+	for kind in ["飞雷神","解"]:
+		var owners := player.ftg_marked_by if kind=="飞雷神" else player.jiedu_by
+		if owners.is_empty():
+			continue
+		if not detailed:
+			result.append(kind if owners.size()==1 else "%s×%d" % [kind,owners.size()])
+			continue
+		var sources := PackedStringArray()
+		for id in owners:
+			var owner := GameManager.get_player(id)
+			var who := "我" if id==self_id else (owner.player_name if owner else "")
+			sources.append("%d 号 %s" % [id+1,who])
+		result.append(("飞雷神标记" if kind=="飞雷神" else "【解】")+"　来自 "+"、".join(sources))
+	return result
+
+func statuses(include_marks := true) -> PackedStringArray:
 	var s := PackedStringArray()
 	var p := player
 	if p.paralyze_turns: s.append("麻痹 ×%d" % p.paralyze_turns)
@@ -225,8 +258,8 @@ func statuses() -> PackedStringArray:
 	if p.gate_count: s.append("%d 门" % p.gate_count)
 	if p.burning: s.append("燃烧")
 	if p.berserker: s.append("狂战士")
-	if p.ftg_marks: s.append("飞雷神 ×%d" % p.ftg_marks)
-	if p.ftg_marked_by: s.append("被标记")
+	if p.ftg_marks: s.append("飞雷神余量 ×%d" % p.ftg_marks)
+	if include_marks: s.append_array(mark_labels())
 	if p.nine_tails_stage: s.append("九尾 %d 阶" % p.nine_tails_stage)
 	if p.stomp_active: s.append("跺脚")
 	if p.projected_skill: s.append("投影 · " + p.projected_skill.skill_name)

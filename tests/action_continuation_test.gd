@@ -108,6 +108,85 @@ func tokens() -> void:
 		else:
 			check(actor.ftg_marks==2 and gm.get_player(1).ftg_marked_by==[0] and gm.get_player(1).hp==7.5,"飞雷神只消耗一个标记")
 
+func marked_attacks() -> void:
+	for move in [["naruto","螺旋丸",2],["xiye","原理血戒·断头台",4],["big_herta","魔法",3],
+			["shisui","须佐能乎·斩",2],["shisui_new","日影舞",3],["minato","漂泊九尾",5]]:
+		await begin([move[0],"minato","sakura"],{"hiroari0":[1,2,1,1]})
+		var actor := gm.get_player(0)
+		var defender := gm.get_player(1)
+		var other := gm.get_player(2)
+		var hp := other.hp
+		actor.energy = move[2]
+		actor.ftg_marked_by.append(1)
+		if move[0]=="shisui_new": actor.phantom_count = 3
+		if move[0]=="big_herta":
+			defender.jiedu_by.append(0)
+			other.jiedu_by.append(0)
+		win(0)
+		play(move[1],1)
+		check(turns.kind=="ftg" and turns.owner_id==1 and turns.args==[0,[],true] and defender.hp==8,
+			"技能生效前可免费闪避 "+move[1])
+		if turns.kind!="ftg": continue
+		answer([BattleSession.FTGChoice.DODGE,-1])
+		check(defender.hp==8 and defender.delayed_damages.is_empty() and actor.ftg_marked_by.is_empty(),
+			"闪避整个技能并移除标记 "+move[1])
+		# 大黑塔对另一名已有【解】的目标造成伤害后回 1 气。
+		check(actor.energy==(1 if move[0]=="big_herta" else 0) and prompts.count("ftg1")==1 and not "counter1" in prompts,"只付一次费用 "+move[1])
+		if move[0]=="shisui": check(actor.susanoo_spiral_unlocked,"闪避不影响施法者解锁")
+		if move[0] in ["big_herta","shisui_new","minato"]:
+			check(other.hp==hp-(1.5 if move[0]=="minato" else 2.0),"保留其他目标的伤害 "+move[1])
+		once(move[1])
+
+func marked_followups() -> void:
+	await begin(["caster","naruto","minato"])
+	gm.get_player(0).sword_forge_unlocked = true
+	gm.get_player(1).ftg_marked_by.append(2)
+	win(0)
+	play("圣剑锻造",1)
+	answer([turns.args[0].find("螺旋丸"),2])
+	check(turns.kind=="ftg" and turns.owner_id==2,"锻造用实际施法者的标记判断")
+	if turns.kind=="ftg": answer([BattleSession.FTGChoice.DODGE,-1])
+	check(turns.kind=="lake" and gm.get_player(2).delayed_damages.is_empty(),"免费攻击闪避后继续湖之加护")
+	if turns.kind=="lake": answer([0])
+	once("锻造后闪避")
+
+	await begin(["shisui_new","minato","sakura"])
+	var actor := gm.get_player(0)
+	actor.energy = 3
+	actor.phantom_count = 3
+	gm.get_player(2).ftg_marked_by.append(1)
+	win(0)
+	play("日影舞",1)
+	answer([1,2,1,-1])
+	answer([BattleSession.FTGChoice.SWAP,2])
+	check(gm.get_player(2).hp==2 and gm.get_player(1).hp==8,"日影舞换位保留原有段数")
+	once("日影舞换位")
+
+	await begin(["shisui_new","minato","sakura"])
+	actor = gm.get_player(0)
+	actor.energy = 3
+	actor.phantom_count = 3
+	actor.ftg_marked_by.append(1)
+	gm.get_player(2).hp = 1
+	win(0)
+	play("日影舞",1)
+	answer([1,2,2,1])
+	answer([BattleSession.FTGChoice.DODGE,-1])
+	check(gm.get_player(1).hp==8,"日影舞击杀后不得顺延到已经闪避的水门")
+	once("日影舞顺延")
+
+	for stage in [1,2]:
+		await begin(["minato","minato","sakura"])
+		actor = gm.get_player(0)
+		actor.nine_tails_stage = stage
+		actor.ftg_marked_by.append(1)
+		win(0)
+		answer([Action.CHARGE,-1,-1,0])
+		check(turns.kind=="ftg" and turns.owner_id==1,"九尾后续攻击询问闪避")
+		if turns.kind=="ftg": answer([BattleSession.FTGChoice.DODGE,-1])
+		check(gm.get_player(1).hp==8 and gm.get_player(2).hp==(6 if stage==1 else 4),"只闪避本次九尾攻击")
+		once("九尾阶段 "+str(stage))
+
 func blood_payment() -> void:
 	await begin(["mightgai","minato"])
 	var actor := gm.get_player(0)
@@ -219,6 +298,8 @@ func _ready() -> void:
 	await projection(false)
 	await projection(true)
 	await tokens()
+	await marked_attacks()
+	await marked_followups()
 	await blood_payment()
 	await forge()
 	await dances()

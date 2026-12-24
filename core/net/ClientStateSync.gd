@@ -147,12 +147,13 @@ static func apply_action_result(data: Dictionary) -> void:
 			var p := GameManager.get_player(data.get("player_id", -1))
 			if p:
 				p.ftg_marks = data.get("marks", p.ftg_marks)
-		"ftg_mark_applied":
+		"ftg_mark_applied", "jiedu_applied":
 			var target := GameManager.get_player(data.get("target_id", -1))
 			if target:
 				var aid: int = data.get("attacker_id", -1)
-				if not target.ftg_marked_by.has(aid):
-					target.ftg_marked_by.append(aid)
+				var owners := target.jiedu_by if data.type == "jiedu_applied" else target.ftg_marked_by
+				if aid >= 0 and not owners.has(aid):
+					owners.append(aid)
 		"ftg_swap":
 			GameManager._distance_system.swap_seats(data.swapper_id,data.swapped_id)
 			var swapped := GameManager.get_player(data.swapped_id)
