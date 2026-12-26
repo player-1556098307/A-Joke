@@ -27,9 +27,9 @@ class Run extends TowerMatchHost:
 		save_error = "" if error == OK else "结算存档失败，服务器上的旧进度可能仍然保留。"
 		super._on_run_over(victory)
 
-func start(players: Array, save: TowerCheckpoint, checkpoint: Dictionary) -> void:
+func start(players: Array, save: TowerCheckpoint, checkpoint: Dictionary, ai_difficulty := "normal") -> void:
 	turns.limits = RoomTurns.normalize({"gesture":60,"action":60,"selection":45,"reaction":15,"reward":60})
-	room_config = {"players":players, "tower_mode":save != null}
+	room_config = {"players":players, "tower_mode":save != null, "ai_difficulty":ai_difficulty}
 	_game_manager._is_network_game = false
 	if save:
 		var tower := Run.new()
@@ -41,7 +41,7 @@ func start(players: Array, save: TowerCheckpoint, checkpoint: Dictionary) -> voi
 		tower.setup(self, "", room_config)
 		tower.start_run(checkpoint)
 	else:
-		_game_manager.setup_game({"players":players,"allow_watch":true})
+		_game_manager.setup_game({"players":players,"allow_watch":true,"ai_difficulty":ai_difficulty})
 
 func release_checkpoint() -> void:
 	if tower_host:

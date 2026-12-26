@@ -67,11 +67,11 @@ func _perform(pid: int, expected_phase: int, rev: int) -> void:
 		return
 	match battle._current_phase:
 		Phase.ODD_EVEN_INPUT:
-			battle.submit_odd_even(pid,randf()<.5)
+			battle.submit_odd_even(pid,battle._ai_controller.hands.choose_palm(pid,battle._odd_even_participants))
 		Phase.GESTURE_INPUT:
-			battle.submit_gesture(pid, battle._ai_controller.decide_gesture(player))
+			battle.submit_gesture(pid, battle._ai_controller.decide_gesture(player,battle._rps_participants))
 		Phase.TIEBREAK_INPUT:
-			battle.submit_tiebreak_gesture(pid, battle._ai_controller.decide_gesture(player))
+			battle.submit_tiebreak_gesture(pid, battle._ai_controller.decide_gesture(player,battle._tiebreak_candidates))
 		Phase.ACTION_INPUT:
 			if player.control_mode == Mode.AUTO:
 				battle.play_ai_action(player)

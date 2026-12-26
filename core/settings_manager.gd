@@ -17,6 +17,7 @@ const DEFAULT_SFX_ENABLED: bool = true
 var gesture_timeout: int = DEFAULT_GESTURE_TIMEOUT
 ## AI决策速度：fast=0.3s / medium=1.0s / slow=2.0s
 var ai_speed: String = DEFAULT_AI_SPEED
+var ai_difficulty := "normal"
 ## 只改变演出，回合时钟保持真实秒数。
 var anim_speed: float = DEFAULT_ANIM_SPEED
 var reduced_fx := false
@@ -41,6 +42,7 @@ func save_settings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("gameplay", "gesture_timeout", gesture_timeout)
 	cfg.set_value("gameplay", "ai_speed", ai_speed)
+	cfg.set_value("gameplay", "ai_difficulty", ai_difficulty)
 	cfg.set_value("gameplay", "anim_speed", anim_speed)
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("audio", "sfx_enabled", sfx_enabled)
@@ -59,6 +61,7 @@ func load_settings() -> void:
 		return
 	gesture_timeout = cfg.get_value("gameplay", "gesture_timeout", DEFAULT_GESTURE_TIMEOUT)
 	ai_speed        = cfg.get_value("gameplay", "ai_speed",        DEFAULT_AI_SPEED)
+	ai_difficulty = "doomsday" if cfg.get_value("gameplay","ai_difficulty","normal") == "doomsday" else "normal"
 	anim_speed      = cfg.get_value("gameplay", "anim_speed",      DEFAULT_ANIM_SPEED)
 	fullscreen      = cfg.get_value("display",  "fullscreen",      DEFAULT_FULLSCREEN)
 	sfx_enabled     = cfg.get_value("audio",    "sfx_enabled",     DEFAULT_SFX_ENABLED)

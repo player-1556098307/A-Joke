@@ -263,6 +263,16 @@ func _audio() -> void:
 func _play_settings() -> void:
 	_slider(_row("单机倒计时"),"clock",SettingsManager.gesture_timeout,180,1," 秒",func(v): SettingsManager.gesture_timeout = int(v))
 	_slider(_row("演出速度"),"speed",SettingsManager.anim_speed,2.5,0.25,"×",func(v): SettingsManager.anim_speed = v,0.5)
+	var difficulty := _row("人机难度")
+	var levels := ButtonGroup.new()
+	for key in ["normal","doomsday"]:
+		var b := Style.button(difficulty,"普通" if key=="normal" else "末日",Style.option)
+		b.toggle_mode = true
+		b.button_group = levels
+		b.button_pressed = SettingsManager.ai_difficulty == key
+		b.pressed.connect(func():
+			SettingsManager.ai_difficulty = key
+			SettingsManager.save_settings())
 	var speed := _row("AI 决策速度")
 	var group := ButtonGroup.new()
 	for key in ["slow","medium","fast"]:
@@ -317,6 +327,7 @@ func _defaults() -> void:
 			SettingsManager.gesture_timeout = SettingsManager.DEFAULT_GESTURE_TIMEOUT
 			SettingsManager.anim_speed = SettingsManager.DEFAULT_ANIM_SPEED
 			SettingsManager.ai_speed = SettingsManager.DEFAULT_AI_SPEED
+			SettingsManager.ai_difficulty = "normal"
 			SettingsManager.reduced_fx = false
 			SettingsManager.fullscreen = false
 			SettingsManager.apply_fullscreen()

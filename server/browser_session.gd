@@ -171,6 +171,7 @@ func _connected(msg: Dictionary, code: String) -> void:
 			var requested := str(msg.get("mode","ffa"))
 			if not RoomManager.GAME_MODES.has(requested): return
 			lobby.rpc_id(1,"create_room",{"player_name":nick,"mode":requested,"protocol":NetworkProtocol.PROTOCOL_VERSION,
+				"ai_difficulty":msg.get("ai_difficulty","normal"),
 				"max_players":int(msg.get("count",4)),"limits":_limits(msg)})
 		"join":
 			lobby.rpc_id(1,"join_room",code,nick,NetworkProtocol.PROTOCOL_VERSION)
@@ -239,7 +240,7 @@ func _start_solo(msg: Dictionary) -> void:
 	else:
 		_checkpoint = null
 	_send("start",start)
-	solo.start(team,_checkpoint,checkpoint)
+	solo.start(team,_checkpoint,checkpoint,"doomsday" if msg.get("ai_difficulty") == "doomsday" else "normal")
 
 func _packet(op: int, data: Dictionary) -> void:
 	if solo and not connected: return

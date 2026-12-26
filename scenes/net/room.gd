@@ -156,6 +156,7 @@ func _connected() -> void:
 	if config.get("is_host",false):
 		_status.text = "正在创建房间…"
 		RoomManager.create_room.rpc_id(1,{"mode":mode,"max_players":max_players,"player_name":_my_name,
+			"ai_difficulty":SettingsManager.ai_difficulty,
 			"limits":SettingsManager.room_limits,"protocol":NetworkProtocol.PROTOCOL_VERSION})
 	else:
 		_status.text = "正在加入房间…"

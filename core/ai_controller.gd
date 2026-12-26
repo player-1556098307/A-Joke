@@ -1,419 +1,352 @@
-## AI控制器 — 非人类玩家（AI）的决策逻辑
-## 手势随机选择，技能按条件筛选后随机使用，无可用技能时自动充能
-## 支持钟消耗、招架决策、限定技使用、血付选择、迈特凯八门策略
+## 每场战斗独立决策。只读取公开场面，仍由 BattleSession 校验、扣费和结算。
 class_name AIController
 extends RefCounted
 
-## 随机选择手势：ROCK/SCISSORS/PAPER 等概率
-func decide_gesture(_player: PlayerState) -> PlayerState.Gesture:
-	var options := [
-		PlayerState.Gesture.ROCK,
-		PlayerState.Gesture.SCISSORS,
-		PlayerState.Gesture.PAPER
-	]
-	return options[randi() % 3]
+const Hands = preload("res://core/ai_hands.gd")
+const Turn = preload("res://core/ai_tactics.gd")
+const Plan = preload("res://core/ai_plans.gd")
+const E = SkillEffect.EffectType
+const T = SkillEffect.EffectTarget
 
-# 一次决策内共享同一份技能顺序和敌方名单。变身、夺舍或解锁后，下一次决策重新取值。
-class Turn:
-	var actor: PlayerState
-	var living: Array[PlayerState]
-	var enemies: Array[PlayerState] = []
-	var seats: DistanceSystem
-	var skills: Array[SkillData]
+var advanced: bool
+var hands: Hands
+var _recent: Array[Vector3i] = []
+var _turns := {}
+var _last := {}
+var _tower: bool
 
-	func _init(player: PlayerState, players: Array[PlayerState], distances: DistanceSystem) -> void:
-		actor = player
-		living = players
-		seats = distances
-		skills = player.get_all_skills()
-		for other in players:
-			if other.player_id != actor.player_id and (not actor.team_id or other.team_id != actor.team_id):
-				enemies.append(other)
+func _init(doomsday := false, tower := false) -> void:
+	advanced = doomsday
+	_tower = tower
+	hands = Hands.new(advanced)
 
-	func index(label: String) -> int:
-		for i in skills.size():
-			if skills[i].rule_name() == label:
-				return i
-		return -1
+func decide_gesture(player: PlayerState, participants: Array[int] = []) -> PlayerState.Gesture:
+	if participants.is_empty():
+		return [PlayerState.Gesture.ROCK,PlayerState.Gesture.SCISSORS,PlayerState.Gesture.PAPER].pick_random()
+	return hands.choose(player.player_id,participants)
 
-## 策略仅提出行动偏好。确认原始技能索引、实际招式、目标与血付后再交给结算器。
-func decide_action(
-	player: PlayerState,
-	alive_players: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	if player.knockdown_turns > 0:
-		return _charge()
-	var turn := Turn.new(player,alive_players,distance_system)
-	var move := _hero_move(turn)
-	if move.is_empty():
-		var tower_id := CharacterRegistry.tower_id(player.character)
-		if not tower_id.is_empty():
-			move = _tower_move(turn,tower_id)
-	if move.is_empty():
-		move = _default_move(turn)
-	if move.action == PlayerState.ActionType.USE_SKILL:
-		if move.skill_index < 0 or move.skill_index >= turn.skills.size():
-			return _charge()
-		var skill := ActionRules.effective(player,turn.skills[move.skill_index])
-		var target: PlayerState
-		for candidate in alive_players:
-			if candidate.player_id == move.target_id:
-				target = candidate
+# 最近八次已确认行动，依次为出手者、主动攻击目标和出手者队伍。聚气也会让旧仇过期。
+func observe_action(player: PlayerState, skill: SkillData, target: PlayerState) -> void:
+	_turns[player] = _turns.get(player,0)+1
+	if skill:
+		_last[player] = skill.rule_name()
+	var victim := -1
+	if skill and target and player!=target:
+		for effect in skill.effects:
+			if effect.target==T.ENEMY_SINGLE and effect.effect_type!=E.HEAL:
+				victim = target.player_id
 				break
-		if not ActionRules.valid_choice(player,skill,target,alive_players,distance_system):
-			return _charge()
-		move.hp_paid = ActionRules.hp_cost(player,skill)
-	return move
+	_recent.append(Vector3i(player.player_id,victim,player.team_id))
+	if _recent.size()>8:
+		_recent.pop_front()
 
 func _charge() -> Dictionary:
 	return {"action":PlayerState.ActionType.CHARGE,"skill_index":-1,"target_id":-1}
 
-func _use(slot: int, target_id: int) -> Dictionary:
-	return {"action":PlayerState.ActionType.USE_SKILL,"skill_index":slot,"target_id":target_id}
-
-# 顺序决定优先级，数值是 AI 出手所需的最低气。实际费用仍由 ActionRules 校验。
-func _attack(turn: Turn, priorities: Dictionary) -> Dictionary:
-	for label: String in priorities:
-		if turn.actor.energy < priorities[label]:
-			continue
-		var slot := turn.index(label)
-		if slot < 0:
-			continue
-		var skill := turn.skills[slot]
-		var target := _pick_best_target(turn.actor,skill,turn.enemies,turn.seats)
-		if target >= 0:
-			return _use(slot,target)
-	return {}
-
-func _hero_move(turn: Turn) -> Dictionary:
-	var player := turn.actor
-	match CharacterRegistry.id_for(player.character):
-		"mightgai":
-			var order := {"夜凯":5,"昼虎":5,"夕象":1} if player.clone_count > 0 else {"昼虎":5,"夜凯":5,"夕象":1}
-			if "夜凯" in player.limited_skills_used:
-				order.erase("夜凯")
-			if player.clone_count == 0:
-				order["分身"] = 2
-			return _attack(turn,order)
-		"minato":
-			return _minato(turn)
-		"xiye":
-			return _attack(turn,{"第七圣典·断罪死":6,"原理血戒·断头台":4,"普攻":1})
-		"emiya":
-			return _emiya(turn)
-		"edohashirama":
-			return _edo_hashirama(turn)
-		"izuna":
-			if player.hp <= player.character.max_hp * .5:
-				return _attack(turn,{"宇智波流":2,"火遁·豪火球":2,"普攻":1})
-			return _attack(turn,{"火遁·豪火球":2,"普攻":1})
-		"shisui_new":
-			if player.phantom_count >= 3:
-				return _attack(turn,{"日影舞":3,"普攻":1})
-			var basic := _attack(turn,{"普攻":1})
-			return _charge() if basic.is_empty() else basic
-		"big_herta":
-			return _attack(turn,{"魔法":3,"普攻":1})
-		"oberon":
-			if not player.night_curtain_active:
-				return _attack(turn,{"于彼方点缀的梦之童话":5,"普攻":1})
-			var midsummer := turn.index("仲夏夜之梦")
-			if midsummer >= 0 and player.energy >= 1 and player.hp <= 3 and player.shield == 0 and not player.damage_double_next:
-				return _use(midsummer,player.player_id)
-			return _charge()
-		"caster":
-			return _caster(turn)
-	return {}
-
-func _minato(turn: Turn) -> Dictionary:
-	var player := turn.actor
-	var nine_tails := turn.index("漂泊九尾")
-	if nine_tails >= 0 and player.energy >= 5:
-		return _use(nine_tails,player.player_id)
-	var move := _attack(turn,{"螺旋丸":2,"飞雷神":0} if player.ftg_marks >= 1 else {"螺旋丸":2})
-	if not move.is_empty():
-		return move
-	if player.ftg_marks == 0 and player.energy == 0 and turn.enemies.any(func(p): return p.hp <= .5 and p.shield == 0):
-		var replenish := turn.index("飞雷神聚")
-		if replenish >= 0:
-			return _use(replenish,player.player_id)
-	if not player.ftg_marked_by.is_empty():
-		var remove := turn.index("飞雷神拔除")
-		if remove >= 0:
-			return _use(remove,player.player_id)
-	if player.energy < 2 and turn.index("螺旋丸") >= 0:
+func decide_action(player: PlayerState, alive_players: Array[PlayerState], distance_system: DistanceSystem) -> Dictionary:
+	if player.knockdown_turns>0 or player.paralyze_turns>0:
 		return _charge()
-	return _attack(turn,{"普攻":1})
-
-func _caster(turn: Turn) -> Dictionary:
-	var player := turn.actor
-	if player.energy >= 3:
-		# 锻造优先交给技能最多的队友，混战可选其他玩家。加护只选气最多的队友或自己。
-		var forge := turn.index("圣剑锻造")
-		var buff := turn.index("Around Caliburn")
-		var smith: PlayerState
-		var ally: PlayerState
-		var most := -1
-		for p in turn.living:
-			if p.player_id == player.player_id or (player.team_id and p.team_id != player.team_id):
-				continue
-			if forge >= 0:
-				var count := p.get_all_skills().size()
-				if count > most:
-					most = count
-					smith = p
-			if player.team_id and (not ally or p.energy > ally.energy):
-				ally = p
-		if smith:
-			return _use(forge,smith.player_id)
-		if buff >= 0:
-			return _use(buff,ally.player_id if ally else player.player_id)
-	return _attack(turn,{"普攻":1})
-
-func _edo_hashirama(turn: Turn) -> Dictionary:
-	var player := turn.actor
-	var giant := turn.index("仙法·真数千手")
-	if giant >= 0 and player.energy >= 4:
-		return _use(giant,player.player_id)
-	if player.energy >= 2:
-		var gate := _attack(turn,{"明神门":2})
-		if not gate.is_empty():
-			return gate
-		for label in ["木人之术","仙法·树界降诞"]:
-			var slot := turn.index(label)
-			if slot < 0:
-				continue
-			var skill := ActionRules.effective(player,turn.skills[slot])
-			if label == "木人之术" and ActionRules.targets_all(skill) and ActionRules.available(player,skill,turn.enemies,turn.seats):
-				return _use(slot,-1)
-			var target := _pick_best_target(player,skill,turn.enemies,turn.seats)
-			if target >= 0:
-				return _use(slot,target)
-	return _attack(turn,{"普攻":1})
-
-func _emiya(turn: Turn) -> Dictionary:
-	var player := turn.actor
-	if player.binding_field_turns == 0 and player.energy >= 3:
-		var field := turn.index("无限剑制")
-		if field >= 0:
-			return _use(field,player.player_id)
-	# 结界优先选择低耗招式，同耗气时选择伤害较高的一招。
-	var best := -1
-	for i in turn.skills.size():
-		var skill := turn.skills[i]
-		if skill.rule_name() in ["投影","无限剑制","普攻"] or skill.is_passive or player.energy < skill.energy_cost:
+	var skills := player.get_all_skills()
+	var usable := {}
+	for i in skills.size():
+		var skill := ActionRules.effective(player,skills[i])
+		if player.skill_disabled_turns>0 and skill.rule_name()!="普攻":
 			continue
-		if not ActionRules.available(player,skill,turn.enemies,turn.seats):
-			continue
-		if best < 0 or skill.energy_cost < turn.skills[best].energy_cost or (
-				skill.energy_cost == turn.skills[best].energy_cost and _skill_damage(skill) > _skill_damage(turn.skills[best])):
-			best = i
-	if best >= 0:
-		var target := _pick_best_target(player,turn.skills[best],turn.enemies,turn.seats)
-		if target >= 0:
-			return _use(best,target)
-	if player.projected_skill and not player.projected_used_this_round and player.energy >= player.projected_skill.energy_cost:
-		var projected := turn.index(player.projected_skill.skill_name)
-		if projected >= 0:
-			var target := _pick_best_target(player,player.projected_skill,turn.enemies,turn.seats)
-			if target >= 0:
-				return _use(projected,target)
-	if player.energy == 1 and turn.index("伪·螺旋剑") >= 0 and not turn.enemies.any(
-			func(p): return p.hp <= 1 and turn.seats.get_distance(player.player_id,p.player_id) == 1):
-		return _charge()
-	return _attack(turn,{"伪·螺旋剑":2,"普攻":1})
-
-## 依据尖塔模板区分策略。未命中特殊偏好时沿用通用决策。
-func _tower_move(turn: Turn, label: String) -> Dictionary:
-	var player := turn.actor
-	match label:
-		"宙斯（幻象）","宙斯（幻象·二阶段）":
-			return _zeus(turn,label == "宙斯（幻象·二阶段）")
-		"铁盾兵","石像鬼":
-			var shield := turn.index("举盾" if label == "铁盾兵" else "石化皮肤")
-			if shield >= 0 and player.shield == 0 and player.energy >= 1:
-				return _use(shield,player.player_id)
-		"医疗兵":
-			var heal := turn.index("治疗")
-			if heal >= 0 and player.energy >= 2:
-				var wounded: Array[PlayerState] = []
-				for p in turn.living:
-					var friendly := p.team_id == player.team_id if player.team_id else p.player_id == player.player_id
-					if friendly and p.hp < p.character.max_hp:
-						wounded.append(p)
-				wounded.sort_custom(func(a,b): return a.hp < b.hp)
-				if not wounded.is_empty() and ActionRules.in_range(player,turn.skills[heal],wounded[0],turn.seats):
-					return _use(heal,wounded[0].player_id)
-		"爆破手":
-			return _attack(turn,{"自爆":2,"普攻":1})
-		"术师":
-			return _attack(turn,{"麻痹术":2,"普攻":1})
-		"狂战士":
-			return _attack(turn,{"重劈":2,"普攻":1})
-		"影刃":
-			return _attack(turn,{"暗杀":2,"普攻":1})
-		"漩涡鸣人（仙人模式）":
-			return _attack(turn,{"仙法·超大玉螺旋丸":2,"蛙组手":2,"普攻":1})
-		"破败王者（怒）","司马懿（狂）":
-			return _attack(turn,{"普攻":1})
-		_:
-			return {}
-	return _attack(turn,{"普攻":1})
-
-func _zeus(turn: Turn, phase_two: bool) -> Dictionary:
-	var player := turn.actor
-	if player.hp <= 25 and not player.zeus_judgement_used:
-		var judge := turn.index("神大罚")
-		if judge >= 0:
-			var best: PlayerState
-			for enemy in turn.enemies:
-				if enemy.is_alive and enemy.hp > (best.hp if best else -1.0):
-					best = enemy
-			if best:
-				return _use(judge,best.player_id)
-	var move := _attack(turn,{"神罚":1})
-	if not move.is_empty():
-		return move
-	if player.action_points > 0:
-		var minion := "克罗狄亚" if phase_two else "异种"
-		var existing := 0
-		for p in turn.living:
-			if p.team_id == player.team_id and CharacterRegistry.tower_id(p.character) == minion:
-				existing += 1
-		var summon := turn.index("变异军团")
-		if summon >= 0 and existing < (1 if phase_two else 2):
-			return _use(summon,player.player_id)
-		var shield := turn.index("神盾")
-		if shield >= 0 and player.shield == 0:
-			return _use(shield,player.player_id)
-	return _charge()
-
-# 没有专用招式时一次收集可用索引、最高伤害和斩杀机会。保留原顺序以稳定随机选取。
-func _default_move(turn: Turn) -> Dictionary:
-	var player := turn.actor
-	var usable: Array[int] = []
-	var hits: Array[int] = []
-	var finish := false
-	var best := 0.0
-	var power := 2.0 if player.damage_double_next else 1.0
-	for i in turn.skills.size():
-		var skill := turn.skills[i]
-		if player.energy < skill.energy_cost or player.bell_count < skill.bell_cost:
-			continue
-		if skill.is_limited and skill.skill_name in player.limited_skills_used:
-			continue
-		if skill.skill_name in ["治疗","恢复"] and player.hp > player.get_max_hp()*.35:
-			continue
-		if not ActionRules.available(player,skill,turn.living,turn.seats):
-			continue
-		usable.append(i)
-		var damage := _skill_damage(skill)
-		if damage <= 0:
-			continue
-		if damage > best:
-			best = damage
-			hits.clear()
-		if damage == best:
-			hits.append(i)
-		if not finish:
-			for target in turn.enemies:
-				if target.hp+maxi(0,target.shield) <= damage*power and ActionRules.target_issue(player,skill,target,turn.seats).is_empty():
-					finish = true
-					break
-
+		if ActionRules.cost_issue(player,skill).is_empty():
+			usable[i] = skill
 	if usable.is_empty():
 		return _charge()
-	# 组队围攻最后一名敌人时，只有现有招式无法破盾才考虑蓄力。
-	var last_opponent := player.team_id != 0 and turn.enemies.size() == 1
-	var blocked := turn.enemies.size() == 1 and turn.enemies[0].shield >= best*power
-	if best > 0 and not finish and (blocked or (not last_opponent and player.hp > 2 and randf() < .64)):
-		for next in turn.skills:
-			if next.is_passive or next.energy_cost != player.energy+1:
+	var turn := Plan.new(player,alive_players,distance_system,advanced,_recent,skills)
+	if turn.enemies.is_empty():
+		return _charge()
+	turn.prepare(_turns.get(player,0),_last.get(player,""),_tower)
+	var best := _charge()
+	var value := turn.charge
+	for i: int in usable:
+		var skill: SkillData = usable[i]
+		var targeted := ActionRules.needs_target(skill)
+		var all := ActionRules.targets_all(skill)
+		var cost := ActionRules.hp_cost(player,skill)
+		var expense := .09*skill.energy_cost + .22*int(skill.is_limited) + .85*cost
+		var preference: float = turn.bias.get(skill.rule_name(),0.0)
+		var offensive := targeted and skill.effects[0].target==T.ENEMY_SINGLE and skill.effects[0].effect_type!=E.HEAL
+		var candidates: Array = turn.enemies if offensive else alive_players if targeted else [player]
+		for target: PlayerState in candidates:
+			if offensive and (turn.reach[target]<skill.min_range or turn.reach[target]>skill.max_range):
 				continue
-			var damage := _skill_damage(next)
-			if damage <= best or (blocked and damage*power == turn.enemies[0].shield):
+			if targeted and not ActionRules.target_issue(player,skill,target,distance_system,offensive).is_empty():
 				continue
-			if next.is_limited and next.skill_name in player.limited_skills_used:
+			var score := _score(turn,skill,target,all,targeted)
+			if score<=0:
 				continue
-			if next.ftg_cost > player.ftg_marks or next.phantom_cost > player.phantom_count or next.bell_cost > player.bell_count:
+			if score<Turn.FINISH:
+				score += preference
+			score -= expense
+			if score<=value:
 				continue
-			if turn.enemies.any(func(p): return ActionRules.target_issue(player,next,p,turn.seats).is_empty()):
-				return _charge()
+			value = score
+			best = {"action":PlayerState.ActionType.USE_SKILL,"skill_index":i,
+				"target_id":-1 if all else target.player_id,"hp_paid":cost}
+	return best
 
-	var chosen: int = hits.pick_random() if not hits.is_empty() and (finish or player.hp > 2) else usable.pick_random()
-	var skill := turn.skills[chosen]
-	var target_id := -1
-	if ActionRules.needs_target(skill):
-		var valid := turn.living.filter(func(p): return ActionRules.target_issue(player,skill,p,turn.seats).is_empty())
-		if not valid.is_empty():
-			valid.sort_custom(func(a,b): return a.hp < b.hp)
-			target_id = valid[0].player_id
-	return _use(chosen,target_id)
+func _score(turn: Plan, skill: SkillData, target: PlayerState, all: bool, targeted: bool) -> float:
+	var p := turn.actor
+	var label := skill.rule_name()
+	if all:
+		return turn.area(skill)
+	if label=="圣剑锻造":
+		return _forge_value(turn,target)
+	if label=="Around Caliburn":
+		if not turn.friendly(target) or (target.damage_double_next and target.shield==-1):
+			return -INF
+		return 2.5 + .4*mini(target.energy,5) + (1.5 if target.hp<=2 else 0.0) - int(target.damage_double_next)
+	if not targeted or turn.friendly(target):
+		return _support(turn,skill,target)
+	var damage := turn.damage(skill,target,false,advanced)
+	if label=="普攻" and turn.reserve_basic(target,damage):
+		return -INF
+	var score := turn.attack(skill,target,false,damage)
+	if score<=0:
+		return score
+	if advanced and not turn.hero.is_empty() and score<Turn.FINISH:
+		score += turn.continuation(skill,target,damage)
+	score += turn.area(skill,target)
+	if score>=Turn.FINISH:
+		return score
+	for e in skill.effects:
+		match e.effect_type:
+			E.CLONE_SHIELD: score += 1.8
+			E.UNLOCK_SKILL:
+				if e.unlock_skill and not p.unlocked_skills.has(e.unlock_skill):
+					score += 1.6
+			E.UCHIHA_STANCE: score += .7
+			E.FAIRY_TALE: score += 1.8
+	if label=="飞雷神" and p.player_id in target.ftg_marked_by and target.hp>.5:
+		score -= 2.0
+	if label=="普攻" and turn.melee and p.energy<=1 and turn.hero not in ["big_herta","caster","shisui_new","herta"] and turn.priority[target]<1.0:
+		score -= .6
+	return score
 
-## 能兑现双倍伤害、限定技或直接击倒时保留攻击。否则趁夜幕蓄气或补盾。
+func _support(turn: Turn, skill: SkillData, target: PlayerState) -> float:
+	var p := turn.actor
+	var label := skill.rule_name()
+	var urgent := turn.risk+Turn.due(p)>=p.hp or p.hp<=p.get_max_hp()*.4
+	match label:
+		"漂泊九尾":
+			var score := 2.0
+			for other in turn.living:
+				if other!=p:
+					if turn.friendly(other) and other.hp<=7.5 and not other.nine_tails_invincible:
+						return -INF
+					score += (-10.0 if turn.friendly(other) else 4.5)
+			return score
+		"无限剑制":
+			return 4.6 if not p.binding_field_turns else -INF
+		"飞雷神拔除":
+			for enemy in turn.enemies:
+				if enemy.player_id in p.ftg_marked_by and enemy.paralyze_turns==0:
+					return 3.0 if enemy.energy>=2 else 1.0
+			return -INF
+		"飞雷神聚":
+			if p.ftg_marks==0 and p.energy==0 and turn.enemies.any(func(t): return t.hp<=.5 and t.shield==0):
+				return 1.0
+			return -INF
+		"仲夏夜之梦":
+			return 3.0 if urgent and p.shield==0 and not p.damage_double_next else -INF
+		"变异军团":
+			var count := 0
+			for other in turn.living:
+				if turn.friendly(other) and CharacterRegistry.tower_id(other.character) in ["克罗狄亚","异种"]:
+					count += 1
+			return .7 if count<(1 if p.is_zeus_phase2 else 2) else -INF
+	for e in skill.effects:
+		match e.effect_type:
+			E.HEAL:
+				var restore := minf(target.get_max_hp()-target.hp,e.value)
+				if restore<=0:
+					return -INF
+				return restore + (3.0 if target.hp<=target.get_max_hp()*.4 or Turn.due(target)>=target.hp else 0.0)
+			E.CLONE_SHIELD:
+				if p.clone_count==0 and not p.immune_next_attack and p.shield==0:
+					return 4.2 if urgent else 1.7
+			E.SHIELD:
+				if label=="神盾":
+					return .45 if not p.shield else -INF
+				if not p.shield:
+					return e.value+1.2
+	return -INF
+
+# 夜幕是准备阶段的选择，确定本轮是否放弃伤害前先检查斩杀。
 func wants_curtain(player: PlayerState, living: Array[PlayerState], seats: DistanceSystem) -> bool:
-	if player.knockdown_turns>0 or player.energy==0: return true
-	for skill in player.get_all_skills():
-		var damage := _skill_damage(skill)
-		if damage<=0: continue
-		var id := _pick_best_target(player,skill,living,seats)
-		if id<0 or id==player.player_id: continue
-		if player.damage_double_next or skill.is_limited: return false
-		for p in living:
-			if p.player_id==id and p.hp+maxi(0,p.shield)<=damage: return false
-	var fairy := "于彼方点缀的梦之童话"
-	return (player.hp<=3 and player.shield==0) or (fairy not in player.limited_skills_used and player.energy<5)
+	if player.knockdown_turns>0 or player.energy==0:
+		return true
+	var turn := Turn.new(player,living,seats,advanced,_recent,player.get_all_skills())
+	var fairy_ready := "于彼方点缀的梦之童话" not in player.limited_skills_used
+	var break_guard := false
+	for skill in turn.skills:
+		if not ActionRules.cost_issue(player,skill).is_empty():
+			continue
+		for enemy in turn.enemies:
+			if ActionRules.target_issue(player,skill,enemy,seats).is_empty():
+				var damage := turn.damage(skill,enemy)
+				if skill.rule_name()=="普攻" and (enemy.shield or enemy.clone_count or enemy.immune_next_attack):
+					break_guard = true
+				if damage>0 and (skill.is_limited or damage>=enemy.hp):
+					return false
+				if damage>0 and player.damage_double_next and (not advanced or turn.lethal or enemy.hp<=4):
+					return false
+	if break_guard or _last.get(player)=="仲夏夜之梦":
+		return false
+	return (player.hp<=3 and player.shield==0 and not player.damage_double_next) or (fairy_ready and player.energy<5)
 
-## 奥伯龙·梦之终结目标选择（AI自动决策）
-## 优先标记即将放大招的自己，否则优先交给有气的队友。
-func decide_dream_end_target(
-	caster: PlayerState,
-	alive_players: Array[PlayerState]
-) -> PlayerState:
-	if caster.energy >= 4 or not caster.team_id:
+func decide_dream_end_target(caster: PlayerState, alive_players: Array[PlayerState]) -> PlayerState:
+	if caster.energy>=4 or not caster.team_id:
 		return caster
 	var best: PlayerState
 	for p in alive_players:
-		if p.player_id == caster.player_id or p.team_id != caster.team_id:
+		if p==caster or p.team_id!=caster.team_id or p.damage_double_next or RoundResolver.is_controlled(p):
 			continue
-		if not best or p.energy > best.energy or (p.energy == best.energy and p.hp < best.hp):
+		if not best or p.energy>best.energy or (p.energy==best.energy and p.hp<best.hp):
 			best = p
 	return best if best else caster
 
-## 估算技能伤害（用于结界技能比较优先级）
-func _skill_damage(skill: SkillData) -> float:
-	var dmg: float = 0.0
-	for effect in skill.effects:
-		if effect.effect_type in [
-			SkillEffect.EffectType.DAMAGE,
-			SkillEffect.EffectType.TRUE_DAMAGE,
-			SkillEffect.EffectType.PIERCE_DAMAGE,
-		]:
-			dmg = max(dmg, effect.value)
-	return dmg
-
-## 选择最佳目标（最低HP的敌人，排除队友）
-func _pick_best_target(player: PlayerState, skill: SkillData, others: Array[PlayerState], distance_system: DistanceSystem) -> int:
-	if not ActionRules.cost_issue(player,skill).is_empty():
-		return -1
-	var valid: Array[PlayerState] = []
-	for other in others:
-		# 防御性过滤：排除队友（塔模式 team_id != 0 时同队不打）
-		if player.team_id != 0 and other.team_id == player.team_id:
-			continue
-		if ActionRules.target_issue(player,skill,other,distance_system).is_empty():
-			valid.append(other)
-	if valid.size() == 0:
-		return -1
-	# 优先攻击低HP目标
-	valid.sort_custom(func(a, b): return a.hp < b.hp)
-	return valid[0].player_id
-
-## 招架决策：END_PHASE阶段有钟时是否消耗钟进入防反（招架）
-## 策略：HP越低越倾向招架（低血量时招架减半伤害收益高），钟多时更倾向使用
 func decide_bell_action(player: PlayerState, alive_players: Array[PlayerState]) -> bool:
-	if player.bell_count <= 0:
+	if player.bell_count<=0 or RoundResolver.is_controlled(player) or player.counter_stance:
 		return false
-	var hp_ratio: float = player.hp / player.character.max_hp
-	return hp_ratio <= .35 or (hp_ratio <= .6 and player.bell_count >= 2) or player.bell_count >= 3
+	if Turn.due(player)>=player.hp:
+		return true
+	for p in alive_players:
+		if p==player or (player.team_id and p.team_id==player.team_id) or p.paralyze_turns or p.knockdown_turns:
+			continue
+		if player.bell_count>=2 or p.energy>=2 or p.damage_double_next or player.hp<=3:
+			return true
+	return false
+
+func _forge_value(turn: Turn, source: PlayerState) -> float:
+	if source==turn.actor or (turn.actor.team_id and not turn.friendly(source)):
+		return -INF
+	if not turn.friendly(source) and not turn.enemies.any(func(t): return t!=source and t.untargetable_turns==0):
+		return -INF
+	var value := 1.0 if turn.friendly(source) else -INF
+	for skill in source.get_all_skills():
+		if skill.energy_cost<=0 or skill.bell_cost or not skill.can_be_copied() or skill.rule_name()=="圣剑锻造":
+			continue
+		for e in skill.effects:
+			if e.target==T.ENEMY_SINGLE and e.effect_type!=E.HEAL:
+				value = maxf(value,4.5+minf(4,Turn.potential(skill,source)))
+				break
+	return value
+
+func projection(player: PlayerState, living: Array[PlayerState], seats: DistanceSystem,
+		only_source: PlayerState = null) -> Dictionary:
+	var best := {}
+	var value := 2.4
+	for source in living:
+		if source==player or (only_source and source!=only_source):
+			continue
+		for skill in source.get_all_skills():
+			if skill.resource_path.is_empty() or skill.energy_cost>player.energy-1:
+				continue
+			var score := Turn.potential(skill,player)-.1*skill.energy_cost
+			if score<=value or not ActionRules.projection_issue(player,skill).is_empty():
+				continue
+			if player.team_id and (ActionRules.targets_all(skill) or skill.rule_name()=="漂泊九尾"):
+				continue
+			if not ActionRules.available(player,skill,living,seats):
+				continue
+			value = score
+			best = {"source":source,"path":skill.resource_path}
+	return best
+
+## 锻造时用实际施放者判合法目标，按卡斯特阵营评估收益，混战也不能让敌人打回自己。
+func forge(caster: PlayerState, source: PlayerState, skills: Array, living: Array[PlayerState], seats: DistanceSystem) -> Dictionary:
+	var turn := Turn.new(caster,living,seats,advanced,_recent)
+	var best := {}
+	var value := -INF
+	for skill: SkillData in skills:
+		var aimed := ActionRules.needs_target(skill)
+		for target: PlayerState in (living if aimed else [source]):
+			if aimed and not ActionRules.target_issue(source,skill,target,seats,true).is_empty():
+				continue
+			var score := -5.0
+			if skill.rule_name()=="Around Caliburn":
+				score = 3.0 if turn.friendly(target) else -5.0
+			elif aimed and not turn.friendly(target):
+				score = maxf(-4,turn.attack(skill,target) + turn.area(skill,target))
+			elif not aimed and turn.friendly(source):
+				score = _support(turn,skill,source)
+			elif aimed:
+				score = -100.0
+			if best.is_empty() or score>value:
+				value = score
+				best = {"skill":skill,"id":target.player_id if aimed else -1}
+	return best
+
+func lake_target(caster: PlayerState, living: Array[PlayerState]) -> PlayerState:
+	var best := caster
+	var value := 0.0
+	if caster.team_id:
+		for ally in living:
+			if ally.team_id!=caster.team_id or ally.energy>=ally.max_energy or RoundResolver.is_controlled(ally):
+				continue
+			for skill in ally.get_all_skills():
+				if skill.energy_cost!=ally.energy+1 or ally.phantom_count<skill.phantom_cost or ally.bell_count<skill.bell_cost:
+					continue
+				var score := Turn.potential(skill,ally) * (2 if ally.damage_double_next else 1)
+				if score>value:
+					value = score
+					best = ally
+	return best
+
+func wants_backtrack(player: PlayerState, players: Array[PlayerState], snapshot: Dictionary) -> bool:
+	var benefit := 0.0
+	for p in players:
+		if not snapshot.states.has(p.player_id):
+			continue
+		var before: Dictionary = snapshot.states[p.player_id]
+		var ally := p==player or (player.team_id and p.team_id==player.team_id)
+		var restore: float = before.hp-p.hp
+		restore += p.paralyze_turns-before.paralyze_turns + p.knockdown_turns-before.knockdown_turns
+		restore += p.delayed_damages.size()-before.delayed_damages.size()
+		if not p.is_alive and before.is_alive:
+			restore += 6
+		benefit += restore if ally else -restore
+	# 低额伤害若连同对手的气与幻影一起恢复，双方会反复还原同一轮。
+	if benefit<3 and player.hp>2:
+		var source: int = snapshot.winner_id
+		if advanced or CharacterRegistry.id_for(snapshot.states[source].character)=="shisui_new":
+			return false
+	return benefit>=1 and (benefit>=3 or player.phantom_count<3 or player.energy<3)
+
+func wants_dodge(player: PlayerState, attacker: PlayerState, skill: SkillData, seats: DistanceSystem) -> bool:
+	if player.invincible_turns or player.nine_tails_invincible or player.immune_next_attack:
+		return false
+	var turn := Turn.new(attacker,[],seats,advanced,[])
+	var damage := turn.damage(skill,player)
+	if damage>=player.hp or damage>=3.0:
+		return true
+	for e in skill.effects:
+		if e.effect_type in [E.PARALYZE,E.KNOCKDOWN] and not player.bati_active:
+			return true
+	return damage>0 and (player.hp<=player.get_max_hp()*.5 or (advanced and damage>=2))
+
+func dance_targets(player: PlayerState, living: Array[PlayerState]) -> Array[int]:
+	var order: Array[PlayerState] = []
+	var hits := {}
+	for p in living:
+		if p==player or p.untargetable_turns or (player.team_id and player.team_id==p.team_id):
+			continue
+		if p.invincible_turns or p.nine_tails_invincible:
+			continue
+		var attempts := ceili((p.hp+maxi(0,p.shield))/maxf(.1,2+player.damage_bonus_basic-p.damage_reduction))
+		hits[p] = attempts+p.clone_count+int(p.immune_next_attack)+int(p.shield==-1)
+		order.append(p)
+	order.sort_custom(func(a,b): return hits[a]<hits[b] if hits[a]!=hits[b] else a!=b and a.player_id==player.skill_target_id)
+	var result: Array[int] = []
+	for p in order:
+		for i in mini(hits[p],4-result.size()):
+			result.append(p.player_id)
+	if not result.is_empty():
+		while result.size()<4:
+			result.append(result.back())
+	return result

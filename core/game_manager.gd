@@ -436,6 +436,8 @@ func _invalidate_pending() -> void:
 
 func setup_game(config: Dictionary) -> void:
 	_invalidate_pending()
+	_ai_controller = AIController.new(config.get("ai_difficulty",SettingsManager.ai_difficulty) == "doomsday",
+		config.get("tower_mode",false))
 	_players.clear()
 	_tiebreak_candidates.clear()
 	_sole_winner_id = -1
@@ -575,7 +577,7 @@ func _should_start_odd_even() -> bool:
 
 func _start_odd_even() -> void:
 	odd_even_started.emit(_odd_even_participants.duplicate())
-	# AI 与自动模式（odd_even_auto）下的人类玩家均系统自动随机选择，延时提交以保留过程可见
+	# 黑白配只参考已公布的历史，延时提交以保留过程可见。
 	var delay := SettingsManager.get_ai_delay()
 	for pid in _odd_even_participants:
 		var p := get_player(pid)
@@ -585,7 +587,7 @@ func _start_odd_even() -> void:
 		if not auto_choose:
 			controls.schedule(p)
 		if auto_choose:
-			var choice := randf() < 0.5  # true=手心(正), false=手背(反)
+			var choice := _ai_controller.hands.choose_palm(pid,_odd_even_participants)
 			get_tree().create_timer(delay).timeout.connect(
 				_delayed_submit_odd_even.bind(pid, choice, phase_id), CONNECT_ONE_SHOT)
 	if _all_odd_even_submitted():
@@ -611,7 +613,7 @@ func _flush_pending_ai_odd_even() -> void:
 	for pid in _odd_even_participants:
 		var p := get_player(pid)
 		if p != null and not p.is_human and not _odd_even_choices.has(pid):
-			_odd_even_choices[pid] = randf() < 0.5
+			_odd_even_choices[pid] = _ai_controller.hands.choose_palm(pid,_odd_even_participants)
 			odd_even_submitted.emit(pid)
 	if _all_odd_even_submitted():
 		_enter_phase(GamePhase.ODD_EVEN_RESOLVING)
@@ -628,6 +630,7 @@ func _all_odd_even_submitted() -> bool:
 
 ## 结算黑白配一轮：手心手背分组，少方胜出，平局则重来
 func _resolve_odd_even() -> void:
+	_ai_controller.hands.reveal_palms(_odd_even_choices)
 	var palm_ids: Array[int] = []
 	var back_ids: Array[int] = []
 	for pid in _odd_even_participants:
@@ -694,7 +697,7 @@ func _process_ai_gestures() -> void:
 			# 非RPS参与方跳过（已设为SKIP）
 			if not _rps_participants.has(player.player_id):
 				continue
-			var gesture := _ai_controller.decide_gesture(player)
+			var gesture := _ai_controller.decide_gesture(player,_rps_participants)
 			get_tree().create_timer(delay).timeout.connect(
 				_delayed_submit_gesture.bind(player.player_id, gesture, phase_id), CONNECT_ONE_SHOT)
 	if _current_phase == GamePhase.GESTURE_INPUT and _all_gestures_submitted():
@@ -730,6 +733,7 @@ func _resolve_round() -> void:
 		if player.is_alive:
 			gestures[player.player_id] = player.current_gesture
 
+	_ai_controller.hands.reveal(gestures)
 	_apply_round_result(RoundResolver.resolve_gestures(gestures))
 
 ## 单人晋级与猜拳共用判胜、战报和准备阶段。
@@ -810,7 +814,7 @@ func _start_tiebreak_input() -> void:
 	for id in _tiebreak_candidates:
 		var player := get_player(id)
 		if player != null and player.is_alive and (not player.is_human or player.is_ai_controlled):
-			var gesture := PlayerState.Gesture.SCISSORS if _debug_force_scissors and _has_human_in_tiebreak else _ai_controller.decide_gesture(player)
+			var gesture := PlayerState.Gesture.SCISSORS if _debug_force_scissors and _has_human_in_tiebreak else _ai_controller.decide_gesture(player,_tiebreak_candidates)
 			get_tree().create_timer(delay).timeout.connect(
 				_delayed_submit_tiebreak_gesture.bind(id, gesture, phase_id), CONNECT_ONE_SHOT)
 	resume_auto_rps()
@@ -829,6 +833,7 @@ func _resolve_tiebreak() -> void:
 		var player := get_player(pid)
 		if player and player.is_alive:
 			snap.gestures[pid] = player.current_gesture
+	_ai_controller.hands.reveal(snap.gestures)
 	var result := RoundResolver.resolve_gestures(snap.gestures)
 	_save_round_snapshot(snap,result)
 
@@ -923,8 +928,10 @@ func _begin_prep_player(player: PlayerState, skill: SkillData) -> void:
 			# 人类玩家：弹窗选择是否释放荣耀
 			glory_required.emit(player.player_id, target.player_id)
 			return
-		# AI：自动释放
-		_apply_glory_takeover(player, target)
+		if player.team_id and player.team_id==target.team_id:
+			player.glory_used_this_round = true
+		else:
+			_apply_glory_takeover(player, target)
 		_process_prep_next()
 		return
 	# ── 新止水·别天神（回溯）：自己回合准备阶段触发 ──
@@ -934,8 +941,10 @@ func _begin_prep_player(player: PlayerState, skill: SkillData) -> void:
 			_backtrack_pending = { "player_id": player.player_id }
 			backtrack_required.emit(player.player_id)
 			return
-		# AI：自动回溯
-		_apply_backtrack(player)
+		if _ai_controller.wants_backtrack(player,_players,_prev_round_pre_snapshot):
+			_apply_backtrack(player)
+		else:
+			_prev_round_pre_snapshot = {}
 		_process_prep_next()
 		return
 	if skill != null and skill.rule_name() == "夜之帷幕" and _is_oberon(player):
@@ -960,18 +969,12 @@ func _begin_prep_player(player: PlayerState, skill: SkillData) -> void:
 		project_skill_required.emit(player.player_id, target_ids)
 	else:
 		# 投影预留实际出手费用，不能每回合把唯一的气耗在准备阶段。
-		if player.energy <= 2 or player.projected_skill or player.is_ai_controlled:
+		if player.energy <= 2 or player.projected_skill or player.is_ai_controlled or player.knockdown_turns>0:
 			_process_prep_next()
 			return
-		var target := _best_ai_projection_target(player)
-		if target == null:
-			_process_prep_next()
-			return
-		var skill_path: String = _pick_ai_projected_skill(target,player)
-		if skill_path == "":
-			_process_prep_next()
-			return
-		_apply_projection(player, target, skill_path)
+		var choice := _ai_controller.projection(player,get_alive_players(),_distance_system)
+		if not choice.is_empty():
+			_apply_projection(player,choice.source,choice.path)
 		_process_prep_next()
 
 ## 推进准备阶段：处理下一位玩家，全部结束后进入行动阶段
@@ -984,28 +987,9 @@ func _process_prep_next() -> void:
 		return
 	_scan_preparation(current.player_id-1)
 
-## AI 投影目标选择：优先选择技能多的存活玩家
-func _best_ai_projection_target(player: PlayerState) -> PlayerState:
-	var best: PlayerState = null
-	var best_count: int = -1
-	for p in get_alive_players():
-		if p.player_id == player.player_id:
-			continue
-		var cnt: int = p.get_all_skills().size()
-		if cnt > best_count:
-			best_count = cnt
-			best = p
-	return best
-
-## AI 投影技能选择：从目标技能库中随机选一个可用的
-func _pick_ai_projected_skill(target: PlayerState, actor: PlayerState = null) -> String:
-	var all := target.get_all_skills()
-	if actor:
-		all = all.filter(func(s): return ActionRules.projection_issue(actor,s).is_empty() and not s.resource_path.is_empty())
-	if all.is_empty():
-		return ""
-	var chosen: SkillData = all[randi() % all.size()]
-	return chosen.resource_path
+## 与准备阶段共用投影筛选，可限定来源。
+func _pick_ai_projected_skill(target: PlayerState, actor: PlayerState) -> String:
+	return _ai_controller.projection(actor,get_alive_players(),_distance_system,target).get("path","")
 
 ## 执行投影：将目标玩家的技能副本赋予施法者
 func _apply_projection(player: PlayerState, target: PlayerState, skill_path: String) -> void:
@@ -1836,12 +1820,10 @@ func _request_hiano_interrupt(player: PlayerState, target: PlayerState) -> void:
 	if player.chooses_actions():
 		hiano_interrupt_required.emit(player.player_id, target.player_id, 2)
 	else:
-		# AI 策略：目标残血时提前中断（1段后），否则不中断
+		# 已付日晕舞费用。留足九十九的气才可中断。
 		var interrupt_at: int = 0
-		if target.hp <= 1.5:
-			interrupt_at = 1
-		elif target.hp <= 2.5:
-			interrupt_at = 2
+		if player.energy>=2:
+			interrupt_at = 1 if target.hp<=1.5 and not target.shield and not target.clone_count else 2
 		_on_hiano_interrupt_made(player.player_id, interrupt_at)
 
 ## 日晕舞中断点决策回调（UI/网络回传，或AI自动选择后直接调用）
@@ -2115,17 +2097,7 @@ func _request_hiroari_targets(player: PlayerState) -> void:
 		# 人类玩家：弹窗逐段选择（4个目标ID，可重复）
 		hiroari_targets_required.emit(player.player_id, target_ids)
 	else:
-		# AI：随机/按血线分配4段（优先低血量目标）
-		var ai_targets: Array[int] = []
-		var alive_others: Array[PlayerState] = []
-		for p in get_alive_players():
-			if p.player_id in target_ids:
-				alive_others.append(p)
-		alive_others.sort_custom(func(a, b): return a.hp < b.hp)
-		for i in range(4):
-			if alive_others.size() > 0:
-				ai_targets.append(alive_others[0].player_id)
-		_on_hiroari_targets_made(player.player_id, ai_targets)
+		_on_hiroari_targets_made(player.player_id,_ai_controller.dance_targets(player,get_alive_players()))
 
 ## 日影舞目标选择回调（UI/网络回传，targets 为4个目标ID数组）
 func _on_hiroari_targets_made(player_id: int, targets: Array[int]) -> void:
@@ -2652,7 +2624,7 @@ func _flush_pending_ai_gestures() -> void:
 			# 非RPS参与方跳过
 			if not _rps_participants.has(p.player_id):
 				continue
-			var g := _ai_controller.decide_gesture(p)
+			var g := _ai_controller.decide_gesture(p,_rps_participants)
 			p.current_gesture = g
 			gesture_submitted.emit(p.player_id, g)
 	if _all_gestures_submitted():
@@ -2669,7 +2641,7 @@ func _flush_pending_ai_tiebreak_gestures() -> void:
 	for tid in _tiebreak_candidates:
 		var p := get_player(tid)
 		if p != null and p.is_alive and (not p.is_human or p.is_ai_controlled) and p.current_gesture == PlayerState.Gesture.NONE:
-			var g := _ai_controller.decide_gesture(p)
+			var g := _ai_controller.decide_gesture(p,_tiebreak_candidates)
 			p.current_gesture = g
 			gesture_submitted.emit(p.player_id, g)
 	if _all_gestures_submitted(true):
@@ -2739,6 +2711,7 @@ func submit_action(player_id: int, action: PlayerState.ActionType, skill_index: 
 	player.pending_skill_index = skill_index
 	player.skill_target_id = target_id
 	player.pending_hp_payment = hp_paid
+	_ai_controller.observe_action(player,skill,get_player(target_id))
 	if skill:
 		# 阶段监听者可能同步更改技能列表，发布阶段之前锁定本次出手。
 		_committed_skill = SkillAction.new(player,selected,skill,_build_skill_targets(player,skill),
@@ -2881,27 +2854,9 @@ func finish_forge_automatically() -> void:
 		return
 	var ctx := _sword_forge_pending
 	var target := get_player(ctx.target_id)
-	var skills: Array = ctx.target_skills
-	var best := 0
-	var damage := -1.0
-	for i in skills.size():
-		for effect in skills[i].effects:
-			if effect.effect_type in [SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.TRUE_DAMAGE, SkillEffect.EffectType.PIERCE_DAMAGE] and effect.value > damage:
-				damage = effect.value
-				best = i
-	var attack_id := _ai_sword_forge_pick_target(target, skills[best])
-	_execute_sword_forge(get_player(ctx.caster_id), target, skills[best], attack_id)
-
-func _ai_sword_forge_pick_target(target: PlayerState, chosen_skill: SkillData) -> int:
-	if not ActionRules.needs_target(chosen_skill):
-		return -1
-	if ActionRules.target_issue(target,chosen_skill,target,_distance_system,true).is_empty():
-		return target.player_id
-	var best: PlayerState
-	for p in get_alive_players():
-		if ActionRules.target_issue(target,chosen_skill,p,_distance_system,true).is_empty() and (not best or p.hp < best.hp):
-			best = p
-	return best.player_id if best else -1
+	var caster := get_player(ctx.caster_id)
+	var choice := _ai_controller.forge(caster,target,ctx.target_skills,get_alive_players(),_distance_system)
+	_execute_sword_forge(caster,target,choice.skill,choice.id)
 
 ## 执行圣剑锻造：让目标无消耗释放选定技能，攻击指定对象
 func _execute_sword_forge(caster: PlayerState, target: PlayerState, chosen_skill: SkillData, attack_target_id: int) -> void:
@@ -2978,13 +2933,7 @@ func _process_lake_blessing(caster: PlayerState) -> bool:
 			ids.append(p.player_id)
 		lake_blessing_required.emit(caster.player_id,ids)
 		return true
-	var target := caster
-	if caster.team_id != 0:
-		for p in get_alive_players():
-			if p.team_id == caster.team_id and p.energy < caster.energy:
-				target = p
-				break
-	_apply_lake_blessing(caster,target)
+	_apply_lake_blessing(caster,_ai_controller.lake_target(caster,get_alive_players()))
 	return false
 
 ## 执行湖之加护：使目标获得1气
@@ -3438,6 +3387,8 @@ func _check_ftg_intercept(attacker: PlayerState, skill: SkillData, targets: Arra
 
 		answered[target.player_id] = true
 		# AI自动决策
+		if target.team_id:
+			marked_players.assign(marked_players.filter(func(id): return get_player(id).team_id!=target.team_id))
 		var choice := _ai_decide_ftg_intercept(target, attacker, marked_players, attacker_is_marked)
 		_apply_ftg_choice(target, attacker, choice, marked_players, targets, {"skill":skill})
 
@@ -3491,20 +3442,13 @@ func _check_phantom_dodge_intercept(attacker: PlayerState, skill: SkillData, tar
 
 		answered[target.player_id] = true
 		# AI自动决策：闪避优先（保命）
-		if _ai_decide_phantom_dodge(target, attacker):
+		if _ai_controller.wants_dodge(target,attacker,skill,_distance_system):
 			_apply_phantom_dodge(target, attacker, targets)
 
 	# 无需等待
 	return {}
 
 ## AI幻影闪避决策：残血时闪避，否则不闪避
-func _ai_decide_phantom_dodge(target: PlayerState, attacker: PlayerState) -> bool:
-	# 血量低于一半或即将死亡时闪避
-	if target.hp <= target.get_max_hp() * 0.5:
-		return true
-	# 对手是高威胁角色时闪避
-	return false
-
 ## 应用幻影闪避：消耗1气+1幻影，从 targets 中移除该玩家
 ## 麻痹状态不可使用任何技能，直接忽略（防御性校验，正常路径已在 _check_phantom_dodge_intercept 拦截）
 func _apply_phantom_dodge(target: PlayerState, attacker: PlayerState, targets: Array[PlayerState] = []) -> void:
@@ -3521,8 +3465,8 @@ func _apply_phantom_dodge(target: PlayerState, attacker: PlayerState, targets: A
 
 ## AI飞雷神拦截决策：闪避(优先)>换位>跳过
 func _ai_decide_ftg_intercept(minato: PlayerState, attacker: PlayerState, marked_players: Array[int], attacker_is_marked: bool) -> int:
-	# 闪避+螺旋丸反击（需2气）
-	if attacker_is_marked and minato.energy >= 2:
+	# 闪避本身不耗气。换位不能拿队友挡招。
+	if attacker_is_marked and (minato.energy>=2 or marked_players.is_empty()):
 		return FTGChoice.DODGE
 	# 换位
 	if not marked_players.is_empty():

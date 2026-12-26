@@ -11,6 +11,7 @@ pref.sound ??= 45
 pref.voice ??= 55
 pref.ambience ??= 18
 pref.speed ||= 1
+const aiDifficulty = () => pref.doom === 1 ? 'doomsday' : 'normal'
 const persist = () => localStorage.setItem('ajoke.settings', JSON.stringify(pref))
 const esc = t => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const btn = (op,text,cls='',disabled=false) => `<button data-do="${esc(op)}" class="${cls}" ${disabled?'disabled':''}>${text}</button>`
@@ -109,6 +110,7 @@ function settings(){
     ['music','背景音乐'],['sound','音效'],['ambience','环境'],['voice','角色语音']
   ].map(([k,label])=>`<label class="row">${label}<input data-pref="${k}" value="${pref[k]}" type="range" min="0" max="100"></label>`).join('')+
     `<label class="row">演出速度<select data-pref="speed">${[1,1.5,2].map(v=>`<option ${v===pref.speed?'selected':''} value="${v}">${v} ×</option>`).join('')}</select></label>
+    <label class="row">人机难度<select data-pref="doom"><option value="0">普通</option><option value="1" ${pref.doom===1?'selected':''}>末日</option></select></label>
     <p>键盘 1、2 选择手心或手背，1、2、3 选石头、剪刀或布，空格聚气。点击角色可查看技能与状态。</p>`,btn('fullscreen','切换全屏')+btn('close','完成','gold'))
 }
 function view(next,content,cls=''){
@@ -1148,7 +1150,7 @@ function goHome(){
 function solo(resume=false){
   const tower=page==='tower'
   prepareBoard(tower,tower?[selected,...allies]:[selected,...Array(count)])
-  connect('solo',{mode:tower?'tower':'classic', id:selected,allies,count,demo,save:localStorage.towerKey||'',resume})
+  connect('solo',{mode:tower?'tower':'classic', id:selected,allies,count,demo,save:localStorage.towerKey||'',resume,ai_difficulty:aiDifficulty()})
 }
 
 
@@ -1214,7 +1216,7 @@ function command(action){
       break
     case 'restart':solo();break
     case 'continue':solo(true);break
-    case 'create':grade='';showArt=demo=false;connect('create',{mode:key,count:key==='tower'?3:key==='2v2'?4:count,limits});break
+    case 'create':grade='';showArt=demo=false;connect('create',{mode:key,count:key==='tower'?3:key==='2v2'?4:count,limits,ai_difficulty:aiDifficulty()});break
     case 'join':{
       const code=$('#code').value.trim().toUpperCase()
       if(!/^[A-Z0-9]{6}$/.test(code))return toast('请输入完整的六位房间码')

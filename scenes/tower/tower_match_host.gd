@@ -71,6 +71,7 @@ func _floor_snapshot() -> Dictionary:
 func start_run(checkpoint: Dictionary = {}) -> void:
 	_tm = TowerManager.new()
 	_tm.battle = game_host._game_manager
+	_tm.config_overrides.ai_difficulty = game_host.room_config.get("ai_difficulty","normal")
 	_tm.name = "TowerMgr"
 	_tm.set_auto_advance(false)
 	_run_seed = checkpoint.get("run_seed", _meta_rng.randi())

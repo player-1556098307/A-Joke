@@ -181,7 +181,8 @@ func initialize_from_config(config: Dictionary) -> void:
 		# 塔模式：GameManager 由 TowerMatchHost 逐层 setup_game 驱动，这里只建立映射
 		pass
 	else:
-		_game_manager.setup_game({"players": config["players"], "tower_mode": false})
+		_game_manager.setup_game({"players": config["players"], "tower_mode": false,
+			"ai_difficulty":config.get("ai_difficulty","normal")})
 	# 建立 peer_id → player_id 映射（从 config 读取实际 peer_id）
 	for i in range(config["players"].size()):
 		var pc = config["players"][i]

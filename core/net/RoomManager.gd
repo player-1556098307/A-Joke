@@ -86,6 +86,7 @@ func create_room(config: Dictionary) -> void:
 		"room_code":    room_code,
 		"mode":         mode,
 		"limits":       RoomTurns.normalize(config.get("limits", {})),
+		"ai_difficulty": "doomsday" if config.get("ai_difficulty") == "doomsday" else "normal",
 		"max_players":  max_players,
 		"host_peer_id": peer_id,
 		"slots": [{
@@ -568,6 +569,7 @@ func _build_server_config(room: Dictionary) -> Dictionary:
 		"max_players": max_p,
 		"limits":      room.limits,
 		"players":     players,
+		"ai_difficulty": room.get("ai_difficulty","normal"),
 		"is_network":  true,
 		"is_host":     false,
 	}
