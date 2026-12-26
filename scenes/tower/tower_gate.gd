@@ -2,15 +2,11 @@
 ## 使用通用 DialogueBox 组件，支持打字机效果、分支选项、多阶段死亡对话
 extends Control
 
-## ---- 配色 ----
-const C_GOLD     := Color("#FAC775")
+const Keeper = preload("res://scenes/tower/gatekeeper.gd")
+var _keeper: Keeper
 var _dialogue_box: DialogueBox
 var _enter_btn: Button
 var _back_btn: Button
-var _portrait: TextureRect
-var _glow: ColorRect
-var _particle_timer: float = 0.0
-var _glow_base_a: float = 0.0  ## 光晕基础透明度（由 _fade_portrait 控制）
 
 const _CN_DIGITS := ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九"]
 
@@ -38,27 +34,7 @@ func _ready() -> void:
 func _build_ui() -> void:
 	SkyTheme.backdrop(self,"res://assets/sky/tower_entry.png",Color("#d4cbe2"))
 
-	# 神官立绘（全屏背景，半透明，对话时淡入淡出）
-	_portrait = TextureRect.new()
-	var tex: Texture2D = load("res://assets/sky/gatekeeper.png")
-	if tex:
-		_portrait.texture = tex
-	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_portrait.self_modulate = Color(1, 1, 1, 0)
-	_portrait.z_index = 0
-	add_child(_portrait)
-
-	# 金色光晕（全屏背景，脉冲呼吸，立绘之后）
-	_glow = ColorRect.new()
-	_glow.color = C_GOLD
-	_glow.self_modulate = Color(1, 1, 1, 0)
-	_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_glow.z_index = 0
-	add_child(_glow)
+	_keeper = Keeper.new(self,true)
 
 	_back_btn = SkyTheme.button(self,"返回")
 	_back_btn.pressed.connect(func(): SceneManager.go_to("res://scenes/tower/tower_select.tscn"))
@@ -80,29 +56,13 @@ func _layout() -> void:
 	SkyTheme.place(_enter_btn,r.get_center().x-130,r.end.y-81,260,54)
 
 func _on_line_shown(speaker: String, _text: String, _index: int) -> void:
-	# 梅塔特隆说话时立绘淡入，否则淡出
-	if speaker.is_empty():
-		_fade_portrait(false)
-	else:
-		_fade_portrait(true)
-
-func _fade_portrait(visible_in: bool) -> void:
-	if _portrait == null or not is_instance_valid(_portrait):
-		return
-	var target_a := 0.92 if visible_in else 0.0
-	_glow_base_a = 0.035 if visible_in else 0.0
-	var tw := create_tween()
-	tw.tween_property(_portrait, "self_modulate:a", target_a, 0.5).set_trans(Tween.TRANS_SINE)
-	# 光晕基础透明度由 _process 叠加脉冲后实时驱动
-
+	Soundscape.stop_voice()
+	if SceneManager.tower_death_count == 0 and _index in [0,1,3]:
+		Soundscape.line("metatron",{0:"halt",1:"intro",3:"enter"}[_index],true)
+	_keeper.fade(not speaker.is_empty())
 
 func _process(delta: float) -> void:
-	if _glow == null or not is_instance_valid(_glow):
-		return
-	# 光晕脉冲呼吸（在基础透明度上叠加 ±0.04 脉冲）
-	_particle_timer += delta
-	var pulse := _glow_base_a + 0.04 * sin(_particle_timer * 2.0)
-	_glow.self_modulate.a = pulse
+	_keeper.pulse(delta)
 
 func _start_dialogue() -> void:
 	var data := _build_dialogue_data()
@@ -200,7 +160,8 @@ func _death_exception(cn: String, floor_cn: String, count: int, failed_floor: in
 	}
 
 func _on_dialogue_finished() -> void:
-	_fade_portrait(false)
+	Soundscape.stop_voice()
+	_keeper.fade(false)
 	_enter_btn.visible = true
 
 func _on_enter() -> void:

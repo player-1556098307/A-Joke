@@ -164,8 +164,10 @@ class Regression:
             check_log(name, 0, read(rooms / (name + ".txt")), "就绪" if name == "server" else f"V2_PASS {name}")
             check_log(name, 0, read(rooms / (name + ".log")), "")
         self.scene("terminal_rejoin")
-        self.run("syntax", ["node", "--check", "browser/game.js"], "")
+        for script in sorted((self.project / "browser").glob("*.js")):
+            self.run("syntax_" + script.stem, ["node", "--check", str(script)], "")
         self.run("events", ["node", "tests/browser_events.mjs"], "Browser events OK")
+        self.run("impact", ["node", "tests/web_impact.mjs"], "Web impact OK")
         self.run("checkpoint", ["node", "tests/browser_checkpoint.mjs"], "Browser checkpoint key ownership OK")
         services = {}
         try:
@@ -201,12 +203,18 @@ class Regression:
                                    "-s", "tests", "-p", "test_deploy_server.py"], r"^OK$")
         self.network()
         self.results["scenes"] = sorted(f.stem for f in (self.project / "tests").glob("*.tscn"))
+        # 断线恢复依赖实际网络时限，不能与压力模拟争用同一时段。
+        self.scene("reconnect_lifecycle_test")
         with ThreadPoolExecutor(max_workers=3) as pool:
-            list(pool.map(self.scene, self.results["scenes"]))
+            list(pool.map(self.scene, (name for name in self.results["scenes"] if name!="reconnect_lifecycle_test")))
             list(pool.map(self.layout_fault, FAULTS))
         catalog = self.out / "catalog.json"
-        self.run("catalog", self.engine("catalog", "res://tools/browser_catalog.tscn", "--", str(catalog)), "")
-        heroes = json.loads(read(catalog))["heroes"]
+        self.run("catalog", self.engine("catalog", "res://tools/browser_catalog.tscn", "--", str(catalog), str(self.out)), "")
+        assets = json.loads(read(catalog))
+        heroes = assets["heroes"]
+        check(assets["rig"]["bones"] == 16 and "finish" in assets["rig"]["clips"], "Missing Web poses")
+        check(all((self.out / file).stat().st_size for file in ("garden.bin","sanctum.bin","motion.bin")), "Missing Web geometry")
+        check(assets["conditions"] == json.loads(read(self.project / "data/battle_status.json")), "Status schema mismatch")
         check(heroes and all(h["skills"] for h in heroes.values()), "Incomplete Web catalog")
         self.results["heroes"] = heroes
         save(self.out / "results.json", self.results)

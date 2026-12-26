@@ -40,8 +40,7 @@ static func button(parent: Control, title: String, paint: Callable) -> Button:
 	b.custom_minimum_size.y = 44
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for state in ["normal","hover","pressed","hover_pressed","focus","disabled"]:
-		b.add_theme_stylebox_override(state,StyleBoxEmpty.new())
+	S.clear_button_surface(b)
 	b.draw.connect(paint.bind(b))
 	return b
 

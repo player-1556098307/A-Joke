@@ -1,0 +1,6 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 596.49 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 3070 Ti Laptop GPU
+
+SURFACE NVIDIA GeForce RTX 3070 Ti Laptop GPU / (1280, 720) / (1280, 720)
+BENCH {"casts":0,"draws":191.0,"fps":460.225032791971,"median_ms":2.181,"n":1841,"p95_ms":2.734,"p99_ms":3.441,"scene":"idle","seconds":4.000217}
+BENCH {"casts":8,"draws":196.996426444312,"fps":419.70435715116,"median_ms":2.372,"n":3358,"p95_ms":3.101,"p99_ms":3.721,"scene":"casts","seconds":8.00087}

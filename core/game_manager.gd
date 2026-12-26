@@ -628,32 +628,23 @@ func _all_odd_even_submitted() -> bool:
 
 ## 结算黑白配一轮：手心手背分组，少方胜出，平局则重来
 func _resolve_odd_even() -> void:
-	var palm_count := 0   # 手心数
-	var back_count := 0   # 手背数
 	var palm_ids: Array[int] = []
 	var back_ids: Array[int] = []
 	for pid in _odd_even_participants:
 		if _odd_even_choices.get(pid, true):
-			palm_count += 1
 			palm_ids.append(pid)
 		else:
-			back_count += 1
 			back_ids.append(pid)
 
-	var winners: Array[int] = []
 	# 两边等分或只有一边有人，都没有少数方。
-	if palm_count == back_count or palm_count == 0 or back_count == 0:
-		odd_even_resolved.emit(_odd_even_choices.duplicate(), winners, true)
-		# 平局：清空选择，重新进入黑白配
+	if palm_ids.size() == back_ids.size() or palm_ids.is_empty() or back_ids.is_empty():
+		var none: Array[int] = []
+		odd_even_resolved.emit(_odd_even_choices.duplicate(), none, true)
 		_odd_even_choices.clear()
 		_enter_phase(GamePhase.ODD_EVEN_INPUT)
 		return
 
-	# 少方胜出
-	if palm_count < back_count:
-		winners = palm_ids
-	else:
-		winners = back_ids
+	var winners := palm_ids if palm_ids.size() < back_ids.size() else back_ids
 	odd_even_resolved.emit(_odd_even_choices.duplicate(), winners.duplicate(), false)
 
 	# 晋级人数 ≤4 → 结束黑白配
@@ -661,11 +652,7 @@ func _resolve_odd_even() -> void:
 		_odd_even_active = false
 		_odd_even_done_this_round = true
 		_rps_participants = winners.duplicate()
-		# 重置这些玩家的手势
-		for pid in winners:
-			var p := get_player(pid)
-			if p != null:
-				p.current_gesture = PlayerState.Gesture.NONE
+		_reset_gestures(winners)
 		# 清理非胜者的手势（设为SKIP标记，不参与RPS）
 		for p in _players:
 			if p.is_alive and not winners.has(p.player_id):
@@ -722,20 +709,19 @@ func _delayed_submit_gesture(pid: int, gesture: PlayerState.Gesture, expected: i
 	if phase_id == expected and _current_phase == GamePhase.GESTURE_INPUT and _ai_controls(pid):
 		submit_gesture(pid, gesture)
 
-func _all_gestures_submitted() -> bool:
-	# 只检查RPS参与方是否都已提交手势
-	for pid in _rps_participants:
+func _all_gestures_submitted(tiebreak := false) -> bool:
+	var participants := _tiebreak_candidates if tiebreak else _rps_participants
+	for pid in participants:
 		var player := get_player(pid)
-		if player != null and player.is_alive and player.current_gesture == PlayerState.Gesture.NONE:
+		if player and player.is_alive and player.current_gesture == PlayerState.Gesture.NONE:
 			return false
 	return true
 
-func _all_tiebreak_gestures_submitted() -> bool:
-	for id in _tiebreak_candidates:
-		var player := get_player(id)
-		if player != null and player.is_alive and player.current_gesture == PlayerState.Gesture.NONE:
-			return false
-	return true
+func _reset_gestures(ids: Array[int], living_only := false) -> void:
+	for pid in ids:
+		var player := get_player(pid)
+		if player and (not living_only or player.is_alive):
+			player.current_gesture = PlayerState.Gesture.NONE
 
 ## 结算本回合手势：调用 RoundResolver，处理平局/单胜/多加赛三种结果
 func _resolve_round() -> void:
@@ -766,12 +752,7 @@ func _apply_round_result(result: Dictionary) -> void:
 	_record_round_snapshot(result)
 
 	if force_win_id >= 0:
-		_sole_winner_id = force_win_id
-		var ws: PlayerMatchStats = _match_record.player_stats.get(_sole_winner_id)
-		if ws:
-			ws.win_count += 1
-		_capture_round_pre_snapshot()
-		_enter_phase(GamePhase.PREPARATION)
+		_prepare_winner(force_win_id)
 		return
 
 	if result["is_draw"]:
@@ -789,30 +770,33 @@ func _apply_round_result(result: Dictionary) -> void:
 			_collect_participants()
 			_enter_phase(GamePhase.GESTURE_INPUT)
 		else:
-			# 只重置RPS参与方的手势，非参与方保持SKIP
-			for pid in _rps_participants:
-				var p := get_player(pid)
-				if p != null and p.is_alive:
-					p.current_gesture = PlayerState.Gesture.NONE
+			_reset_gestures(_rps_participants,true)
 			_enter_phase(GamePhase.GESTURE_INPUT)
 	elif (result["winners"] as Array).size() == 1:
-		_sole_winner_id = int((result["winners"] as Array)[0])
-		var ws: PlayerMatchStats = _match_record.player_stats.get(_sole_winner_id)
-		if ws:
-			ws.win_count += 1
-		_capture_round_pre_snapshot()
-		_enter_phase(GamePhase.PREPARATION)
+		_prepare_winner(int(result.winners[0]))
 	else:
-		_tiebreak_candidates.clear()
-		for id in (result["winners"] as Array):
-			_tiebreak_candidates.append(int(id))
-		# 只重置RPS参与方的手势，非参与方保持SKIP
-		for pid in _rps_participants:
-			var p := get_player(pid)
-			if p != null:
-				p.current_gesture = PlayerState.Gesture.NONE
-		tiebreak_started.emit(_tiebreak_candidates)
-		_enter_phase(GamePhase.TIEBREAK_INPUT)
+		_advance_tiebreak(result.winners,true)
+
+func _prepare_winner(pid: int, tiebreak := false) -> void:
+	_sole_winner_id = pid
+	var stats: PlayerMatchStats = _match_record.player_stats.get(pid)
+	if stats:
+		if tiebreak:
+			stats.tiebreak_win_count += 1
+		stats.win_count += 1
+	if tiebreak:
+		tiebreak_resolved.emit(pid)
+	_capture_round_pre_snapshot()
+	_enter_phase(GamePhase.PREPARATION)
+
+func _advance_tiebreak(winners: Array, first: bool) -> void:
+	_tiebreak_candidates.clear()
+	for id in winners:
+		_tiebreak_candidates.append(int(id))
+	# 首次加赛还原全部猜拳玩家，后续只清除本次晋级者的手势。
+	_reset_gestures(_rps_participants if first else _tiebreak_candidates)
+	tiebreak_started.emit(_tiebreak_candidates)
+	_enter_phase(GamePhase.TIEBREAK_INPUT)
 
 ## 启动加赛出拳阶段：AI延时提交加赛手势
 func _start_tiebreak_input() -> void:
@@ -837,59 +821,24 @@ func _delayed_submit_tiebreak_gesture(pid: int, gesture: PlayerState.Gesture, ex
 
 ## 结算加赛手势：单胜者进入行动阶段，平局或仍多胜者继续加赛循环
 func _resolve_tiebreak() -> void:
-	var gestures: Dictionary = {}
-	for id in _tiebreak_candidates:
-		var player := get_player(id)
-		if player != null and player.is_alive:
-			gestures[id] = player.current_gesture
-
-	var result := RoundResolver.resolve_gestures(gestures)
-
-	# Record tiebreak snapshot
 	var snap := RoundSnapshot.new()
 	snap.round_number = _current_round_number
 	snap.is_tiebreak = true
 	snap.tiebreak_candidates.assign(_tiebreak_candidates)
-	for id in _tiebreak_candidates:
-		var player := get_player(id)
-		if player != null and player.is_alive:
-			snap.gestures[id] = player.current_gesture
-	snap.winners.assign(result.get("winners", []))
-	snap.is_draw = result.get("is_draw", false)
-	if not snap.is_draw:
-		for id in snap.gestures:
-			if not snap.winners.has(int(id)):
-				snap.losers.append(int(id))
-	_capture_player_states(snap)
-	_match_record.round_snapshots.append(snap)
-	_match_record.tiebreak_count += 1
-	_current_snapshot = snap
+	for pid in _tiebreak_candidates:
+		var player := get_player(pid)
+		if player and player.is_alive:
+			snap.gestures[pid] = player.current_gesture
+	var result := RoundResolver.resolve_gestures(snap.gestures)
+	_save_round_snapshot(snap,result)
 
-	if result["is_draw"]:
-		for id in _tiebreak_candidates:
-			var player := get_player(id)
-			if player != null:
-				player.current_gesture = PlayerState.Gesture.NONE
+	if result.is_draw:
+		_reset_gestures(_tiebreak_candidates)
 		_enter_phase(GamePhase.TIEBREAK_INPUT)
-	elif (result["winners"] as Array).size() == 1:
-		_sole_winner_id = int((result["winners"] as Array)[0])
-		var tws: PlayerMatchStats = _match_record.player_stats.get(_sole_winner_id)
-		if tws:
-			tws.tiebreak_win_count += 1
-			tws.win_count += 1
-		tiebreak_resolved.emit(_sole_winner_id)
-		_capture_round_pre_snapshot()
-		_enter_phase(GamePhase.PREPARATION)
+	elif result.winners.size() == 1:
+		_prepare_winner(int(result.winners[0]),true)
 	else:
-		_tiebreak_candidates.clear()
-		for id in (result["winners"] as Array):
-			_tiebreak_candidates.append(int(id))
-		for id in _tiebreak_candidates:
-			var player := get_player(id)
-			if player != null:
-				player.current_gesture = PlayerState.Gesture.NONE
-		tiebreak_started.emit(_tiebreak_candidates)
-		_enter_phase(GamePhase.TIEBREAK_INPUT)
+		_advance_tiebreak(result.winners,false)
 
 ## ── 准备阶段（任意回合开始）──────────────────────────────────────────────
 ## 所有有准备阶段技能的玩家按"从回合主开始逆时针轮询"依次释放（每技能每回合一次，可跳过）
@@ -1362,20 +1311,21 @@ func _resolve_special_attack(actor: PlayerState, skill: SkillData, victim: Playe
 		"魔法": _resolve_magic(actor,victim,skill,original_id)
 		"蛙组手": _resolve_frog_strike(actor,victim,skill)
 
+func _single_hit(actor: PlayerState, target: PlayerState, damage: float,
+		kind := SkillEffect.EffectType.DAMAGE) -> Dictionary:
+	var effect := SkillEffect.new()
+	effect.effect_type = kind
+	effect.value = damage
+	effect.target = SkillEffect.EffectTarget.ENEMY_SINGLE
+	var result := RoundResolver.apply_effect_standalone(effect,actor,target,_distance_system)
+	return {
+		"attacker_id": actor.player_id, "target_id": target.player_id,
+		"effect_type": kind, "value": damage, "result": result
+	}
+
 func _resolve_frog_strike(winner: PlayerState, target: PlayerState, skill: SkillData) -> void:
-	var e_frog := SkillEffect.new()
-	e_frog.effect_type = SkillEffect.EffectType.TRUE_DAMAGE
-	e_frog.value = 2.0
-	e_frog.target = SkillEffect.EffectTarget.ENEMY_SINGLE
-	var res_frog := RoundResolver.apply_effect_standalone(e_frog, winner, target, _distance_system)
-	var frog_logs: Array[Dictionary] = [{
-		"attacker_id": winner.player_id,
-		"target_id":   target.player_id,
-		"effect_type": SkillEffect.EffectType.TRUE_DAMAGE,
-		"value":       2.0,
-		"result":      res_frog,
-	}]
-	_finalize_shisui_use(winner, skill, frog_logs)
+	var logs: Array[Dictionary] = [_single_hit(winner,target,2.0,SkillEffect.EffectType.TRUE_DAMAGE)]
+	_finish_skill_hits(winner,skill,logs)
 
 func _apply_caliburn(winner: PlayerState, skill: SkillData, target: PlayerState) -> void:
 	if target.shield != -1:
@@ -1407,9 +1357,7 @@ func _apply_zeus_action(action: SkillAction) -> void:
 	var move_name := skill.rule_name()
 	if move_name == "神罚":
 		var punish_logs := RoundResolver.apply_effects(winner, skill, targets, _distance_system, splash_targets)
-		for entry in punish_logs:
-			_emit_effect_signals(entry)
-		skill_applied.emit(punish_logs)
+		_publish_hits(punish_logs)
 		player_charged.emit(_sole_winner_id, winner.energy)
 		_record_action(winner, skill, punish_logs)
 		_process_hit_effects(winner, punish_logs)
@@ -1556,9 +1504,7 @@ func _apply_skill_effects(winner: PlayerState, skill: SkillData, targets: Array[
 					if not _is_zeus(winner):
 						_process_zeus_divine_wrath(winner.player_id, false, true)
 					break
-	for entry in logs:
-		_emit_effect_signals(entry)
-	skill_applied.emit(logs)
+	_publish_hits(logs)
 	player_charged.emit(winner.player_id, winner.energy)
 
 	# ── 泉奈·荣耀使用 ─────────────────────────────────────
@@ -1668,6 +1614,21 @@ func _build_splash_targets(attacker: PlayerState, skill: SkillData, primary_id :
 		if dist <= splash_range and p.untargetable_turns <= 0:
 			splash.append(p)
 	return splash
+
+const DIRECT_DAMAGE := [
+	SkillEffect.EffectType.DAMAGE, SkillEffect.EffectType.TRUE_DAMAGE, SkillEffect.EffectType.PIERCE_DAMAGE
+]
+
+func _mark_direct_damage(actor: PlayerState, logs: Array[Dictionary]) -> void:
+	for entry in logs:
+		if entry.get("effect_type",-1) in DIRECT_DAMAGE and entry.get("result",{}).get("damage_dealt",0) > 0:
+			actor.dealt_damage_this_round = true
+			return
+
+func _publish_hits(logs: Array[Dictionary]) -> void:
+	for entry in logs:
+		_emit_effect_signals(entry)
+	skill_applied.emit(logs)
 
 ## 根据效果类型发射对应信号（护盾/麻痹/距离/影分身/解锁技能/失去技能/防反）
 func _emit_effect_signals(entry: Dictionary) -> void:
@@ -1904,9 +1865,7 @@ func _on_hiano_interrupt_made(player_id: int, interrupt_at: int) -> void:
 	# 执行多段伤害（每段独立结算，目标死亡自动停止），break_after=预选中断点
 	var logs := RoundResolver.apply_multi_hit_damage(player, target, 1.0, 3, _distance_system, interrupt_at, "日晕舞")
 	# 记录伤害来源（last_hit_by_id）已由 apply_multi_hit_damage 内部 DAMAGE 分支记录
-	for entry in logs:
-		_emit_effect_signals(entry)
-	skill_applied.emit(logs)
+	_publish_hits(logs)
 	_record_action(player, ctx.get("skill", null) as SkillData, logs)
 	_process_hit_effects(player, logs)
 
@@ -1919,24 +1878,6 @@ func _on_hiano_interrupt_made(player_id: int, interrupt_at: int) -> void:
 		_process_susanoo_ninety_nine(player, target)
 
 	_enter_phase(GamePhase.ELIMINATION)
-
-## 通用日志封装：为技能使用后的日志发射信号、记录行动、刷新能量
-func _finalize_skill_use(winner: PlayerState, skill: SkillData, logs: Array[Dictionary]) -> void:
-	# 造成伤害标记（钟获取）——砸钟等 bell_cost>0 技能伤害不计入，防止砸钟回钟
-	if skill.bell_cost <= 0:
-		for entry in logs:
-			if entry.get("effect_type", -1) == SkillEffect.EffectType.DAMAGE \
-			or entry.get("effect_type", -1) == SkillEffect.EffectType.TRUE_DAMAGE \
-			or entry.get("effect_type", -1) == SkillEffect.EffectType.PIERCE_DAMAGE:
-				var res: Dictionary = entry.get("result", {})
-				if res.get("damage_dealt", 0) > 0:
-					winner.dealt_damage_this_round = true
-					break
-	for entry in logs:
-		_emit_effect_signals(entry)
-	skill_applied.emit(logs)
-	player_charged.emit(winner.player_id, winner.energy)
-	_record_action(winner, skill, logs)
 
 ## ── 须佐能乎·斩：本回合无敌 + 2点延迟伤害（目标回合结束阶段结算） ──────────────
 func _process_susanoo_slash(winner: PlayerState, target: PlayerState, skill: SkillData) -> void:
@@ -1982,7 +1923,7 @@ func _process_susanoo_spiral(winner: PlayerState, target: PlayerState) -> void:
 		_record_action(winner,_load_shisui_skill("须佐能乎·螺旋"),[])
 		return
 	var logs := RoundResolver.apply_multi_hit_damage(winner, target, 1.0, 3, _distance_system, 0, "须佐能乎·螺旋")
-	_finalize_shisui_use(winner, _load_shisui_skill("须佐能乎·螺旋"), logs)
+	_finish_skill_hits(winner, _load_shisui_skill("须佐能乎·螺旋"), logs)
 	susanoo_spiral_used.emit(winner.player_id, target.player_id, logs.size())
 
 ## ── 须佐能乎·九十九：4段1 + 本回合无敌 ─────────────────────────────────
@@ -1995,7 +1936,7 @@ func _process_susanoo_ninety_nine(winner: PlayerState, target: PlayerState) -> v
 		_record_action(winner,_load_shisui_skill("须佐能乎·九十九"),[])
 		return
 	var logs := RoundResolver.apply_multi_hit_damage(winner, target, 1.0, 4, _distance_system, 0, "须佐能乎·九十九")
-	_finalize_shisui_use(winner, _load_shisui_skill("须佐能乎·九十九"), logs)
+	_finish_skill_hits(winner, _load_shisui_skill("须佐能乎·九十九"), logs)
 	susanoo_ninety_nine_used.emit(winner.player_id, target.player_id, logs.size())
 
 ## 仅行动后的普通离场允许夺舍，回合末和召唤物不触发。
@@ -2124,67 +2065,33 @@ func submit_backtrack_decision(player_id: int, use_backtrack: bool) -> void:
 	backtrack_made.emit(player_id, use_backtrack)
 
 func _resolve_magic(winner: PlayerState, magic_target: PlayerState, skill: SkillData, original_id: int) -> void:
-	var logs_m: Array[Dictionary] = []
-	# 主目标 2 伤（解读增伤在吸收链内处理）
+	var hits: Array[Dictionary] = []
 	if magic_target:
-		var e_main := SkillEffect.new()
-		e_main.effect_type = SkillEffect.EffectType.DAMAGE
-		e_main.value = 2.0
-		e_main.target = SkillEffect.EffectTarget.ENEMY_SINGLE
-		var res_main := RoundResolver.apply_effect_standalone(e_main, winner, magic_target, _distance_system)
-		logs_m.append({
-			"attacker_id": winner.player_id,
-			"target_id":   magic_target.player_id,
-			"effect_type": SkillEffect.EffectType.DAMAGE,
-			"value":       2.0,
-			"result":      res_main,
-		})
-		_process_hit_effects(winner, logs_m)
-	# AOE：所有【解】玩家各1伤（含主目标，此时主目标可能刚被标记）
-	var aoe_logs_m: Array[Dictionary] = []
-	for p in get_alive_players():
-		if p == winner or (p.player_id == original_id and p != magic_target):
+		hits.append(_single_hit(winner,magic_target,2.0))
+		# 主命中可能新增【解】，在选择后续目标之前结算。
+		_process_hit_effects(winner,hits)
+
+	var extra: Array[Dictionary] = []
+	for player in get_alive_players():
+		if player == winner or (player.player_id == original_id and player != magic_target):
 			continue
-		if p.jiedu_by.is_empty():
-			continue
-		var e_aoe := SkillEffect.new()
-		e_aoe.effect_type = SkillEffect.EffectType.DAMAGE
-		e_aoe.value = 1.0
-		e_aoe.target = SkillEffect.EffectTarget.ENEMY_SINGLE
-		var res_aoe := RoundResolver.apply_effect_standalone(e_aoe, winner, p, _distance_system)
-		aoe_logs_m.append({
-			"attacker_id": winner.player_id,
-			"target_id":   p.player_id,
-			"effect_type": SkillEffect.EffectType.DAMAGE,
-			"value":       1.0,
-			"result":      res_aoe,
-		})
-	# AOE 伤害同样处理解读标记+格局打开（新标记的玩家被AOE打）
-	_process_hit_effects(winner, aoe_logs_m)
-	logs_m.append_array(aoe_logs_m)
+		if not player.jiedu_by.is_empty():
+			extra.append(_single_hit(winner,player,1.0))
+	_process_hit_effects(winner,extra)
+	hits.append_array(extra)
 	if magic_target:
-		magic_used.emit(winner.player_id, magic_target.player_id)
-	# 通用收尾：标记伤害/信号/记录
-	_finalize_shisui_use(winner, skill, logs_m, true)
+		magic_used.emit(winner.player_id,magic_target.player_id)
+	_finish_skill_hits(winner,skill,hits,true)
 
 ## ── 辅助：封装多段伤害日志的最终处理（标记伤害/信号/记录） ───────────────
-func _finalize_shisui_use(winner: PlayerState, skill: SkillData, logs: Array[Dictionary], hits_processed := false) -> void:
+func _finish_skill_hits(winner: PlayerState, skill: SkillData, logs: Array[Dictionary], hits_processed := false) -> void:
 	# 补全 skill_name（多段伤害路径可能在构造 logs 时遗漏）
 	var sn: String = skill.skill_name if skill else ""
 	for entry in logs:
 		if not entry.has("skill_name") and sn != "":
 			entry["skill_name"] = sn
-	for entry in logs:
-		if entry.get("effect_type", -1) == SkillEffect.EffectType.DAMAGE \
-		or entry.get("effect_type", -1) == SkillEffect.EffectType.TRUE_DAMAGE \
-		or entry.get("effect_type", -1) == SkillEffect.EffectType.PIERCE_DAMAGE:
-			var res: Dictionary = entry.get("result", {})
-			if res.get("damage_dealt", 0) > 0:
-				winner.dealt_damage_this_round = true
-				break
-	for entry in logs:
-		_emit_effect_signals(entry)
-	skill_applied.emit(logs)
+	_mark_direct_damage(winner,logs)
+	_publish_hits(logs)
 	player_charged.emit(winner.player_id, winner.energy)
 	_record_action(winner, skill, logs)
 	if not hits_processed:
@@ -2258,21 +2165,10 @@ func _resolve_hiroari(targets: Array[PlayerState], player: PlayerState, skill: S
 		if not target:
 			break
 		resolved.append(target.player_id)
-		var e := SkillEffect.new()
-		e.effect_type = SkillEffect.EffectType.DAMAGE
-		e.value = 2.0
-		e.target = SkillEffect.EffectTarget.ENEMY_SINGLE
-		var res := RoundResolver.apply_effect_standalone(e, player, target, _distance_system)
-		logs.append({
-			"attacker_id": player.player_id,
-			"target_id":   target.player_id,
-			"effect_type": SkillEffect.EffectType.DAMAGE,
-			"value":       2.0,
-			"result":      res,
-		})
+		logs.append(_single_hit(player,target,2.0))
 	hiroari_used.emit(player.player_id, resolved)
 	# 最终处理（标记伤害/信号/记录）
-	_finalize_shisui_use(player,skill,logs)
+	_finish_skill_hits(player,skill,logs)
 	# 进入淘汰检测（日影舞为异步回调，需手动推进阶段）
 	_enter_phase(GamePhase.ELIMINATION)
 
@@ -2719,14 +2615,19 @@ func _record_round_snapshot(result: Dictionary) -> void:
 	for player in _players:
 		if player.is_alive:
 			snap.gestures[player.player_id] = player.current_gesture
+	_save_round_snapshot(snap,result)
+
+func _save_round_snapshot(snap: RoundSnapshot, result: Dictionary) -> void:
 	snap.winners.assign(result.get("winners", []))
-	if not result.get("is_draw", false):
+	snap.is_draw = result.get("is_draw", false)
+	if not snap.is_draw:
 		for id in snap.gestures:
 			if not snap.winners.has(int(id)):
 				snap.losers.append(int(id))
-	snap.is_draw = result.get("is_draw", false)
 	_capture_player_states(snap)
 	_match_record.round_snapshots.append(snap)
+	if snap.is_tiebreak:
+		_match_record.tiebreak_count += 1
 	_current_snapshot = snap
 
 func _capture_player_states(snap: RoundSnapshot) -> void:
@@ -2758,19 +2659,8 @@ func _flush_pending_ai_gestures() -> void:
 		_enter_phase(GamePhase.RESOLVING)
 
 func submit_gesture(player_id: int, gesture: PlayerState.Gesture) -> void:
-	if _current_phase != GamePhase.GESTURE_INPUT or not _rps_participants.has(player_id):
-		return
-	var player := get_player(player_id)
-	if player == null or not player.is_alive or player.current_gesture != PlayerState.Gesture.NONE:
-		return
-	if gesture not in [PlayerState.Gesture.ROCK, PlayerState.Gesture.SCISSORS, PlayerState.Gesture.PAPER]:
-		return
-	player.current_gesture = gesture
-	gesture_submitted.emit(player_id, gesture)
-	if _all_gestures_submitted():
-		_enter_phase(GamePhase.RESOLVING)
-	elif player.is_human:
-		_flush_pending_ai_gestures()
+	if _current_phase == GamePhase.GESTURE_INPUT and _rps_participants.has(player_id):
+		_submit_hand(player_id,gesture,false)
 
 ## 提交加赛手势：仅在 TIEBREAK_INPUT 阶段有效，仅加赛候选玩家可提交
 func _flush_pending_ai_tiebreak_gestures() -> void:
@@ -2782,25 +2672,28 @@ func _flush_pending_ai_tiebreak_gestures() -> void:
 			var g := _ai_controller.decide_gesture(p)
 			p.current_gesture = g
 			gesture_submitted.emit(p.player_id, g)
-	if _all_tiebreak_gestures_submitted():
+	if _all_gestures_submitted(true):
 		_enter_phase(GamePhase.TIEBREAK_RESOLVING)
 
 func submit_tiebreak_gesture(player_id: int, gesture: PlayerState.Gesture) -> void:
-	if _current_phase != GamePhase.TIEBREAK_INPUT:
-		return
-	if not _tiebreak_candidates.has(player_id):
-		return
+	if _current_phase == GamePhase.TIEBREAK_INPUT and _tiebreak_candidates.has(player_id):
+		_submit_hand(player_id,gesture,true)
+
+func _submit_hand(player_id: int, gesture: PlayerState.Gesture, tiebreak: bool) -> void:
 	var player := get_player(player_id)
 	if player == null or not player.is_alive or player.current_gesture != PlayerState.Gesture.NONE:
 		return
 	if gesture not in [PlayerState.Gesture.ROCK, PlayerState.Gesture.SCISSORS, PlayerState.Gesture.PAPER]:
 		return
 	player.current_gesture = gesture
-	gesture_submitted.emit(player_id, gesture)
-	if _all_tiebreak_gestures_submitted():
-		_enter_phase(GamePhase.TIEBREAK_RESOLVING)
+	gesture_submitted.emit(player_id,gesture)
+	if _all_gestures_submitted(tiebreak):
+		_enter_phase(GamePhase.TIEBREAK_RESOLVING if tiebreak else GamePhase.RESOLVING)
 	elif player.is_human:
-		_flush_pending_ai_tiebreak_gestures()
+		if tiebreak:
+			_flush_pending_ai_tiebreak_gestures()
+		else:
+			_flush_pending_ai_gestures()
 
 ## 提交荣耀释放决策（由UI调用）：人类泉奈在准备阶段选择是否释放荣耀
 func submit_glory_decision(player_id: int, use_glory: bool) -> void:
@@ -3037,7 +2930,7 @@ func _resolve_forge(forge_targets: Array[PlayerState], caster: PlayerState, targ
 		"日影舞","宇智波流·日晕舞":
 			var dance := free_skill.rule_name() == "日影舞"
 			var logs := RoundResolver.apply_multi_hit_damage(target,victim,2 if dance else 1,4 if dance else 3,_distance_system,0,free_skill.skill_name)
-			_finalize_shisui_use(target,free_skill,logs)
+			_finish_skill_hits(target,free_skill,logs)
 		"须佐能乎·斩","须佐能乎·螺旋","须佐能乎·九十九","魔法":
 			_resolve_special_attack(target,free_skill,victim,attack_target_id)
 		_:
@@ -3163,18 +3056,7 @@ func _process_herta_passives(winner: PlayerState, logs: Array[Dictionary], hp_be
 				continue
 			aoe_hp_before[p.player_id] = p.hp
 			aoe_target_ids.append(p.player_id)
-			var e := SkillEffect.new()
-			e.effect_type = SkillEffect.EffectType.DAMAGE
-			e.value = 1.0
-			e.target = SkillEffect.EffectTarget.ENEMY_SINGLE
-			var res := RoundResolver.apply_effect_standalone(e, winner, p, _distance_system)
-			aoe_logs.append({
-				"attacker_id": winner.player_id,
-				"target_id":   p.player_id,
-				"effect_type": SkillEffect.EffectType.DAMAGE,
-				"value":       1.0,
-				"result":      res,
-			})
+			aoe_logs.append(_single_hit(winner,p,1.0))
 		if aoe_target_ids.size() > 0:
 			herta_diamond_triggered.emit(winner.player_id, aoe_target_ids)
 		# 连锁：AOE伤害继续触发 genjutsu + 砖石（每玩家每链至多一次）
@@ -3576,9 +3458,7 @@ func _check_phantom_dodge_intercept(attacker: PlayerState, skill: SkillData, tar
 	var has_damage_effect := false
 	for effect in skill.effects:
 		if effect.target == SkillEffect.EffectTarget.ENEMY_SINGLE or effect.target == SkillEffect.EffectTarget.ENEMY_ALL:
-			if effect.effect_type == SkillEffect.EffectType.DAMAGE \
-			or effect.effect_type == SkillEffect.EffectType.TRUE_DAMAGE \
-			or effect.effect_type == SkillEffect.EffectType.PIERCE_DAMAGE:
+			if effect.effect_type in DIRECT_DAMAGE:
 				has_damage_effect = true
 				break
 	if not has_damage_effect:
@@ -3722,9 +3602,7 @@ func _perform_rasengan_counter(minato: PlayerState, attacker: PlayerState) -> vo
 		rasengan = load("res://resources/characters/skills/螺旋丸.tres") as SkillData
 	if rasengan:
 		var counter_logs := RoundResolver.apply_effects(minato, rasengan, [attacker], _distance_system)
-		for entry in counter_logs:
-			_emit_effect_signals(entry)
-		skill_applied.emit(counter_logs)
+		_publish_hits(counter_logs)
 		_match_record.record_effects(minato.player_id,counter_logs)
 		_process_hit_effects(minato,counter_logs)
 

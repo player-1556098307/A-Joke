@@ -190,9 +190,7 @@ func _clear(box: Node) -> void:
 		child.queue_free()
 
 func _line(text: String, color := S.MIST, points := 14) -> Label:
-	var label := S.label(_list,text,points,color,600)
-	label.clip_text=false
-	label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	var label := S.wrapped_label(_list,text,points,color,600)
 	label.custom_minimum_size.y = 24
 	return label
 
@@ -397,9 +395,7 @@ func _skill_entry(item: SkillUseLog) -> void:
 	if item.total_damage>0:
 		headline += "    ·    "+_num(item.total_damage)+" 伤害"
 	S.label(words,headline,14,S.IVORY,700).custom_minimum_size.y = 22
-	var desc := S.label(words,"、".join(item.target_names)+"    "+item.effects_summary,13,S.MIST)
-	desc.clip_text = false
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	S.wrapped_label(words,"、".join(item.target_names)+"    "+item.effects_summary,13,S.MIST)
 
 func _leave(dest: String) -> void:
 	if SceneManager.last_game_config.get("is_network",false):

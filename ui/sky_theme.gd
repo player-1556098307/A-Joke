@@ -56,7 +56,7 @@ static func inset(kind: int, padding: int) -> StyleBox:
 	box.set_content_margin_all(padding)
 	return box
 
-## 只在菜单和设置内补足缺少的手柄映射，不覆盖项目已有的绑定。
+## 在菜单、设置和选人场景内补足缺少的手柄映射，不覆盖项目已有的绑定。
 static func menu_gamepad(owner: Control) -> void:
 	var added := {}
 	for action in ["ui_accept","ui_cancel"]:
@@ -114,6 +114,12 @@ static func label(parent: Node, text: String, points := 15, color := IVORY, weig
 	parent.add_child(l)
 	return l
 
+static func wrapped_label(parent: Node, text: String, points: int, color: Color, weight := 500) -> Label:
+	var line := label(parent,text,points,color,weight)
+	line.clip_text = false
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	return line
+
 static func style_button(b: Button, primary := false, points := 15, radius := 7) -> void:
 	var style := Plate.Kind.GOLD if primary else Plate.Kind.GLASS
 	if b.text in ["+","−","–","-"]:
@@ -144,6 +150,11 @@ static func button_surface(b: Button, kind: int, active := false, points := 15) 
 		b.set_meta("press_animation",true)
 		b.button_down.connect(_press.bind(b,true))
 		b.button_up.connect(_press.bind(b,false))
+
+static func clear_button_surface(button: Button) -> void:
+	var empty := StyleBoxEmpty.new()
+	for key in ["normal","hover","pressed","hover_pressed","disabled","focus"]:
+		button.add_theme_stylebox_override(key,empty)
 
 static func custom_caption(b: Button) -> void:
 	b.accessibility_name = b.text

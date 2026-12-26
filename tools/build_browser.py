@@ -17,13 +17,18 @@ out = root / "builds" / "A-Joke-Browser"
 cache.mkdir(exist_ok=True, parents=True)
 out.mkdir(exist_ok=True, parents=True)
 catalog = cache / "catalog.json"
-if not catalog.exists() or any(p.stat().st_mtime > catalog.stat().st_mtime
-                               for d in ("data", "resources", "ui", "tools/browser_catalog.gd")
+meshes = [cache/"garden.bin",cache/"sanctum.bin",cache/"motion.bin"]
+if not catalog.exists() or not all(p.exists() for p in meshes) or any(p.stat().st_mtime > catalog.stat().st_mtime
+                               for d in ("data", "resources", "ui", "tools/browser_catalog.gd", "tools/court_mesh.gd", "tools/court_motion.gd",
+                                         "core/sfx_manager.gd", "core/soundscape.gd")
                                for p in ([root/d] if d.endswith(".gd") else (root/d).rglob("*"))
-                               if p.suffix in (".gd", ".tres")):
+                               if p.suffix in (".gd", ".tres") or p.name=="battle_status.json"):
     subprocess.run([args.godot, "--headless", "--path", args.project, "--log-file",
                     cache/"catalog.log", "--quit-after", "30", "res://tools/browser_catalog.tscn",
-                    "--", catalog], check=True)
+                    "--", catalog, cache], check=True)
+for mesh in meshes:
+    shutil.copyfile(mesh, out/mesh.name)
+shutil.copyfile(root/"assets/sky/court/sigils.svg",out/"sigils.svg")
 data = json.loads(catalog.read_text("utf8"))
 jobs = {}
 
@@ -38,6 +43,8 @@ def image(path, name, width, quality=80):
 
 
 sky = root/"assets/sky"
+for key, width in [("slate",1024),("peaks",1920),("cloud",1280),("maple",1024)]:
+    image(sky/"court"/(key+".png"),"court-"+key,width,90)
 for src, name, width in [("atlas_land","sky",1152), ("nexus_icon","icon",96), ("tower_entry","tower",1152),
                          ("interface/celestial_title","title",576), ("interface/celestial_seals","seals",280),
                          ("interface/eclipse_hands","palms",448), ("gesture_icons","hands",624),
@@ -46,20 +53,30 @@ for src, name, width in [("atlas_land","sky",1152), ("nexus_icon","icon",96), ("
     image(sky/(src+".png"),name,width)
 for folder, width in [("heroes",928),("cast",928),("profiles",780),("stages",1280),("arts",768)]:
     for f in (sky/folder).glob("*.png"):
+        if f.stem in ("grail_skills", "winter_skills", "cel_lifts", "spire_chasm", "wind_gorge"):
+            continue
         if folder == "arts" and not (f.stem.endswith("_skills") or f.stem.startswith("cel_")):
             continue
+        if folder == "stages" and (f.parent/"four"/f.name).exists():
+            continue
         image(f, f.stem, width)
+    if folder in ("stages", "heroes"):
+        for f in (sky/folder/"four").glob("*.png"):
+            image(f, f.stem, width)
 for key, entry in [*data["heroes"].items(), *((v["id"],v) for v in data["enemies"].values())]:
     path = entry.pop("portrait")
     if path:
         image(path.removeprefix("res://"), "face-"+key, 208)
 for src in (root/"assets/audio/sfx").glob("*.wav"):
     if src.stem != "clockwork":
-        convert(src, out/(src.stem+".mp3"), "-ar","24000","-ac","1","-b:a","64k")
+        convert(src, out/(src.stem+".mp3"), "-ar","32000","-ac","1","-b:a","80k")
 for src in (root/"assets/audio/score").glob("*.ogg"):
     if src.stem != "dusk":
-        convert(src, out/(src.stem+".mp3"), "-ar","24000","-ac","1","-b:a","64k")
-convert(root/"assets/audio/bgm/zeus_phase2_bgm.mp3",out/"zeus.mp3","-ar","24000","-ac","1","-b:a","56k")
+        convert(src, out/(src.stem+".mp3"), "-ar","48000","-ac","2","-b:a","160k")
+data["lines"] = []
+for src in sorted((root/"assets/audio/voice").glob("*.ogg")):
+    data["lines"].append(src.stem)
+    convert(src, out/("vo_"+src.stem+".mp3"), "-ar","32000","-ac","1","-b:a","80k")
 
 
 def encode(item):
@@ -75,6 +92,6 @@ for f in (root/"browser").glob("*"):
     if f.suffix in (".html",".css",".js"):
         shutil.copyfile(f, out/f.name)
 for f in out.iterdir():
-    if f.suffix in (".js",".css",".html",".json"):
+    if f.suffix in (".js",".css",".html",".json",".bin",".svg"):
         (out/(f.name+".gz")).write_bytes(gzip.compress(f.read_bytes(),mtime=0))
 print(out)

@@ -2,6 +2,7 @@
 extends Control
 
 const S = preload("res://ui/sky_theme.gd")
+const C = preload("res://ui/menu/selection_style.gd")
 const GRADE_ORDER := { "S": 0, "A": 1, "B": 2, "C": 3 }
 const GRADES := ["","S","A","B","C"]
 const MODE_HUMAN := 0
@@ -47,6 +48,7 @@ var _toast: Label
 var _toast_seq: int = 0
 
 func _ready() -> void:
+	S.menu_gamepad(self)
 	for data in Characters.LIST:
 		_char_ids.append(data.get("id", ""))
 		var res := load(data.get("res_path", "")) as CharacterData
@@ -59,6 +61,8 @@ func _ready() -> void:
 	_build_ui()
 	_selections[0] = 0  # 玩家槽位默认选第一个角色
 	_refresh_all()
+	if not OS.has_feature("mobile"):
+		_filters.get_child(0).grab_focus()
 	S.reveal(_field)
 	S.reveal(_start_btn,.22,.04)
 	RoomManager.lobby_sync_received.connect(_on_net_lobby_sync)
@@ -80,7 +84,8 @@ func _exit_tree() -> void:
 func _build_ui() -> void:
 	_saved = _checkpoint.load_run()
 	SceneManager.tower_death_count = maxi(SceneManager.tower_death_count,_checkpoint.deaths)
-	S.backdrop(self,"res://assets/sky/tower_entry.png",Color("#9c8ca2"))
+	var stage := C.backdrop(self)
+	stage.below_header()
 	_back = S.button(self,"← 返回")
 	_back.name = "Back"
 	_back.z_index = 100
@@ -103,13 +108,9 @@ func _build_ui() -> void:
 	_start_btn = S.button(self,"开始闯关",true)
 	_start_btn.name = "Start"
 	_start_btn.pressed.connect(_on_start)
-	_field = S.frame(self)
+	_field = C.field(self)
 	_field.add_child(_filters)
-	_filters.add_theme_constant_override("separation",6)
-	for g in GRADES:
-		var b := S.button(_filters,"全部" if g=="" else g+" 级",g=="",14)
-		b.size_flags_horizontal = SIZE_EXPAND_FILL
-		b.pressed.connect(_set_grade_filter.bind(g))
+	C.grade_bar(_filters,GRADES,_set_grade_filter)
 	_roster.name = "CharacterList"
 	_field.add_child(_roster)
 	_card_chars = _sorted_characters()
@@ -120,6 +121,7 @@ func _build_ui() -> void:
 		_card_buttons.append(b)
 		_card_sel_badges.append(b.marker)
 	add_child(_preview)
+	_preview._gallery.visibility_changed.connect(stage.frame_art.bind(_preview._gallery))
 	_name_label = _preview._name
 	_hint = S.caption(self,"")
 	for i in 3:
@@ -148,7 +150,7 @@ func _layout() -> void:
 	var y := r.position.y
 	var right := r.end.x
 	var h := r.size.y-141
-	var w := clampf(r.size.x*.49,356,660)
+	var w := r.size.x*.35
 	S.place(_back,x,y,72,42)
 	S.place(_title,x+90,y,r.size.x-587,42)
 	S.place(_start_btn,right-157,y,157,42)
@@ -159,8 +161,8 @@ func _layout() -> void:
 	S.place(_leave_btn,right-277,y,110,42)
 	S.place(_code_btn,right-544,y,258,42)
 	S.place(_field,x,y+53,w,h)
-	S.place(_filters,12,10,w-24,37)
-	S.place(_roster,12,56,w-24,h-66)
+	S.place(_filters,0,0,w,44)
+	S.place(_roster,0,51,w,h-51)
 	S.place(_preview,x+w+12,y+53,r.size.x-w-12,h)
 	S.place(_hint,x,r.end.y-82,r.size.x,27)
 	_layout_seats(r)
@@ -179,8 +181,7 @@ func _layout_seats(r: Rect2) -> void:
 
 func _set_grade_filter(grade: String) -> void:
 	_roster.filter(grade,_card_chars,false)
-	for i in GRADES.size():
-		S.tab(_filters.get_child(i),grade==GRADES[i],15)
+	C.grade_filter(_filters,GRADES,grade,_card_chars)
 
 func _back_to_hub() -> void:
 	_cancel_pending_join()
@@ -227,11 +228,11 @@ func _choices(body: VBoxContainer, title: String, action: Callable) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
 		if is_instance_valid(_dialog):
 			_dialog.queue_free()
-		else:
+		elif not _preview.close_art():
 			_back_to_hub()
-		get_viewport().set_input_as_handled()
 
 func _in_net() -> bool:
 	return not _net_room.is_empty()
@@ -317,6 +318,7 @@ func _cancel_pending_join() -> void:
 	NetworkManager.disconnect_from_game()
 
 func _on_net_connect_failed(reason: String) -> void:
+	SFXManager.play("reject")
 	_cancel_pending_join()
 	_toast_msg(reason)
 
@@ -343,6 +345,7 @@ func _leave_net_room() -> void:
 func _on_net_lobby_sync(data: Dictionary) -> void:
 	if not _net_joining and not _in_net():
 		return
+	if _net_joining: SFXManager.play("lock")
 	_net_joining = false
 	if data.get("mode","tower") != "tower":
 		SceneManager.last_game_config = {"room":data,"is_network":true,"player_name":_local_name}
@@ -353,11 +356,13 @@ func _on_net_lobby_sync(data: Dictionary) -> void:
 	_refresh_all()
 
 func _on_net_join_failed(reason: String) -> void:
+	SFXManager.play("reject")
 	_net_joining = false
 	_toast_msg(reason)
 
 func _on_net_server_lost() -> void:
 	if _in_net() or _net_joining:
+		SFXManager.play("reject")
 		_cancel_pending_join()
 		_leave_net_room()
 		_toast_msg("与服务器的连接已断开")

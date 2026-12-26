@@ -95,52 +95,31 @@ static func apply_effects(
 				parrying[defender.player_id] = true
 
 	for effect in skill.effects:
-		match effect.target:
-			SkillEffect.EffectTarget.SELF:
-				var res := _apply_single_effect(effect, attacker, attacker, distance_system, skill.bonus_if_paralyzed)
-				logs.append({
-					"attacker_id": attacker.player_id,
-					"target_id":   attacker.player_id,
-					"skill_name":  skill.skill_name,
-					"effect_type": effect.effect_type,
-					"value":       effect.value,
-					"result":      res
-				})
-
-			SkillEffect.EffectTarget.ENEMY_SINGLE, SkillEffect.EffectTarget.ENEMY_ALL, SkillEffect.EffectTarget.ALLY_OR_SELF:
-				for tgt in targets:
-					# ALLY_OR_SELF 指定自己时距离=0，跳过距离校验（自身施加辅助效果）
-					var in_range := false
-					if effect.target == SkillEffect.EffectTarget.ALLY_OR_SELF and tgt.player_id == attacker.player_id:
-						in_range = true
-					else:
-						var dist := distance_system.get_distance(attacker.player_id, tgt.player_id)
-						in_range = dist >= skill.min_range and dist <= skill.max_range
-					if in_range:
-						var res := _apply_single_effect(effect, attacker, tgt, distance_system, skill.bonus_if_paralyzed, parrying.has(tgt.player_id), skill.skill_name)
-						logs.append({
-							"attacker_id": attacker.player_id,
-							"target_id":   tgt.player_id,
-							"skill_name":  skill.skill_name,
-							"effect_type": effect.effect_type,
-							"value":       effect.value,
-							"result":      res
-						})
-
-			SkillEffect.EffectTarget.ENEMY_SPLASH:
-				# 溵射目标由 game_manager 按 splash_range 预计算，此处直接应用
-				for tgt in splash_targets:
-					var res := _apply_single_effect(effect, attacker, tgt, distance_system, skill.bonus_if_paralyzed, parrying.has(tgt.player_id), skill.skill_name)
-					logs.append({
-						"attacker_id": attacker.player_id,
-						"target_id":   tgt.player_id,
-						"skill_name":  skill.skill_name,
-						"effect_type": effect.effect_type,
-						"value":       effect.value,
-						"result":      res
-					})
-
+		if effect.target == SkillEffect.EffectTarget.SELF:
+			var own := _apply_single_effect(effect,attacker,attacker,distance_system,skill.bonus_if_paralyzed)
+			logs.append(_effect_log(attacker,attacker,skill.skill_name,effect,own))
+			continue
+		var splash := effect.target == SkillEffect.EffectTarget.ENEMY_SPLASH
+		if not splash and effect.target not in [
+			SkillEffect.EffectTarget.ENEMY_SINGLE, SkillEffect.EffectTarget.ENEMY_ALL, SkillEffect.EffectTarget.ALLY_OR_SELF]:
+			continue
+		var recipients := splash_targets if splash else targets
+		for target in recipients:
+			# 溅射范围已预先计算；对自己施放增益时也不检查距离。
+			var same_seat := effect.target == SkillEffect.EffectTarget.ALLY_OR_SELF and target.player_id == attacker.player_id
+			if not splash and not same_seat and not ActionRules.in_range(attacker,skill,target,distance_system):
+				continue
+			var result := _apply_single_effect(effect,attacker,target,distance_system,
+				skill.bonus_if_paralyzed,parrying.has(target.player_id),skill.skill_name)
+			logs.append(_effect_log(attacker,target,skill.skill_name,effect,result))
 	return logs
+
+static func _effect_log(actor: PlayerState, target: PlayerState, title: String,
+		effect: SkillEffect, result: Dictionary) -> Dictionary:
+	return {
+		"attacker_id": actor.player_id, "target_id": target.player_id, "skill_name": title,
+		"effect_type": effect.effect_type, "value": effect.value, "result": result
+	}
 
 ## ── 希耶尔被动辅助方法 ────────────────────────────────────────────────────────
 
@@ -229,6 +208,15 @@ static func apply_effect_standalone(
 	p_skill_name: String = ""
 ) -> Dictionary:
 	return _apply_single_effect(effect, attacker, target, distance_system, bonus_if_paralyzed, has_damage and can_counter(target), p_skill_name)
+
+static func _control_block(target: PlayerState, parry: bool, key: String, turns: int) -> Dictionary:
+	if target.invincible_turns > 0 or target.nine_tails_invincible:
+		return {key: turns, "counter_immune": true, "invincible": true}
+	if target.bati_active:
+		return {key: turns, "counter_immune": true, "bati": true}
+	if is_strategist(target) or parry:
+		return {key: turns, "counter_immune": true}
+	return {}
 
 ## 应用单个技能效果到目标，处理伤害吸收链：无敌 → 防反 → 影分身 → 无限盾 → 数值盾 → HP
 ## parry_blocks_control 仅在本次技能内有效，不影响下一次攻击。
@@ -501,18 +489,9 @@ static func _apply_single_effect(
 			return { "damage_dealt": total_dmg, "damage_blocked": 0.0, "remaining_hp": target.hp, "rounds": rounds, "win_count": win_count, "lose_count": int(effect.value) - win_count, "total_heal": total_heal, "instant_kill": instant_kill }
 
 		SkillEffect.EffectType.PARALYZE, SkillEffect.EffectType.ZEUS_JUDGEMENT:
-			# 无敌状态：免疫控制
-			if target.invincible_turns > 0 or target.nine_tails_invincible:
-				return { "turns": target.paralyze_turns, "counter_immune": true, "invincible": true }
-			# 霸体（慈悲尖塔祝福）：免疫一切控制效果
-			if target.bati_active:
-				return { "turns": target.paralyze_turns, "counter_immune": true, "bati": true }
-			# 谋略（司马懿）：免疫判定效果
-			if is_strategist(target):
-				return { "turns": target.paralyze_turns, "counter_immune": true }
-			# 防反状态：只免疫伴随伤害的攻击的控制效果；纯控制技能（明神门等无伤害）正常生效
-			if parry_blocks_control:
-				return { "turns": target.paralyze_turns, "counter_immune": true }
+			var blocked := _control_block(target,parry_blocks_control,"turns",target.paralyze_turns)
+			if not blocked.is_empty():
+				return blocked
 			if effect.effect_type == SkillEffect.EffectType.ZEUS_JUDGEMENT:
 				target.paralyze_turns = int(effect.value)
 			else:
@@ -520,34 +499,16 @@ static func _apply_single_effect(
 			return { "turns": target.paralyze_turns }
 
 		SkillEffect.EffectType.DISABLE_SKILL:
-			# 无敌状态：免疫控制
-			if target.invincible_turns > 0 or target.nine_tails_invincible:
-				return { "disabled_turns": target.skill_disabled_turns, "counter_immune": true, "invincible": true }
-			# 霸体（慈悲尖塔祝福）：免疫一切控制效果
-			if target.bati_active:
-				return { "disabled_turns": target.skill_disabled_turns, "counter_immune": true, "bati": true }
-			# 谋略（司马懿）：免疫判定效果
-			if is_strategist(target):
-				return { "disabled_turns": target.skill_disabled_turns, "counter_immune": true }
-			# 防反状态：只免疫伴随伤害的攻击效果；纯控制技能正常生效
-			if parry_blocks_control:
-				return { "disabled_turns": target.skill_disabled_turns, "counter_immune": true }
+			var blocked := _control_block(target,parry_blocks_control,"disabled_turns",target.skill_disabled_turns)
+			if not blocked.is_empty():
+				return blocked
 			target.skill_disabled_turns += effect.value
 			return { "disabled_turns": target.skill_disabled_turns }
 
 		SkillEffect.EffectType.KNOCKDOWN:
-			# 无敌状态：免疫控制
-			if target.invincible_turns > 0 or target.nine_tails_invincible:
-				return { "knockdown_turns": target.knockdown_turns, "counter_immune": true, "invincible": true }
-			# 霸体（慈悲尖塔祝福）：免疫一切控制效果
-			if target.bati_active:
-				return { "knockdown_turns": target.knockdown_turns, "counter_immune": true, "bati": true }
-			# 谋略（司马懿）：免疫判定效果
-			if is_strategist(target):
-				return { "knockdown_turns": target.knockdown_turns, "counter_immune": true }
-			# 防反状态：只免疫伴随伤害的攻击的控制效果；纯控制技能正常生效
-			if parry_blocks_control:
-				return { "knockdown_turns": target.knockdown_turns, "counter_immune": true }
+			var blocked := _control_block(target,parry_blocks_control,"knockdown_turns",target.knockdown_turns)
+			if not blocked.is_empty():
+				return blocked
 			target.knockdown_turns += int(effect.value)
 			target.knockdown_applied_this_round = true
 			return { "knockdown_turns": target.knockdown_turns }
@@ -714,14 +675,7 @@ static func apply_multi_hit_damage(
 		e.value = damage_per_hit
 		e.target = SkillEffect.EffectTarget.ENEMY_SINGLE
 		var res := _apply_single_effect(e, attacker, target, distance_system)
-		logs.append({
-			"attacker_id": attacker.player_id,
-			"target_id":   target.player_id,
-			"skill_name":  skill_name,
-			"effect_type": SkillEffect.EffectType.DAMAGE,
-			"value":       damage_per_hit,
-			"result":      res,
-		})
+		logs.append(_effect_log(attacker,target,skill_name,e,res))
 		# 到达预选中断点：中断剩余段（此时止水可在最后一段出伤前立即释放九十九）
 		if break_after > 0 and i + 1 >= break_after:
 			break

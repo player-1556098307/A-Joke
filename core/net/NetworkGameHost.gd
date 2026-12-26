@@ -52,62 +52,63 @@ func _connect_signals() -> void:
 	_game_manager.odd_even_submitted.connect(_on_gesture_submitted)
 	_game_manager.round_resolved.connect(_on_round_resolved)
 	_game_manager.skill_applied.connect(_on_skill_applied)
-	_game_manager.player_paralyzed.connect(_on_player_paralyzed_broadcast)
-	_game_manager.player_knocked_down.connect(_on_player_knocked_down_broadcast)
+	_game_manager.player_paralyzed.connect(_status_cleared.bind("paralyze"))
+	_game_manager.player_knocked_down.connect(_status_cleared.bind("knockdown"))
 	_game_manager.player_charged.connect(_on_player_charged)
 	_game_manager.energy_gathered.connect(func(pid: int, amount: int):
-		_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,{"type":"gather","player_id":pid,"amount":amount},_spectator_peers))
-	_game_manager.player_eliminated.connect(_on_player_eliminated)
+		_broadcast_action({"type":"gather","player_id":pid,"amount":amount}))
+	_game_manager.player_eliminated.connect(_player_event.bind("eliminated"))
 	_game_manager.game_over.connect(_on_game_over)
 	_game_manager.skill_unlocked.connect(_on_skill_unlocked)
 	_game_manager.delayed_damage_triggered.connect(_on_delayed_damage)
 	_game_manager.distance_changed.connect(_on_distance_changed)
-	_game_manager.tiebreak_resolved.connect(_on_tiebreak_resolved)
+	_game_manager.tiebreak_resolved.connect(_player_event.bind("tiebreak_winner"))
 	_game_manager.bell_gained.connect(_on_bell_gained)
-	_game_manager.counter_stance_entered.connect(_on_counter_stance_entered)
+	_game_manager.counter_stance_entered.connect(_player_event.bind("counter_stance"))
 	_game_manager.counter_stance_triggered.connect(_on_counter_stance_triggered)
-	_game_manager.counter_stance_ended.connect(_on_counter_stance_ended)
-	_game_manager.skill_disabled.connect(_on_skill_disabled_broadcast)
-	_game_manager.player_invincible.connect(_on_player_invincible)
-	_game_manager.player_burning.connect(_on_player_burning)
-	_game_manager.player_berserker.connect(_on_player_berserker)
+	_game_manager.counter_stance_ended.connect(_player_event.bind("counter_ended"))
+	_game_manager.skill_disabled.connect(_timed_event.bind("skill_disabled"))
+	_game_manager.player_invincible.connect(_timed_event.bind("invincible"))
+	_game_manager.player_burning.connect(_player_event.bind("burning"))
+	_game_manager.player_berserker.connect(_player_event.bind("berserker"))
 	_game_manager.gate_changed.connect(_on_gate_changed)
-	_game_manager.eighth_gate_opened.connect(_on_eighth_gate_opened)
-	_game_manager.skill_lost.connect(_on_skill_lost)
+	_game_manager.eighth_gate_opened.connect(_player_event.bind("eighth_gate"))
+	_game_manager.skill_lost.connect(_skill_event.bind("skill_lost"))
 	_game_manager.burn_damage_triggered.connect(_on_burn_damage_triggered)
 	_game_manager.hp_payment_made.connect(_on_hp_payment_made)
 	_game_manager.ftg_marks_changed.connect(_on_ftg_marks_changed)
 	_game_manager.ftg_mark_applied.connect(_on_ftg_mark_applied)
 	_game_manager.jiedu_applied.connect(func(target_id, attacker_id):
-		_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-			{"type":"jiedu_applied","target_id":target_id,"attacker_id":attacker_id},_spectator_peers))
-	_game_manager.ftg_mark_removed.connect(_on_ftg_mark_removed)
+		_broadcast_action({"type":"jiedu_applied","target_id":target_id,"attacker_id":attacker_id}))
+	_game_manager.ftg_mark_removed.connect(_player_event.bind("ftg_mark_removed"))
 	_game_manager.ftg_swap_triggered.connect(_on_ftg_swap_triggered)
 	_game_manager.ftg_dodge_triggered.connect(_on_ftg_dodge_triggered)
 	_game_manager.nine_tails_stage_changed.connect(_on_nine_tails_stage_changed)
-	_game_manager.nine_tails_invincible_started.connect(_on_nine_tails_invincible_started)
-	_game_manager.nine_tails_invincible_ended.connect(_on_nine_tails_invincible_ended)
+	_game_manager.nine_tails_invincible_started.connect(_player_event.bind("nine_tails_invincible_started"))
+	_game_manager.nine_tails_invincible_ended.connect(_player_event.bind("nine_tails_invincible_ended"))
 	_game_manager.nine_tails_attack.connect(_on_nine_tails_attack)
 	# ── 卫宫信号 ──
 	_game_manager.project_skill_made.connect(_on_project_skill_made)
 	_game_manager.binding_field_started.connect(_on_binding_field_started)
-	_game_manager.binding_field_ended.connect(_on_binding_field_ended)
-	_game_manager.projected_skill_gained.connect(_on_projected_skill_gained)
-	_game_manager.projected_skill_lost.connect(_on_projected_skill_lost)
+	_game_manager.binding_field_ended.connect(_player_event.bind("binding_field_ended"))
+	_game_manager.projected_skill_gained.connect(_skill_event.bind("projected_skill_gained"))
+	_game_manager.projected_skill_lost.connect(_skill_event.bind("projected_skill_lost"))
 	# ── 新止水（天劫）信号 ──
 	_game_manager.phantom_changed.connect(_on_phantom_changed)
+	_game_manager.phantom_dodge_triggered.connect(func(pid:int,attacker:int):
+		_broadcast_action({"type":"phantom_evade","player_id":pid,"attacker_id":attacker}))
 	_game_manager.hiroari_used.connect(_on_hiroari_used)
 	_game_manager.backtrack_performed.connect(_on_backtrack_performed)
 	# ── 奥伯龙 / 卡斯特 决策弹窗信号 ──
 	# ── 卡斯特 完成/回退事件广播（客户端日志显示） ──
-	_game_manager.night_curtain_activated.connect(_on_night_curtain)
-	_game_manager.dream_end_used.connect(_on_dream_end_used)
-	_game_manager.lake_blessing_used.connect(_on_lake_blessing_used)
+	_game_manager.night_curtain_activated.connect(_player_event.bind("curtain"))
+	_game_manager.dream_end_used.connect(_targeted_event.bind("dream_end_used"))
+	_game_manager.lake_blessing_used.connect(_targeted_event.bind("lake_blessing_used"))
 	_game_manager.sword_forge_used.connect(_on_sword_forge_used)
-	_game_manager.sword_forge_fallback.connect(_on_sword_forge_fallback)
-	_game_manager.pilgrimage_shield_gained.connect(_on_pilgrimage_shield_gained)
-	_game_manager.sword_forge_unlocked_signal.connect(_on_sword_forge_unlocked)
-	_game_manager.caliburn_used.connect(_on_caliburn_used)
+	_game_manager.sword_forge_fallback.connect(_targeted_event.bind("sword_forge_fallback"))
+	_game_manager.pilgrimage_shield_gained.connect(_player_event.bind("pilgrimage_shield_gained"))
+	_game_manager.sword_forge_unlocked_signal.connect(_player_event.bind("sword_forge_unlocked"))
+	_game_manager.caliburn_used.connect(_targeted_event.bind("caliburn_used"))
 
 # ─────────────────────────────────────────────────────────────
 # 玩家加入/断线
@@ -381,29 +382,31 @@ func _on_round_resolved(result: Dictionary) -> void:
 	_broadcast(NetworkProtocol.SrvOp.GESTURES_REVEALED,
 		{"gestures": gestures, "result": result}, _spectator_peers)
 
+# 所有行动反馈都送到同一组观战席。只合并参数和字段完全相同的转发。
+func _broadcast_action(data: Dictionary) -> void:
+	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT, data, _spectator_peers)
+
+func _player_event(player_id: int, kind: String) -> void:
+	_broadcast_action({"type": kind, "player_id": player_id})
+
+func _skill_event(player_id: int, skill_name: String, kind: String) -> void:
+	_broadcast_action({"type": kind, "player_id": player_id, "skill_name": skill_name})
+
+func _timed_event(player_id: int, turns: int, kind: String) -> void:
+	_broadcast_action({"type": kind, "player_id": player_id, "turns": turns})
+
+func _status_cleared(player_id: int, turns: int, kind: String) -> void:
+	if turns == 0:
+		_timed_event(player_id, turns, kind)
+
+func _targeted_event(caster_id: int, target_id: int, kind: String) -> void:
+	_broadcast_action({"type": kind, "caster_id": caster_id, "target_id": target_id})
+
 func _on_skill_applied(logs: Array[Dictionary]) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "skill", "logs": logs}, _spectator_peers)
-
-func _on_player_paralyzed_broadcast(player_id: int, turns: int) -> void:
-	if turns == 0:
-		_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-			{"type": "paralyze", "player_id": player_id, "turns": 0}, _spectator_peers)
-
-func _on_player_knocked_down_broadcast(player_id: int, turns: int) -> void:
-	if turns == 0:
-		_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-			{"type": "knockdown", "player_id": player_id, "turns": 0}, _spectator_peers)
+	_broadcast_action({"type": "skill", "logs": logs})
 
 func _on_player_charged(player_id: int, new_energy: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "charge", "player_id": player_id, "energy": new_energy},
-		_spectator_peers)
-
-func _on_player_eliminated(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "eliminated", "player_id": player_id},
-		_spectator_peers)
+	_broadcast_action({"type": "charge", "player_id": player_id, "energy": new_energy})
 
 func _on_game_over(winner_id: int, _record) -> void:
 	# 塔模式：game_over 是每层事件，整局结束由 TowerMatchHost 决定并广播
@@ -415,120 +418,57 @@ func _on_game_over(winner_id: int, _record) -> void:
 	finish_run()
 
 func _on_skill_unlocked(player_id: int, skill_name: String) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "skill_unlocked", "player_id": player_id, "skill": skill_name},
-		_spectator_peers)
+	_broadcast_action({"type": "skill_unlocked", "player_id": player_id, "skill": skill_name})
 
 func _on_delayed_damage(player_id: int, damage: float, remaining_hp: float) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "delayed_damage", "player_id": player_id,
-		 "damage": damage, "hp": remaining_hp}, _spectator_peers)
+	_broadcast_action({"type": "delayed_damage", "player_id": player_id,
+		 "damage": damage, "hp": remaining_hp})
 
 func _on_distance_changed(from_id: int, to_id: int, new_distance: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "distance", "from": from_id, "to": to_id, "dist": new_distance},
-		_spectator_peers)
-
-func _on_tiebreak_resolved(winner_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "tiebreak_winner", "player_id": winner_id}, _spectator_peers)
+	_broadcast_action({"type": "distance", "from": from_id, "to": to_id, "dist": new_distance})
 
 func _on_bell_gained(player_id: int, bell_count: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "bell_gained", "player_id": player_id, "bell_count": bell_count},
-		_spectator_peers)
-
-func _on_counter_stance_entered(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "counter_stance", "player_id": player_id}, _spectator_peers)
+	_broadcast_action({"type": "bell_gained", "player_id": player_id, "bell_count": bell_count})
 
 func _on_counter_stance_triggered(target_id: int, attacker_id: int) -> void:
 	var attacker := _game_manager.get_player(attacker_id)
 	var data := {"type":"counter_triggered", "target_id":target_id, "attacker_id":attacker_id}
 	if attacker:
 		data.attacker_hp = attacker.hp
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		data, _spectator_peers)
-
-func _on_counter_stance_ended(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "counter_ended", "player_id": player_id}, _spectator_peers)
-
-func _on_skill_disabled_broadcast(player_id: int, turns: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "skill_disabled", "player_id": player_id, "turns": turns},
-		_spectator_peers)
-
-func _on_player_invincible(player_id: int, turns: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "invincible", "player_id": player_id, "turns": turns}, _spectator_peers)
-
-func _on_player_burning(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "burning", "player_id": player_id}, _spectator_peers)
-
-func _on_player_berserker(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "berserker", "player_id": player_id}, _spectator_peers)
+	_broadcast_action(data)
 
 func _on_gate_changed(player_id: int, gate_count: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "gate_changed", "player_id": player_id, "gate_count": gate_count}, _spectator_peers)
-
-func _on_eighth_gate_opened(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "eighth_gate", "player_id": player_id}, _spectator_peers)
-
-func _on_skill_lost(player_id: int, skill_name: String) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "skill_lost", "player_id": player_id, "skill_name": skill_name}, _spectator_peers)
+	_broadcast_action({"type": "gate_changed", "player_id": player_id, "gate_count": gate_count})
 
 func _on_burn_damage_triggered(player_id: int, damage: float, remaining_hp: float, reason: String) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "burn_damage", "player_id": player_id, "damage": damage, "hp": remaining_hp, "reason": reason}, _spectator_peers)
+	_broadcast_action({"type": "burn_damage",
+		"player_id": player_id, "damage": damage, "hp": remaining_hp, "reason": reason})
 
 ## 血付广播：客户端需同步 HP 扣减与气增加
 func _on_hp_payment_made(player_id: int, hp_paid: float) -> void:
 	var p := _game_manager.get_player(player_id)
 	if p == null:
 		return
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "hp_payment", "player_id": player_id, "hp_paid": hp_paid,
-		 "hp": p.hp, "energy": p.energy}, _spectator_peers)
+	_broadcast_action({"type": "hp_payment", "player_id": player_id, "hp_paid": hp_paid,
+		 "hp": p.hp, "energy": p.energy})
 
 # ── 波风水门信号广播 ──
 
 func _on_ftg_marks_changed(player_id: int, marks: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "ftg_marks_changed", "player_id": player_id, "marks": marks}, _spectator_peers)
+	_broadcast_action({"type": "ftg_marks_changed", "player_id": player_id, "marks": marks})
 
 func _on_ftg_mark_applied(target_id: int, attacker_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "ftg_mark_applied", "target_id": target_id, "attacker_id": attacker_id}, _spectator_peers)
-
-func _on_ftg_mark_removed(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "ftg_mark_removed", "player_id": player_id}, _spectator_peers)
+	_broadcast_action({"type": "ftg_mark_applied", "target_id": target_id, "attacker_id": attacker_id})
 
 func _on_ftg_swap_triggered(swapper_id: int, swapped_id: int, original_target_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "ftg_swap", "swapper_id": swapper_id, "swapped_id": swapped_id, "original_target_id": original_target_id}, _spectator_peers)
+	_broadcast_action({"type": "ftg_swap",
+		"swapper_id": swapper_id, "swapped_id": swapped_id, "original_target_id": original_target_id})
 
 func _on_ftg_dodge_triggered(player_id: int, attacker_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "ftg_dodge", "player_id": player_id, "attacker_id": attacker_id}, _spectator_peers)
+	_broadcast_action({"type": "ftg_dodge", "player_id": player_id, "attacker_id": attacker_id})
 
 func _on_nine_tails_stage_changed(player_id: int, stage: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "nine_tails_stage", "player_id": player_id, "stage": stage}, _spectator_peers)
-
-func _on_nine_tails_invincible_started(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "nine_tails_invincible_started", "player_id": player_id}, _spectator_peers)
-
-func _on_nine_tails_invincible_ended(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "nine_tails_invincible_ended", "player_id": player_id}, _spectator_peers)
+	_broadcast_action({"type": "nine_tails_stage", "player_id": player_id, "stage": stage})
 
 func _on_nine_tails_attack(player_id: int, stage: int, damage: float, target_ids: Array[int]) -> void:
 	var hp_updates: Dictionary = {}
@@ -536,87 +476,37 @@ func _on_nine_tails_attack(player_id: int, stage: int, damage: float, target_ids
 		var tp := _game_manager.get_player(tid)
 		if tp:
 			hp_updates[str(tid)] = tp.hp
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "nine_tails_attack", "player_id": player_id, "stage": stage,
-			 "damage": damage, "target_ids": target_ids, "hp_updates": hp_updates}, _spectator_peers)
+	_broadcast_action({"type": "nine_tails_attack", "player_id": player_id, "stage": stage,
+			 "damage": damage, "target_ids": target_ids, "hp_updates": hp_updates})
 
 ## 幻影数量变化：广播给所有客户端（徽章刷新）
 func _on_phantom_changed(player_id: int, count: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "phantom_changed", "player_id": player_id, "count": count}, _spectator_peers)
+	_broadcast_action({"type": "phantom_changed", "player_id": player_id, "count": count})
 
 ## 日影舞释放：广播给所有客户端（日志/UI）
 func _on_hiroari_used(player_id: int, target_ids: Array[int]) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "hiroari_used", "player_id": player_id, "target_ids": target_ids}, _spectator_peers)
+	_broadcast_action({"type": "hiroari_used", "player_id": player_id, "target_ids": target_ids})
 
 ## 别天神回溯完成：广播给所有客户端（全体状态已恢复）
 ## 回溯恢复的是快照状态，客户端无法用增量 ACTION_RESULT 表达，需全量同步 + 日志通知
 func _on_backtrack_performed(player_id: int, round: int) -> void:
 	# 先发日志通知（UI 显示），再发全量状态同步（恢复客户端状态）
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "backtrack_performed", "player_id": player_id, "round": round}, _spectator_peers)
+	_broadcast_action({"type": "backtrack_performed", "player_id": player_id, "round": round})
 	_broadcast(NetworkProtocol.SrvOp.FULL_STATE_SYNC, build_full_frame(), _spectator_peers)
 
 func _on_project_skill_made(player_id: int, target_id: int, skill_path: String) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "project_skill_made", "player_id": player_id, "target_id": target_id, "skill_path": skill_path},
-		_spectator_peers)
+	_broadcast_action({"type": "project_skill_made",
+		"player_id": player_id, "target_id": target_id, "skill_path": skill_path})
 
 func _on_binding_field_started(player_id: int, turns: int, target_ids: Array[int]) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "binding_field_started", "player_id": player_id, "turns": turns, "target_ids": target_ids},
-		_spectator_peers)
+	_broadcast_action({"type": "binding_field_started",
+		"player_id": player_id, "turns": turns, "target_ids": target_ids})
 
-func _on_binding_field_ended(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "binding_field_ended", "player_id": player_id}, _spectator_peers)
-
-func _on_projected_skill_gained(player_id: int, skill_name: String) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "projected_skill_gained", "player_id": player_id, "skill_name": skill_name},
-		_spectator_peers)
-
-func _on_projected_skill_lost(player_id: int, skill_name: String) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "projected_skill_lost", "player_id": player_id, "skill_name": skill_name},
-		_spectator_peers)
-
-# ── 奥伯龙 / 卡斯特 决策弹窗信号 ──
-
-## 梦之终结目标选择请求：仅发给奥伯龙人类玩家（结束阶段）
 # ── 卡斯特 完成/回退 事件广播（客户端日志显示） ──
 
-func _on_night_curtain(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,{"type":"curtain","player_id":player_id},_spectator_peers)
-
-func _on_dream_end_used(caster_id: int, target_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "dream_end_used", "caster_id": caster_id, "target_id": target_id}, _spectator_peers)
-
-func _on_lake_blessing_used(caster_id: int, target_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "lake_blessing_used", "caster_id": caster_id, "target_id": target_id}, _spectator_peers)
-
 func _on_sword_forge_used(caster_id: int, target_id: int, skill_name: String) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "sword_forge_used", "caster_id": caster_id, "target_id": target_id, "skill_name": skill_name}, _spectator_peers)
-
-func _on_sword_forge_fallback(caster_id: int, target_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "sword_forge_fallback", "caster_id": caster_id, "target_id": target_id}, _spectator_peers)
-
-func _on_pilgrimage_shield_gained(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "pilgrimage_shield_gained", "player_id": player_id}, _spectator_peers)
-
-func _on_sword_forge_unlocked(player_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "sword_forge_unlocked", "player_id": player_id}, _spectator_peers)
-
-func _on_caliburn_used(caster_id: int, target_id: int) -> void:
-	_broadcast(NetworkProtocol.SrvOp.ACTION_RESULT,
-		{"type": "caliburn_used", "caster_id": caster_id, "target_id": target_id}, _spectator_peers)
+	_broadcast_action({"type": "sword_forge_used",
+		"caster_id": caster_id, "target_id": target_id, "skill_name": skill_name})
 
 # ─────────────────────────────────────────────────────────────
 # 广播工具

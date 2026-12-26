@@ -18,6 +18,10 @@ func settle() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+func system_back() -> void:
+	get_window().go_back_requested.emit()
+	await settle()
+
 func click(pos: Vector2, code: MouseButton = MOUSE_BUTTON_LEFT) -> void:
 	var hover := InputEventMouseMotion.new()
 	hover.position = pos
@@ -93,7 +97,8 @@ func check_marks_and_dodge() -> void:
 		"能区分身上两类标记、施加者和水门自己的库存")
 	await click(card.global_position+card.status_box.end-Vector2(4,7))
 	check(ui._tooltip_fixed and "+1" in card.state.text,"点按状态条的 +1 也可展开完整列表")
-	ui._hide_skill_tooltip()
+	await system_back()
+	check(not ui._tooltip_fixed and attacker.ftg_marked_by == [0] and attacker.jiedu_by == [1],"系统返回关闭详情并保留两类标记")
 	for i in 4:
 		gm.submit_gesture(i,PlayerState.Gesture.ROCK if i==3 else PlayerState.Gesture.SCISSORS)
 	gm._resolve_timer.stop()
@@ -118,8 +123,10 @@ func _ready() -> void:
 	surface.size = Vector2i(960,540)
 	gm = GameManager
 	gm.odd_even_auto = false
+	var previous_back := get_tree().quit_on_go_back
 	ui = preload("res://scenes/game_ui.tscn").instantiate()
 	surface.add_child(ui)
+	check(not get_tree().quit_on_go_back,"系统返回不能直接退出对战")
 	await start(["naruto","sasuke","sakura","minato","shisui"])
 	await click(ui._odd_even_panel.get_child(0).get_global_rect().get_center())
 	for pid in range(1,5):
@@ -147,7 +154,7 @@ func _ready() -> void:
 	var ids := ["caster","mightgai","emiya","hashirama","minato","shisui","sasuke","sakura"]
 	for n in range(2,9):
 		await start(ids.slice(0,n))
-		for dim in [Vector2i(1200,540),Vector2i(960,720),Vector2i(960,540)]:
+		for dim in [Vector2i(1189,540),Vector2i(1200,540),Vector2i(960,720),Vector2i(960,540)]:
 			surface.size = dim
 			await settle()
 			var field := ui.players_container.get_global_rect()
@@ -155,6 +162,12 @@ func _ready() -> void:
 			for card in ui._player_cards.values():
 				var rect: Rect2 = card.get_global_rect()
 				check(field.encloses(rect), "unit off board %s/%d" % [dim,n])
+				var plate := ArenaUnit.Tags.nameplate(rect.size)
+				check(card._has_point(plate.position+Vector2(10,8)) and card._has_point(plate.end-Vector2(10,8)),
+					"both ends of the nameplate are tappable %s/%d" % [dim,n])
+				plate.position += rect.position
+				check(plate.position.y>=60 and not plate.intersects(ui.hud.menu.get_global_rect()),
+					"nameplate below toolbar %s/%d" % [dim,n])
 				for last in hitboxes:
 					check(not last.intersects(rect), "seats overlap %s/%d %s %s" % [dim,n,last,rect])
 				hitboxes.append(rect)
@@ -168,7 +181,7 @@ func _ready() -> void:
 	await win()
 	await click(button("Around"))
 	check(ui.target_panel.visible,"enter support targeting")
-	var blank := Vector2(368,234)
+	var blank := Vector2(surface.size)*.5
 	for card in ui._player_cards.values():
 		check(not card.get_global_rect().has_point(blank),"cancel point is on unoccupied ground")
 	await click(blank)
@@ -180,6 +193,10 @@ func _ready() -> void:
 	await click(button("Around"))
 	await click(ui._player_cards[1].get_global_rect().get_center())
 	check(gm.get_player(1).damage_double_next and gm.get_player(0).energy == 2, "support applied to tapped ally")
+	var caster: SkyActor = ui._player_cards[0].actor
+	check(caster.left, "cast a shield toward the ally on the left")
+	caster._process(1.0)
+	check(not caster.left, "support caster returns to idle facing after recovery")
 	var modal := ui._target_pick_dialog
 	check(is_instance_valid(modal) and surface.get_visible_rect().encloses(modal.get_global_rect()),"follow-up visible")
 	if modal:
@@ -191,8 +208,15 @@ func _ready() -> void:
 	await hold(button("昼虎"))
 	check(ui._tooltip_fixed and is_instance_valid(ui._skill_tooltip),"hold previews skill")
 	check(ui.action_panel.visible and not ui.target_panel.visible and gm.get_player(0).energy == 5,"hold does not cast")
-	if ui._skill_tooltip:
-		await click(ui._skill_tooltip.find_children("*","Button",true,false)[0].get_global_rect().get_center())
+	await system_back()
+	check(not ui._tooltip_fixed and ui.action_panel.visible,"系统返回只关闭技能说明")
+	await click(button("昼虎"))
+	await system_back()
+	check(ui.action_panel.visible and not ui.target_panel.visible and gm.get_player(0).energy == 5,"系统返回取消瞄准且不扣气")
+	await system_back()
+	check(is_instance_valid(ui._menu_dialog),"对战时系统返回打开菜单")
+	await system_back()
+	check(not is_instance_valid(ui._menu_dialog) and ui.action_panel.visible,"再次返回继续行动")
 	await click(button("昼虎"))
 	var target := gm.get_player(3)
 	var before := target.hp
@@ -210,5 +234,8 @@ func _ready() -> void:
 		await click(ui._skill_tooltip.find_children("*","Button",true,false)[0].get_global_rect().get_center())
 	check(gm.get_player(0).energy == 3,"inspecting disabled card has no cost")
 	await check_marks_and_dodge()
+	ui.queue_free()
+	await settle()
+	check(get_tree().quit_on_go_back == previous_back,"离开战斗后还原系统返回行为")
 	print("PASS=%d FAIL=%d" % [passed,failed])
 	get_tree().quit(1 if failed else 0)

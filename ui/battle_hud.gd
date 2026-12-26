@@ -3,11 +3,13 @@ class_name BattleHud
 extends RefCounted
 
 const S = preload("res://ui/sky_theme.gd")
+const Print = preload("res://ui/battle_print.gd")
 const INPUT_MODES := ["手动", "自动出拳", "半自动", "全自动"]
 var menu: Button
 var mode: Button
 var toggle: Button
 var speed: Button
+var blessings: Button
 var log_filter := OptionButton.new()
 var hint: Label
 var waiting: Label
@@ -18,6 +20,7 @@ var _ui: Control
 var _log_open := false
 var _tower := false
 var _log_nodes: Array[Control] = []
+var _face: Button
 
 func build(ui: Control, board: SkyArena) -> void:
 	_ui = ui
@@ -27,31 +30,32 @@ func build(ui: Control, board: SkyArena) -> void:
 	ui.move_child(arena,1)
 	arena.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.add_child(trim)
+	trim.court = arena.court
+	trim.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	ui.move_child(trim,2)
 	trim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for key in ["TopBarBg","BorderFrame","RightHeaderBg","LogHeaderBg","RightPanelBg","RightHeaderLabel","TimerBadge"]:
-		ui.get_node(key).hide()
-	for key in ["LogPanelBg","RightPanelBg"]:
-		ui.get_node(key).add_theme_stylebox_override("panel",S.plate(S.Plate.Kind.COVER))
-	for key in ["LogHeaderLabel","RightHeaderLabel","PhaseLabel","TimerLabel","RoundLabel"]:
-		var heading: Label = ui.get_node(key)
-		heading.clip_text = true
-		heading.add_theme_font_override("font", S.font(700))
-		heading.add_theme_font_size_override("font_size",16)
-		heading.add_theme_color_override("font_color",S.GOLD if key != "PhaseLabel" else S.IVORY)
-		heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	location = S.label(ui,"经典对战",15,S.IVORY,700,HORIZONTAL_ALIGNMENT_CENTER)
-	menu = _circle("MenuButton","菜单","menu")
+	ui.get_node("LogPanelBg").add_theme_stylebox_override("panel",S.plate(S.Plate.Kind.COVER))
+	var heading: Label = ui.get_node("LogHeaderLabel")
+	heading.clip_text = true
+	heading.add_theme_font_override("font",S.font(700))
+	heading.add_theme_font_size_override("font_size",16)
+	heading.add_theme_color_override("font_color",S.GOLD)
+	heading.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var config := SceneManager.last_game_config
+	var title := "四人演练" if config.get("rehearsal",false) else "经典对战"
+	if config.get("is_network",false):
+		title = "联机 2v2" if config.get("mode")=="2v2" else "联机对战"
+	location = S.label(ui,title,15,S.IVORY,700,HORIZONTAL_ALIGNMENT_CENTER)
+	menu = _tool("MenuButton","菜单")
 	menu.pressed.connect(ui._on_menu_pressed)
-	speed = _circle("Speed","切换演出速度","")
+	speed = _tool("Speed","切换演出速度")
 	speed.text = _speed_text()
 	speed.pressed.connect(_speed)
 	mode = S.button(ui,"手动",false,13)
 	mode.name = "AutoMode"
 	mode.tooltip_text = "切换操作方式"
 	mode.pressed.connect(ui._on_auto_rps_toggled)
-	toggle = _circle("ToggleLog","展开战报","log")
+	toggle = _tool("ToggleLog","展开战报")
 	toggle.pressed.connect(_toggle)
 	log_filter.name = "LogFilter"
 	log_filter.clip_text = true
@@ -78,19 +82,17 @@ func build(ui: Control, board: SkyArena) -> void:
 	waiting = _caption("",15)
 	waiting.hide()
 	ui.target_panel.visibility_changed.connect(func():
-		var on: bool = ui.target_panel.visible
-		ui.get_node("RightPanelBg").visible = on
-		ui.right_header_label.hide())
+		if ui.target_panel.visible:
+			_print_button(ui.target_panel.find_child("ConfirmCast",true,false))
+			_print_button(ui.target_panel.find_child("CancelTarget",true,false)))
+	_build_controls()
 	ui.resized.connect(layout)
 	layout()
 
-func _circle(id: String, help: String, icon: String) -> Button:
+func _tool(id: String, help: String) -> Button:
 	var b := S.button(_ui,"")
 	b.name = id
 	b.tooltip_text = help
-	S.button_surface(b,S.Plate.Kind.ROUND,false,14)
-	if icon:
-		SkyGlyph.attach(b,icon,S.IVORY,23).position = Vector2(10,10)
 	return b
 
 func _caption(text: String, points: int) -> Label:
@@ -129,6 +131,9 @@ func set_tower() -> void:
 	arena.tower = true
 	arena.queue_redraw()
 	location.text = "慈悲尖塔"
+	blessings = S.button(_ui,"祝福")
+	blessings.hide()
+	_print_button(blessings)
 	layout()
 
 func set_mode_text(player: PlayerState) -> void:
@@ -139,7 +144,9 @@ func set_mode_text(player: PlayerState) -> void:
 		mode.text = "取回操作"
 	if _tower and _ui.get_parent().get("tower_mgr") != null:
 		location.text = "尖塔 · 第 %d 层" % maxi(1,_ui.get_parent().tower_mgr.get_current_floor())
-	S.button_surface(mode,S.Plate.Kind.GOLD if away else S.Plate.Kind.SLOT,away or (player != null and player.control_mode > 0),13)
+	_face.visible = player!=null and player.is_alive
+	mode.accessibility_name = mode.text
+	mode.queue_redraw()
 
 func set_hint(message := "") -> void:
 	waiting.text = message
@@ -147,6 +154,8 @@ func set_hint(message := "") -> void:
 	var choosing: bool = _ui._odd_even_panel.visible
 	hint.text = "人数少的一方晋级，平分或全同则重选" if choosing else "石头胜剪刀  ·  剪刀胜布  ·  布胜石头"
 	hint.visible = (choosing or _ui.gesture_panel.visible) and not waiting.visible
+	trim.queue_redraw()
+	mode.queue_redraw()
 
 func layout() -> void:
 	if not is_instance_valid(_ui) or _ui.size.x < 1:
@@ -160,10 +169,6 @@ func layout() -> void:
 	var right := r.end.x
 	var bottom := r.end.y
 	var center := r.get_center().x
-	S.place(menu,right-59,y+12,43,43)
-	S.place(toggle,right-111,y+12,43,43)
-	S.place(speed,right-163,y+12,43,43)
-	S.place(mode,x+166,bottom-51,106,42)
 	S.place(_ui.get_node("RoundLabel"),x+17,y+17,56,46)
 	S.place(location,x+85,y+22,99,36)
 	S.place(_ui.get_node("PhaseLabel"),center-137,y+13,217,35)
@@ -173,19 +178,99 @@ func layout() -> void:
 	S.place(_ui.get_node("LogHeaderLabel"),x+26,y+94,86,32)
 	S.place(log_filter,x+114,y+94,log_width-112,32)
 	S.place(_ui.get_node("LogScroll"),x+26,y+136,log_width-22,h-273)
-	var strip := clampf(w*.322,300,378)
-	S.place(_ui.get_node("GesturePanel"),right-strip-16,bottom-146,strip,115)
+	var inset := 31 if r.size.aspect()>=2 else 19
+	S.place(menu,right-61,y+11,44,44)
+	S.place(toggle,right-109,y+11,44,44)
+	S.place(speed,right-157,y+11,44,44)
+	if _tower: S.place(blessings,right-227,y+11,66,44)
+	S.place(mode,x+238,bottom-56,93,44)
+	S.place(_face,x+14,bottom-123,103,108)
+	S.place(_ui.gesture_panel,right-inset-343,bottom-132,343,102)
 	for i in 3:
-		var b: Control = _ui.gesture_panel.get_child(i)
-		var step := strip/3.0
-		S.place(b,step*i,0 if i==1 else 11,step-4,105)
-	S.place(hint,right-strip-17,bottom-31,strip,25)
-	S.place(waiting,center-169,bottom-60,338,47)
-	var actions := minf(w-312,684)
-	S.place(_ui.action_panel,right-actions-15,bottom-116,actions,112)
-	S.place(_ui.get_node("HandsPanel"),right-282,bottom-146,248,116)
-	var info_width := minf(w-312,730)
-	S.place(_ui.get_node("RightPanelBg"),right-info_width-16,bottom-110,info_width,99)
-	S.place(_ui.target_panel,right-info_width-4,bottom-104,info_width-24,87)
+		S.place(_ui.gesture_panel.get_child(i),i*116,0,111,102)
+	S.place(_ui._odd_even_panel,right-inset-305,bottom-132,267,102)
+	S.place(hint,right-inset-343,bottom-30,343,24)
+	S.place(waiting,right-378,bottom-64,356,38)
+	_layout_actions()
+	var info := minf(w-390,672)
+	S.place(_ui.target_panel,right-info-26,bottom-104,info,87)
 	arena.arrange()
 	trim.queue_redraw()
+
+func skin_card(card: SkillCard) -> void:
+	card.court = arena.court
+
+func _build_controls() -> void:
+	# 原标签仍接收战斗事件和计时更新，由 BattleTrim 按实际宽度统一排印。
+	for item in [_ui.round_label,_ui.phase_label,_ui.timer_label,location,waiting]:
+		item.self_modulate = Color.TRANSPARENT
+		item.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for b in [menu,speed,toggle,mode]:
+		_print_button(b)
+	for orb in _ui.gesture_panel.get_children()+_ui._odd_even_panel.get_children():
+		orb.printed = true
+	skin_card(_ui.btn_charge)
+	_ui.action_panel.visibility_changed.connect(_layout_actions)
+	_ui.gesture_panel.visibility_changed.connect(func(): hint.visible=_ui.gesture_panel.visible)
+	_face = Button.new()
+	_face.name = "PlayerPortrait"
+	_face.hide()
+	_face.accessibility_name = "查看自身详情"
+	_face.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_face.flat = true
+	_face.pressed.connect(func():
+		if trim.player and not _ui._has_modal(): _ui._inspect_seat(trim.player.player_id))
+	_ui.add_child(_face)
+	_print_button(_face)
+
+func _layout_actions() -> void:
+	var r := trim.safe
+	var cards: int = _ui.skills_container.get_child_count()
+	var width := minf(r.size.x-368,maxi(238,104+112*cards))
+	S.place(_ui.action_panel,r.end.x-width-19,r.end.y-133,width,105)
+	# 宽屏收窄时容器还保留上一帧的卡片最小宽度，待 HBox 完成排版后再测一次。
+	if _ui.action_panel.visible and cards>0:
+		_ui._fit_skill_cards.call_deferred()
+	trim.queue_redraw()
+
+func _print_button(b: Button) -> void:
+	if b==null or b.has_meta("battle_print"): return
+	b.set_meta("battle_print",true)
+	S.clear_button_surface(b)
+	if not b.text.is_empty(): S.custom_caption(b)
+	elif b.accessibility_name.is_empty(): b.accessibility_name=b.tooltip_text
+	b.draw.connect(_draw_button.bind(b))
+
+func _draw_button(b: Button) -> void:
+	var gold := Print.accent(arena.court.scene_id)
+	var fill := Print.pigment(arena.court.scene_id)
+	var hot := b.is_hovered() or b.has_focus()
+	var key := b.name
+	var w := b.size.x
+	var y := b.size.y*.5
+	var box := Rect2(0,2,w,2*y-4)
+	if key=="PlayerPortrait":
+		if hot: b.draw_arc(Vector2(54,61),49,-.85,2.85,48,Print.PAPER,2,true)
+		return
+	var primary := key=="ConfirmCast"
+	var bg := gold if primary else (fill if hot or b==mode else Color(Print.INK,.92))
+	var ink := Print.INK if primary else Print.PAPER
+	var shape := Print.slant(box)
+	b.draw_colored_polygon(shape,bg)
+	b.draw_line(shape[3],shape[2],gold if hot or b==mode else Color(Print.PAPER,.56),1.5,true)
+	if b.has_focus():
+		shape.append(shape[0])
+		b.draw_polyline(shape,Print.PAPER,1.5,true)
+	if b==menu:
+		b.draw_multiline(PackedVector2Array([Vector2(14,y-6),Vector2(30,y-6),Vector2(14,y),Vector2(30,y),Vector2(14,y+6),Vector2(30,y+6)]),ink,2,true)
+	elif b==toggle:
+		b.draw_rect(Rect2(15,y-8,14,16),ink,false,1.8,true)
+		b.draw_polyline(PackedVector2Array([Vector2(15,y+8),Vector2(12,y+8),Vector2(12,y-5)]),ink,1.6,true)
+		b.draw_multiline(PackedVector2Array([Vector2(18,y-4),Vector2(26,y-4),Vector2(18,y),Vector2(26,y),Vector2(18,y+4),Vector2(26,y+4)]),ink,1.5,true)
+	elif b==mode:
+		Print.label(b,b.text,Rect2(10,0,w-33,2*y),13,ink)
+		var mid := Vector2(w-20,y)
+		for d in [-1,1]:
+			b.draw_polyline(PackedVector2Array([mid+Vector2(-5,2)*d,mid+Vector2(5,2)*d,mid+Vector2(1,6)*d]),ink,1.4,true)
+	else:
+		Print.label(b,b.text,box,15,ink)

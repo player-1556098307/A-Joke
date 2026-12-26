@@ -1,34 +1,30 @@
-## 星盘上的操作按钮。命中区保留完整触控尺寸，外缘与亮点单独绘制。
+## 手势图伸出票边，只移动印刷层，不改变连续点按的命中区。
 class_name BattleOrb
 extends Button
 
 const S = preload("res://ui/sky_theme.gd")
+const Print = preload("res://ui/battle_print.gd")
 const BRONZE := Color("#80522a")
 const LIGHT := Color("#ffedbd")
 const DARK := Color("#071429")
-const HUES := [S.IVORY,Color("#ff966a"), Color("#72dcff"), Color("#67f4c6"),Color("#ffe07c"),Color("#c9beff")]
 
 var caption := ""
 var hand := 0
+var printed := false
 var _art: Texture2D
 var _over := 0.0
-var _pulse := 0.0
-var _start := 0.0
 
 func _ready() -> void:
 	text = ""
 	focus_mode = FOCUS_NONE
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	for key in ["normal","pressed","hover","focus","disabled","hover_pressed"]:
-		add_theme_stylebox_override(key, StyleBoxEmpty.new())
+	S.clear_button_surface(self)
 	resized.connect(queue_redraw)
 	visibility_changed.connect(_appear)
 	_appear()
 
 func _appear() -> void:
-	_start = 0.0
 	_over = 0.0
-	_pulse = 0.0
 	queue_redraw()
 
 func set_hand(which: int) -> void:
@@ -42,12 +38,9 @@ func set_hand(which: int) -> void:
 func _process(delta: float) -> void:
 	if not is_visible_in_tree():
 		return
-	var tick := int(_pulse * 30)
-	_pulse += delta
-	_start = minf(1.0,_start+delta*4.6)
 	var target := 1.0 if is_hovered() and not disabled else 0.0
-	_over = move_toward(_over,target,delta*7.0)
-	if int(_pulse*30) != tick and (not disabled or _start<1):
+	if target!=_over:
+		_over = move_toward(_over,target,delta*7.0)
 		queue_redraw()
 
 static func round_art(canvas: CanvasItem, tex: Texture2D, center: Vector2, r: float, cell := Rect2(0,0,1,1), tint := Color.WHITE) -> void:
@@ -75,46 +68,36 @@ static func gilt(canvas: CanvasItem, c: Vector2, r: float) -> void:
 func _draw() -> void:
 	if hand==0 or size.x < 3 or size.y < 3:
 		return
-	var hue: Color = HUES[hand]
-	var punch := 0.92 if button_pressed else 1.0
-	var r := minf(size.x*0.46,(size.y-16)*0.47) * (1.0+_over*0.05)*punch
-	var lift := 0.0 if SettingsManager.reduced_fx else 20*pow(1.0-_start,3) - _over*5.0
-	var c := Vector2(size.x*0.5,size.y-r-17+lift)
-	draw_circle(c+Vector2(0,3),r+1,Color("#07142aa0"),true,-1,true)
-	if _over>0 or button_pressed:
-		draw_circle(c,r+3,Color(hue,_over*0.6),false,5,true)
-	gilt(self,c,r)
-	var color := Color("#666d79") if disabled else Color.WHITE
-	if hand > 0:
-		var tint: Color = [S.INK,Color("#b44429"),Color("#245bae"),Color("#117677"), Color("#f48128"), Color("#746de9")][hand]
-		for i in 24:
-			draw_circle(c,(r-6)*(1.0-i/24.0),Color("#0c1c3c").lerp(tint,0.36+0.64*i/24),true,-1,true)
-		if hand==4:
-			for i in 14:
-				var d := Vector2.from_angle(TAU*i/14+.02)
-				draw_colored_polygon(PackedVector2Array([c+d*(r-6),c+d*13+d.orthogonal()*4,c+d*13-d.orthogonal()*4]),Color("#ffde773e"))
-		if hand==5:
-			for i in 7:
-				var p := c+Vector2.from_angle(TAU*i/7-.2)*r*.68
-				S.compass(self,p,2.8 if i%2 else 1.8,Color("#fcf5ffdb"))
-		var width := (r-3)*(1.62 if hand==1 else (1.50 if hand>3 else 1.35))
-		var lift_hand := -1.0 - _over * 2
-		var area := Rect2(c-Vector2(width*0.5,width*0.50+2-lift_hand),Vector2.ONE*width)
-		draw_texture_rect(_art,area,false,color)
-	if disabled:
-		draw_circle(c,r-5,Color("#0a17286a"))
-	else:
-		var angle := _pulse*0.85+hand*2.4
-		draw_arc(c,r-2.0,angle,angle+.68,10,Color("#fffdeb"),1.7,true)
-		S.compass(self,c+Vector2.from_angle(angle)*(r-2),3.2+1.3*_over,LIGHT)
-	var bar_y := c.y+r-3
-	var w := minf(size.x-3,maxf(66.0 if hand>3 else 52.0,caption.length()*12.0+13))
-	var pts := PackedVector2Array([Vector2(-w/2,0),Vector2(-w/2+7,-10),Vector2(w/2-7,-10),Vector2(w/2,0),Vector2(w/2-7,10),Vector2(-w/2+7,10)])
-	for i in pts.size():
-		pts[i] += Vector2(c.x,bar_y)
-	draw_colored_polygon(pts,Color("#10213ef7"))
-	pts.append(pts[0])
-	draw_polyline(pts,S.GOLD if not disabled else S.LINE,1.1,true)
-	var fs := 14
-	draw_string(S.font(700),Vector2(c.x-w/2,bar_y+5),caption,HORIZONTAL_ALIGNMENT_CENTER,w,fs,S.IVORY if not disabled else S.MIST)
-	jewel(self,c+Vector2(0,-r+1),4.5,hue)
+	if not printed:return
+	var lift := 2.0 if button_pressed else (-5.0*_over if not SettingsManager.reduced_fx else 0.0)
+	var w := size.x
+	var y := size.y-5
+	var front := Rect2(0,y-81,w,81)
+	var lit := _over>0.2 or has_focus()
+	draw_set_transform(Vector2(-1,lift+1),-.018)
+	var tint: Color = Print.SUITS[hand-1]
+	var face := Print.flag(front,tint.lightened(.12*_over),12)
+	var origin := Vector2(w*.5,y-4)
+	for i in 5:
+		var x := 14+i*(w-17)/5
+		face.polygon(PackedVector2Array([origin,Vector2(x,y-81),Vector2(x+8,y-81)]),Color(1,1,1,.12))
+	face.draw(self)
+	Print.dots(self,Vector2(15,y-78))
+	Print.dots(self,Vector2(w-5,y-78),true)
+	var side := 91.0 if hand==1 else 77.0
+	var angle: float = [-.21,.09,.16,-.12,.12][hand-1]
+	var pos := Vector2(w*.54,y-14+lift)
+	var area := Rect2(-side*.5,-side,side,side)
+	draw_set_transform(pos+Vector2(-2,2),angle)
+	draw_texture_rect(_art,area,false,Print.INK)
+	draw_set_transform(pos,angle)
+	draw_texture_rect(_art,area,false)
+	draw_set_transform(Vector2(-3,lift+1),-.034)
+	var base := Rect2(0,y-27,w-5,27)
+	var short := Rect2((w-5-caption.length()*18)*.5-14,y-22,18,18)
+	var strip := Print.flag(base,Color("#ffda8d") if lit else Print.PAPER)
+	strip.add(short,2,Print.INK)
+	strip.draw(self)
+	Print.label(self,str(hand-3 if hand>3 else hand),short,12,Print.PAPER,900)
+	Print.label(self,caption,Rect2(short.end.x+4,y-27,caption.length()*18+3,27),18,Print.INK,900)
+	draw_set_transform(Vector2.ZERO)

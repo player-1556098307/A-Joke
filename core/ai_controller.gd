@@ -13,20 +13,49 @@ func decide_gesture(_player: PlayerState) -> PlayerState.Gesture:
 	]
 	return options[randi() % 3]
 
-## 决定行动：在可用技能中随机选择，没有则充能
-## 返回行动、原始技能索引、目标和技能的血付意图 hp_paid。选择过程不改写玩家。
-## 迈特凯策略：八门未全开时优先聚气开门；有分身+夜凯时自动双龙；血付技能用血补气
+# 一次决策内共享同一份技能顺序和敌方名单。变身、夺舍或解锁后，下一次决策重新取值。
+class Turn:
+	var actor: PlayerState
+	var living: Array[PlayerState]
+	var enemies: Array[PlayerState] = []
+	var seats: DistanceSystem
+	var skills: Array[SkillData]
+
+	func _init(player: PlayerState, players: Array[PlayerState], distances: DistanceSystem) -> void:
+		actor = player
+		living = players
+		seats = distances
+		skills = player.get_all_skills()
+		for other in players:
+			if other.player_id != actor.player_id and (not actor.team_id or other.team_id != actor.team_id):
+				enemies.append(other)
+
+	func index(label: String) -> int:
+		for i in skills.size():
+			if skills[i].rule_name() == label:
+				return i
+		return -1
+
+## 策略仅提出行动偏好。确认原始技能索引、实际招式、目标与血付后再交给结算器。
 func decide_action(
 	player: PlayerState,
 	alive_players: Array[PlayerState],
 	distance_system: DistanceSystem
 ) -> Dictionary:
-	var move := _choose_action(player,alive_players,distance_system)
+	if player.knockdown_turns > 0:
+		return _charge()
+	var turn := Turn.new(player,alive_players,distance_system)
+	var move := _hero_move(turn)
+	if move.is_empty():
+		var tower_id := CharacterRegistry.tower_id(player.character)
+		if not tower_id.is_empty():
+			move = _tower_move(turn,tower_id)
+	if move.is_empty():
+		move = _default_move(turn)
 	if move.action == PlayerState.ActionType.USE_SKILL:
-		var skills := player.get_all_skills()
-		if move.skill_index < 0 or move.skill_index >= skills.size():
+		if move.skill_index < 0 or move.skill_index >= turn.skills.size():
 			return _charge()
-		var skill := ActionRules.effective(player,skills[move.skill_index])
+		var skill := ActionRules.effective(player,turn.skills[move.skill_index])
 		var target: PlayerState
 		for candidate in alive_players:
 			if candidate.player_id == move.target_id:
@@ -37,174 +66,297 @@ func decide_action(
 		move.hp_paid = ActionRules.hp_cost(player,skill)
 	return move
 
-## 策略只负责偏好和优先级，合法性与费用由决策出口和最终提交入口分别核对。
-func _choose_action(
-	player: PlayerState,
-	alive_players: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	# 击飞状态：强制只能聚气
-	if player.knockdown_turns > 0:
-		return {
-			"action": PlayerState.ActionType.CHARGE,
-			"skill_index": -1,
-			"target_id": -1,
-		}
+func _charge() -> Dictionary:
+	return {"action":PlayerState.ActionType.CHARGE,"skill_index":-1,"target_id":-1}
 
-	# 目标池：排除自己；组队/塔模式（team_id != 0）下排除队友（AI不打自己人）
-	var others: Array[PlayerState] = []
-	# 全体存活玩家（含自己和队友）：辅助技能（ALLY_OR_SELF）专用候选池
-	var all_alive: Array[PlayerState] = []
-	for p in alive_players:
-		all_alive.append(p)
-		if p.player_id == player.player_id:
+func _use(slot: int, target_id: int) -> Dictionary:
+	return {"action":PlayerState.ActionType.USE_SKILL,"skill_index":slot,"target_id":target_id}
+
+# 顺序决定优先级，数值是 AI 出手所需的最低气。实际费用仍由 ActionRules 校验。
+func _attack(turn: Turn, priorities: Dictionary) -> Dictionary:
+	for label: String in priorities:
+		if turn.actor.energy < priorities[label]:
 			continue
-		if player.team_id != 0 and p.team_id == player.team_id:
+		var slot := turn.index(label)
+		if slot < 0:
 			continue
-		others.append(p)
+		var skill := turn.skills[slot]
+		var target := _pick_best_target(turn.actor,skill,turn.enemies,turn.seats)
+		if target >= 0:
+			return _use(slot,target)
+	return {}
 
-	# 迈特凯特殊策略
-	var hero := CharacterRegistry.id_for(player.character)
-	if hero == "mightgai":
-		var result := _decide_might_gai_action(player, others, distance_system)
-		if result.size() > 0:
-			return result
+func _hero_move(turn: Turn) -> Dictionary:
+	var player := turn.actor
+	match CharacterRegistry.id_for(player.character):
+		"mightgai":
+			var order := {"夜凯":5,"昼虎":5,"夕象":1} if player.clone_count > 0 else {"昼虎":5,"夜凯":5,"夕象":1}
+			if "夜凯" in player.limited_skills_used:
+				order.erase("夜凯")
+			if player.clone_count == 0:
+				order["分身"] = 2
+			return _attack(turn,order)
+		"minato":
+			return _minato(turn)
+		"xiye":
+			return _attack(turn,{"第七圣典·断罪死":6,"原理血戒·断头台":4,"普攻":1})
+		"emiya":
+			return _emiya(turn)
+		"edohashirama":
+			return _edo_hashirama(turn)
+		"izuna":
+			if player.hp <= player.character.max_hp * .5:
+				return _attack(turn,{"宇智波流":2,"火遁·豪火球":2,"普攻":1})
+			return _attack(turn,{"火遁·豪火球":2,"普攻":1})
+		"shisui_new":
+			if player.phantom_count >= 3:
+				return _attack(turn,{"日影舞":3,"普攻":1})
+			var basic := _attack(turn,{"普攻":1})
+			return _charge() if basic.is_empty() else basic
+		"big_herta":
+			return _attack(turn,{"魔法":3,"普攻":1})
+		"oberon":
+			if not player.night_curtain_active:
+				return _attack(turn,{"于彼方点缀的梦之童话":5,"普攻":1})
+			var midsummer := turn.index("仲夏夜之梦")
+			if midsummer >= 0 and player.energy >= 1 and player.hp <= 3 and player.shield == 0 and not player.damage_double_next:
+				return _use(midsummer,player.player_id)
+			return _charge()
+		"caster":
+			return _caster(turn)
+	return {}
 
-	# 波风水门特殊策略
-	if hero == "minato":
-		var result := _decide_minato_action(player, others, distance_system)
-		if result.size() > 0:
-			return result
+func _minato(turn: Turn) -> Dictionary:
+	var player := turn.actor
+	var nine_tails := turn.index("漂泊九尾")
+	if nine_tails >= 0 and player.energy >= 5:
+		return _use(nine_tails,player.player_id)
+	var move := _attack(turn,{"螺旋丸":2,"飞雷神":0} if player.ftg_marks >= 1 else {"螺旋丸":2})
+	if not move.is_empty():
+		return move
+	if player.ftg_marks == 0 and player.energy == 0 and turn.enemies.any(func(p): return p.hp <= .5 and p.shield == 0):
+		var replenish := turn.index("飞雷神聚")
+		if replenish >= 0:
+			return _use(replenish,player.player_id)
+	if not player.ftg_marked_by.is_empty():
+		var remove := turn.index("飞雷神拔除")
+		if remove >= 0:
+			return _use(remove,player.player_id)
+	if player.energy < 2 and turn.index("螺旋丸") >= 0:
+		return _charge()
+	return _attack(turn,{"普攻":1})
 
-	# 希耶尔特殊策略
-	if hero == "xiye":
-		var result := _decide_xiye_action(player, others, distance_system)
-		if result.size() > 0:
-			return result
+func _caster(turn: Turn) -> Dictionary:
+	var player := turn.actor
+	if player.energy >= 3:
+		# 锻造优先交给技能最多的队友，混战可选其他玩家。加护只选气最多的队友或自己。
+		var forge := turn.index("圣剑锻造")
+		var buff := turn.index("Around Caliburn")
+		var smith: PlayerState
+		var ally: PlayerState
+		var most := -1
+		for p in turn.living:
+			if p.player_id == player.player_id or (player.team_id and p.team_id != player.team_id):
+				continue
+			if forge >= 0:
+				var count := p.get_all_skills().size()
+				if count > most:
+					most = count
+					smith = p
+			if player.team_id and (not ally or p.energy > ally.energy):
+				ally = p
+		if smith:
+			return _use(forge,smith.player_id)
+		if buff >= 0:
+			return _use(buff,ally.player_id if ally else player.player_id)
+	return _attack(turn,{"普攻":1})
 
-	# 卫宫特殊策略
-	if hero == "emiya":
-		var result := _decide_emiya_action(player, others, distance_system)
-		if result.size() > 0:
-			return result
+func _edo_hashirama(turn: Turn) -> Dictionary:
+	var player := turn.actor
+	var giant := turn.index("仙法·真数千手")
+	if giant >= 0 and player.energy >= 4:
+		return _use(giant,player.player_id)
+	if player.energy >= 2:
+		var gate := _attack(turn,{"明神门":2})
+		if not gate.is_empty():
+			return gate
+		for label in ["木人之术","仙法·树界降诞"]:
+			var slot := turn.index(label)
+			if slot < 0:
+				continue
+			var skill := ActionRules.effective(player,turn.skills[slot])
+			if label == "木人之术" and ActionRules.targets_all(skill) and ActionRules.available(player,skill,turn.enemies,turn.seats):
+				return _use(slot,-1)
+			var target := _pick_best_target(player,skill,turn.enemies,turn.seats)
+			if target >= 0:
+				return _use(slot,target)
+	return _attack(turn,{"普攻":1})
 
-	# 秽土柱间特殊策略
-	if hero == "edohashirama":
-		var result := _decide_edo_hashirama_action(player, others, distance_system)
-		if result.size() > 0:
-			return result
-
-	# 宇智波泉奈特殊策略
-	if hero == "izuna":
-		var result := _decide_izuna_action(player, others, distance_system)
-		if result.size() > 0:
-			return result
-
-	# 新止水（天劫）特殊策略
-	if hero == "shisui_new":
-		var result := _decide_new_shisui_action(player, others, distance_system)
-		if result.size() > 0:
-			return result
-
-	# 大黑塔特殊策略
-	if hero == "big_herta":
-		var result := _decide_big_herta_action(player, others, distance_system)
-		if result.size() > 0:
-			return result
-
-	# 奥伯龙特殊策略
-	if hero == "oberon":
-		var result := _decide_oberon_action(player, others, distance_system)
-		if result.size() > 0:
-			return result
-
-	# 阿尔托莉雅·卡斯特特殊策略（需含队友/自己的候选池）
-	if hero == "caster":
-		var result := _decide_caster_action(player, others, all_alive, distance_system)
-		if result.size() > 0:
-			return result
-
-	# 慈悲尖塔敌人差异化策略
-	var tower_id := CharacterRegistry.tower_id(player.character)
-	if tower_id in ["宙斯（幻象）","宙斯（幻象·二阶段）"]:
-		return _decide_zeus_action(player,alive_players,distance_system)
-	if not tower_id.is_empty():
-		var result := _decide_tower_enemy_action(player,alive_players,distance_system)
-		if not result.is_empty():
-			return result
-
-	# 宙斯召唤物策略（异种/克罗狄亚走标准普攻逻辑即可）
-
-	# 收集所有能量+钟足够且有合法目标的技能
-	var all_skills := player.get_all_skills()
-	var usable: Array[Dictionary] = []
-	for i in range(all_skills.size()):
-		var skill: SkillData = all_skills[i]
-		if player.energy < skill.energy_cost:
+func _emiya(turn: Turn) -> Dictionary:
+	var player := turn.actor
+	if player.binding_field_turns == 0 and player.energy >= 3:
+		var field := turn.index("无限剑制")
+		if field >= 0:
+			return _use(field,player.player_id)
+	# 结界优先选择低耗招式，同耗气时选择伤害较高的一招。
+	var best := -1
+	for i in turn.skills.size():
+		var skill := turn.skills[i]
+		if skill.rule_name() in ["投影","无限剑制","普攻"] or skill.is_passive or player.energy < skill.energy_cost:
 			continue
-		if player.bell_count < skill.bell_cost:
+		if not ActionRules.available(player,skill,turn.enemies,turn.seats):
+			continue
+		if best < 0 or skill.energy_cost < turn.skills[best].energy_cost or (
+				skill.energy_cost == turn.skills[best].energy_cost and _skill_damage(skill) > _skill_damage(turn.skills[best])):
+			best = i
+	if best >= 0:
+		var target := _pick_best_target(player,turn.skills[best],turn.enemies,turn.seats)
+		if target >= 0:
+			return _use(best,target)
+	if player.projected_skill and not player.projected_used_this_round and player.energy >= player.projected_skill.energy_cost:
+		var projected := turn.index(player.projected_skill.skill_name)
+		if projected >= 0:
+			var target := _pick_best_target(player,player.projected_skill,turn.enemies,turn.seats)
+			if target >= 0:
+				return _use(projected,target)
+	if player.energy == 1 and turn.index("伪·螺旋剑") >= 0 and not turn.enemies.any(
+			func(p): return p.hp <= 1 and turn.seats.get_distance(player.player_id,p.player_id) == 1):
+		return _charge()
+	return _attack(turn,{"伪·螺旋剑":2,"普攻":1})
+
+## 依据尖塔模板区分策略。未命中特殊偏好时沿用通用决策。
+func _tower_move(turn: Turn, label: String) -> Dictionary:
+	var player := turn.actor
+	match label:
+		"宙斯（幻象）","宙斯（幻象·二阶段）":
+			return _zeus(turn,label == "宙斯（幻象·二阶段）")
+		"铁盾兵","石像鬼":
+			var shield := turn.index("举盾" if label == "铁盾兵" else "石化皮肤")
+			if shield >= 0 and player.shield == 0 and player.energy >= 1:
+				return _use(shield,player.player_id)
+		"医疗兵":
+			var heal := turn.index("治疗")
+			if heal >= 0 and player.energy >= 2:
+				var wounded: Array[PlayerState] = []
+				for p in turn.living:
+					var friendly := p.team_id == player.team_id if player.team_id else p.player_id == player.player_id
+					if friendly and p.hp < p.character.max_hp:
+						wounded.append(p)
+				wounded.sort_custom(func(a,b): return a.hp < b.hp)
+				if not wounded.is_empty() and ActionRules.in_range(player,turn.skills[heal],wounded[0],turn.seats):
+					return _use(heal,wounded[0].player_id)
+		"爆破手":
+			return _attack(turn,{"自爆":2,"普攻":1})
+		"术师":
+			return _attack(turn,{"麻痹术":2,"普攻":1})
+		"狂战士":
+			return _attack(turn,{"重劈":2,"普攻":1})
+		"影刃":
+			return _attack(turn,{"暗杀":2,"普攻":1})
+		"漩涡鸣人（仙人模式）":
+			return _attack(turn,{"仙法·超大玉螺旋丸":2,"蛙组手":2,"普攻":1})
+		"破败王者（怒）","司马懿（狂）":
+			return _attack(turn,{"普攻":1})
+		_:
+			return {}
+	return _attack(turn,{"普攻":1})
+
+func _zeus(turn: Turn, phase_two: bool) -> Dictionary:
+	var player := turn.actor
+	if player.hp <= 25 and not player.zeus_judgement_used:
+		var judge := turn.index("神大罚")
+		if judge >= 0:
+			var best: PlayerState
+			for enemy in turn.enemies:
+				if enemy.is_alive and enemy.hp > (best.hp if best else -1.0):
+					best = enemy
+			if best:
+				return _use(judge,best.player_id)
+	var move := _attack(turn,{"神罚":1})
+	if not move.is_empty():
+		return move
+	if player.action_points > 0:
+		var minion := "克罗狄亚" if phase_two else "异种"
+		var existing := 0
+		for p in turn.living:
+			if p.team_id == player.team_id and CharacterRegistry.tower_id(p.character) == minion:
+				existing += 1
+		var summon := turn.index("变异军团")
+		if summon >= 0 and existing < (1 if phase_two else 2):
+			return _use(summon,player.player_id)
+		var shield := turn.index("神盾")
+		if shield >= 0 and player.shield == 0:
+			return _use(shield,player.player_id)
+	return _charge()
+
+# 没有专用招式时一次收集可用索引、最高伤害和斩杀机会。保留原顺序以稳定随机选取。
+func _default_move(turn: Turn) -> Dictionary:
+	var player := turn.actor
+	var usable: Array[int] = []
+	var hits: Array[int] = []
+	var finish := false
+	var best := 0.0
+	var power := 2.0 if player.damage_double_next else 1.0
+	for i in turn.skills.size():
+		var skill := turn.skills[i]
+		if player.energy < skill.energy_cost or player.bell_count < skill.bell_cost:
 			continue
 		if skill.is_limited and skill.skill_name in player.limited_skills_used:
 			continue
 		if skill.skill_name in ["治疗","恢复"] and player.hp > player.get_max_hp()*.35:
 			continue
-		if ActionRules.available(player, skill, all_alive, distance_system):
-			usable.append({ "index": i, "skill": skill })
+		if not ActionRules.available(player,skill,turn.living,turn.seats):
+			continue
+		usable.append(i)
+		var damage := _skill_damage(skill)
+		if damage <= 0:
+			continue
+		if damage > best:
+			best = damage
+			hits.clear()
+		if damage == best:
+			hits.append(i)
+		if not finish:
+			for target in turn.enemies:
+				if target.hp+maxi(0,target.shield) <= damage*power and ActionRules.target_issue(player,skill,target,turn.seats).is_empty():
+					finish = true
+					break
 
-	if usable.size() > 0:
-		# 若下一次聚气可换来更强的打击，保留一部分回合攒气；已有斩杀机会时直接出手。
-		var finish := false
-		var best := 0.0
-		var power := 2.0 if player.damage_double_next else 1.0
-		for move in usable:
-			var damage := _skill_damage(move.skill)
-			best = maxf(best,damage)
-			if damage>0 and others.any(func(p): return p.hp+maxi(0,p.shield)<=damage*power and ActionRules.target_issue(player,move.skill,p,distance_system).is_empty()):
-				finish = true
-		# 组队围攻最后一个敌人时，不放弃已经能打出的伤害。
-		var last_opponent := player.team_id != 0 and others.size()==1
-		var blocked := others.size()==1 and others[0].shield>=best*power
-		if best>0 and not finish and (blocked or (not last_opponent and player.hp>2 and randf()<.64)):
-			for next in all_skills:
-				if next.is_passive or next.energy_cost!=player.energy+1 or _skill_damage(next)<=best:
-					continue
-				# 恰好打空可反复获得的护盾时，不值得额外等待一回合。
-				if blocked and _skill_damage(next)*power==others[0].shield: continue
-				if next.is_limited and next.skill_name in player.limited_skills_used:
-					continue
-				if next.ftg_cost>player.ftg_marks or next.phantom_cost>player.phantom_count or next.bell_cost>player.bell_count:
-					continue
-				if others.any(func(p): return ActionRules.target_issue(player,next,p,distance_system).is_empty()):
-					return _charge()
-		var hits := usable.filter(func(m): return _skill_damage(m.skill)>=best and best>0)
-		var chosen: Dictionary = hits.pick_random() if not hits.is_empty() and (finish or player.hp>2) else usable.pick_random()
-		var skill: SkillData   = chosen["skill"]
-		var skill_index: int   = chosen["index"]
-		var target_id          := -1
+	if usable.is_empty():
+		return _charge()
+	# 组队围攻最后一名敌人时，只有现有招式无法破盾才考虑蓄力。
+	var last_opponent := player.team_id != 0 and turn.enemies.size() == 1
+	var blocked := turn.enemies.size() == 1 and turn.enemies[0].shield >= best*power
+	if best > 0 and not finish and (blocked or (not last_opponent and player.hp > 2 and randf() < .64)):
+		for next in turn.skills:
+			if next.is_passive or next.energy_cost != player.energy+1:
+				continue
+			var damage := _skill_damage(next)
+			if damage <= best or (blocked and damage*power == turn.enemies[0].shield):
+				continue
+			if next.is_limited and next.skill_name in player.limited_skills_used:
+				continue
+			if next.ftg_cost > player.ftg_marks or next.phantom_cost > player.phantom_count or next.bell_cost > player.bell_count:
+				continue
+			if turn.enemies.any(func(p): return ActionRules.target_issue(player,next,p,turn.seats).is_empty()):
+				return _charge()
 
-		if ActionRules.needs_target(skill):
-			var valid: Array[PlayerState] = []
-			for other in all_alive:
-				if ActionRules.target_issue(player, skill, other, distance_system) == "":
-					valid.append(other)
-			if not valid.is_empty():
-				valid.sort_custom(func(a,b): return a.hp<b.hp)
-				target_id = valid[0].player_id
-
-		var result := { "action": PlayerState.ActionType.USE_SKILL, "skill_index": skill_index, "target_id": target_id }
-		return result
-
-	return { "action": PlayerState.ActionType.CHARGE, "skill_index": -1, "target_id": -1 }
-
-func _charge() -> Dictionary:
-	return {"action":PlayerState.ActionType.CHARGE,"skill_index":-1,"target_id":-1}
+	var chosen: int = hits.pick_random() if not hits.is_empty() and (finish or player.hp > 2) else usable.pick_random()
+	var skill := turn.skills[chosen]
+	var target_id := -1
+	if ActionRules.needs_target(skill):
+		var valid := turn.living.filter(func(p): return ActionRules.target_issue(player,skill,p,turn.seats).is_empty())
+		if not valid.is_empty():
+			valid.sort_custom(func(a,b): return a.hp < b.hp)
+			target_id = valid[0].player_id
+	return _use(chosen,target_id)
 
 ## 能兑现双倍伤害、限定技或直接击倒时保留攻击。否则趁夜幕蓄气或补盾。
 func wants_curtain(player: PlayerState, living: Array[PlayerState], seats: DistanceSystem) -> bool:
 	if player.knockdown_turns>0 or player.energy==0: return true
 	for skill in player.get_all_skills():
 		var damage := _skill_damage(skill)
-		if damage<=0 or not ActionRules.cost_issue(player,skill).is_empty(): continue
+		if damage<=0: continue
 		var id := _pick_best_target(player,skill,living,seats)
 		if id<0 or id==player.player_id: continue
 		if player.damage_double_next or skill.is_limited: return false
@@ -213,365 +365,21 @@ func wants_curtain(player: PlayerState, living: Array[PlayerState], seats: Dista
 	var fairy := "于彼方点缀的梦之童话"
 	return (player.hp<=3 and player.shield==0) or (fairy not in player.limited_skills_used and player.energy<5)
 
-func _decide_oberon_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 终极技能（5气限定技）：3伤+麻痹+免疫下次攻击
-	var fairy_idx := _find_skill_index(all_skills, player, "于彼方点缀的梦之童话")
-	if not player.night_curtain_active and fairy_idx >= 0 and player.energy >= 5:
-		var target := _pick_best_target(player, all_skills[fairy_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": fairy_idx, "target_id": target }
-
-	# 2. 仲夏夜之梦（夜幕中可用，1气获得3盾）：低血或受威胁时使用
-	var midsummer_idx := _find_skill_index(all_skills, player, "仲夏夜之梦")
-	if midsummer_idx >= 0 and player.energy >= 1 and player.night_curtain_active:
-		# 护盾不叠加，血量危险且护盾已破才补盾。
-		if player.hp <= 3 and player.shield == 0 and not player.damage_double_next:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": midsummer_idx, "target_id": player.player_id }
-
-	# 3. 普攻：夜幕状态下伤害归零（但可用于触发其他效果），非夜幕时正常攻击
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1 and not player.night_curtain_active:
-		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-
-	# 通用进攻评分没有夜幕限制，不能让它再次选出零伤普攻或重复补盾。
-	return _charge() if player.night_curtain_active else {}
-
-## 阿尔托莉雅·卡斯特专用决策策略
-## 优先级：圣剑锻造（3气，升级后可用，让任意玩家无消耗释放技能）> Around Caliburn（3气，给目标圣盾+伤害x2）
-## > 普攻 > 充能
-## 乐园妖精开局5气/巡礼被动/湖之加护均自动触发，AI只需决定操作阶段行动
-## all_alive: 全体存活玩家（含自己和队友），用于辅助技能（ALLY_OR_SELF）目标选择
-func _decide_caster_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	all_alive: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 圣剑锻造（3气，升级后可用）：选技能最多的玩家（含自己/队友）
-	var forge_idx := _find_skill_index(all_skills, player, "圣剑锻造")
-	if forge_idx >= 0 and player.energy >= 3:
-		var best_target: PlayerState = null
-		var best_skill_count: int = -1
-		for p in all_alive:
-			if p.player_id == player.player_id:
-				continue  # 不对自己释放（自己有气时自己用更划算）
-			var cnt: int = p.get_all_skills().size()
-			# 组队模式优先选队友
-			if player.team_id != 0 and p.team_id != player.team_id:
-				continue
-			if cnt > best_skill_count:
-				best_skill_count = cnt
-				best_target = p
-		# 非组队模式：选任意其他玩家
-		if best_target == null and player.team_id == 0:
-			for p in all_alive:
-				if p.player_id == player.player_id:
-					continue
-				var cnt: int = p.get_all_skills().size()
-				if cnt > best_skill_count:
-					best_skill_count = cnt
-					best_target = p
-		if best_target != null:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": forge_idx, "target_id": best_target.player_id }
-
-	# 2. Around Caliburn（3气）：给自己圣盾+伤害x2（组队模式也优先给自己，因为下次普攻x2）
-	var caliburn_idx := _find_skill_index(all_skills, player, "Around Caliburn")
-	if caliburn_idx >= 0 and player.energy >= 3:
-		# 组队模式：优先给气最多的队友（伤害翻倍收益最大）
-		var best_target: PlayerState = null
-		if player.team_id != 0:
-			for p in all_alive:
-				if p.player_id == player.player_id:
-					continue
-				if p.team_id != player.team_id:
-					continue
-				if best_target == null or p.energy > best_target.energy:
-					best_target = p
-		# fallback：给自己（下次普攻x2）
-		if best_target == null:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": caliburn_idx, "target_id": player.player_id }
-		return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": caliburn_idx, "target_id": best_target.player_id }
-
-	# 3. 普攻：有气时攻击
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-
-	# 返回空让调用方走默认充能逻辑
-	return {}
-
 ## 奥伯龙·梦之终结目标选择（AI自动决策）
 ## 优先标记即将放大招的自己，否则优先交给有气的队友。
 func decide_dream_end_target(
 	caster: PlayerState,
 	alive_players: Array[PlayerState]
 ) -> PlayerState:
-	# 简单策略：优先标记自己（下次普攻/终极技能x2）
-	# 如果自己气>=4（即将放大招），优先标记自己
-	if caster.energy >= 4:
+	if caster.energy >= 4 or not caster.team_id:
 		return caster
-	# 组队模式：优先标记队友（伤害翻倍收益更大）
-	if caster.team_id != 0:
-		var ally_best: PlayerState = null
-		var ally_best_hp: float = 999.0
-		for p in alive_players:
-			if p.player_id == caster.player_id:
-				continue
-			if p.team_id != caster.team_id:
-				continue
-			# 优先标记气多的队友（高伤害潜力），同为0气时标记低血
-			if ally_best == null or p.energy > ally_best.energy or (p.energy == ally_best.energy and p.hp < ally_best_hp):
-				ally_best = p
-				ally_best_hp = p.hp
-		if ally_best != null:
-			return ally_best
-	return caster
-
-## 大黑塔专用决策策略
-## 优先级：魔法（3气，主目标优先【解】玩家/低血）> 普攻 > 充能
-## 解读/格局打开为被动自动触发，AI只需决定主动行动
-func _decide_big_herta_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 魔法：3气，主目标2伤 + 所有【解】玩家1伤（AOE）
-	var magic_idx := _find_skill_index(all_skills, player, "魔法")
-	if magic_idx >= 0 and player.energy >= 3:
-		var target := _pick_best_target(player, all_skills[magic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": magic_idx, "target_id": target }
-
-	# 2. 普攻：有气时攻击（触发解读标记）
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-
-	# 返回空让调用方走默认充能逻辑
-	return {}
-
-## 宇智波泉奈专用决策策略
-## 优先级：宇智波流（2耗，突进+招架，残血/被针对时防御性使用）> 豪火球（2耗，范围2，2伤+灼烧）> 普攻 > 充能
-func _decide_izuna_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 宇智波流：2耗突进+招架（半血以下或气多时防御性使用，招架反制近战）
-	if player.hp <= player.character.max_hp * 0.5:
-		var stance_idx := _find_skill_index(all_skills, player, "宇智波流")
-		if stance_idx >= 0 and player.energy >= 2:
-			var target := _pick_best_target(player, all_skills[stance_idx], others, distance_system)
-			if target >= 0:
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": stance_idx, "target_id": target }
-
-	# 2. 豪火球：2耗，范围2，2伤+下回合末灼烧
-	var fireball_idx := _find_skill_index(all_skills, player, "火遁·豪火球")
-	if fireball_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[fireball_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": fireball_idx, "target_id": target }
-
-	# 3. 普攻：有气时攻击
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-
-	return {}
-
-## 新止水（天劫）专用决策策略
-## 优先级：日影舞（3幻影+3气，4段2伤爆发）> 普攻（攒幻影+增伤）> 充能
-func _decide_new_shisui_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 日影舞：3幻影+3气时释放（4段2伤，优先低血目标）
-	if player.phantom_count >= 3 and player.energy >= 3:
-		var hiroari_idx := _find_skill_index(all_skills, player, "日影舞")
-		if hiroari_idx >= 0:
-			# 目标交给 GameManager 的 AI 分配（按血线），此处指定最低血目标即可
-			var target := _pick_best_target(player, all_skills[hiroari_idx], others, distance_system)
-			if target >= 0:
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": hiroari_idx, "target_id": target }
-
-	# 2. 普攻：有气时攻击（命中+1幻影，每个幻影+0.5伤）
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-
-	# 3. 幻影<3时聚气（攒幻影+攒气）
-	if player.phantom_count < 3:
-		return { "action": PlayerState.ActionType.CHARGE, "skill_index": -1, "target_id": -1 }
-
-	return {}
-
-## 秽土柱间专用决策策略
-## 优先级：真数千手(4气全屏) > 明神门(限定技+2气禁锢) > 木人之术/木龙(2气高伤) > 树界降诞/花树界(2气禁锢) > 普攻 > 充能
-func _decide_edo_hashirama_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 真数千手：4气全屏伤害，能量足够时优先
-	var shinsusenju_idx := _find_skill_index(all_skills, player, "仙法·真数千手")
-	if shinsusenju_idx >= 0 and player.energy >= 4:
-		return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": shinsusenju_idx, "target_id": player.player_id }
-
-	# 2. 明神门：2气限定技，禁锢+2气
-	var meishinmon_idx := _find_skill_index(all_skills, player, "明神门")
-	if meishinmon_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[meishinmon_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": meishinmon_idx, "target_id": target }
-
-	# 3. 木人之术/木龙：2气高伤
-	var mokujin_idx := _find_skill_index(all_skills, player, "木人之术")
-	if mokujin_idx >= 0 and player.energy >= 2:
-		var effective := ActionRules.effective(player, all_skills[mokujin_idx])
-		if ActionRules.targets_all(effective) and ActionRules.available(player,effective,others,distance_system):
-			return {"action":PlayerState.ActionType.USE_SKILL, "skill_index":mokujin_idx, "target_id":-1}
-		var target := _pick_best_target(player, effective, others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": mokujin_idx, "target_id": target }
-
-	# 4. 树界降生/花树界：2气禁锢
-	var tree_idx := _find_skill_index(all_skills, player, "仙法·树界降诞")
-	if tree_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, ActionRules.effective(player,all_skills[tree_idx]), others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": tree_idx, "target_id": target }
-
-	# 5. 普攻：有气时攻击
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-
-	# 返回空让调用方走默认充能逻辑
-	return {}
-
-## 希耶尔专用决策策略
-## 优先级：断罪死（6耗斩杀，目标血量低或赢4次即死）> 断头台（4耗4伤无视防御）> 普攻 > 充能
-func _decide_xiye_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 断罪死：6耗，无视距离，赢4次即死。目标血量低时优先（预期斩杀）
-	var death_sentence_idx := _find_skill_index(all_skills, player, "第七圣典·断罪死")
-	if death_sentence_idx >= 0 and player.energy >= 6:
-		var target := _pick_best_target(player, all_skills[death_sentence_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": death_sentence_idx, "target_id": target }
-
-	# 2. 断头台：4耗4伤无视防御，低血量目标优先（满血希耶尔还能x2）
-	var guillotine_idx := _find_skill_index(all_skills, player, "原理血戒·断头台")
-	if guillotine_idx >= 0 and player.energy >= 4:
-		var target := _pick_best_target(player, all_skills[guillotine_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": guillotine_idx, "target_id": target }
-
-	# 3. 普攻：有气时攻击（满血时普攻可x2）
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-
-	return {}
-
-## 卫宫专用决策策略
-## 优先级：无限剑制（3耗，结界+下次必赢）> 结界内技能（原耗气）> 投影技能（用掉）> 伪·螺旋剑（2耗4伤）> 普攻 > 充能
-func _decide_emiya_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 无限剑制：3耗开启结界，释放后下次猜拳必赢（无结界或结界将结束时优先）
-	if player.binding_field_turns == 0:
-		var ubw_idx := _find_skill_index(all_skills, player, "无限剑制")
-		if ubw_idx >= 0 and player.energy >= 3:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": ubw_idx, "target_id": player.player_id }
-
-	# 2. 结界内技能：优先使用高伤害/低耗技能（跳过投影、无限剑制、普攻自身）
-	var best_bf_idx: int = -1
-	var best_bf_skill: SkillData = null
-	for i in range(all_skills.size()):
-		var s: SkillData = all_skills[i]
-		if s.rule_name() == "投影" or s.rule_name() == "无限剑制" or s.rule_name() == "普攻":
+	var best: PlayerState
+	for p in alive_players:
+		if p.player_id == caster.player_id or p.team_id != caster.team_id:
 			continue
-		if s.is_passive:
-			continue  # 被动技不需要主动使用
-		if player.energy < s.energy_cost:
-			continue
-		if not ActionRules.available(player, s, others, distance_system):
-			continue
-		if best_bf_skill == null or s.energy_cost < best_bf_skill.energy_cost \
-		or (s.energy_cost == best_bf_skill.energy_cost and _skill_damage(s) > _skill_damage(best_bf_skill)):
-			best_bf_idx = i
-			best_bf_skill = s
-	if best_bf_idx >= 0:
-		var target := _pick_best_target(player, best_bf_skill, others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": best_bf_idx, "target_id": target }
-
-	# 3. 投影技能：用完即消失，有投影时优先用掉
-	if player.projected_skill != null and not player.projected_used_this_round:
-		var proj_idx := _find_skill_index(all_skills, player, player.projected_skill.skill_name)
-		if proj_idx >= 0 and player.energy >= player.projected_skill.energy_cost:
-			var pt := _pick_best_target(player, player.projected_skill, others, distance_system)
-			if pt >= 0:
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": proj_idx, "target_id": pt }
-
-	# 4. 伪·螺旋剑：2耗4伤
-	var spiral_idx := _find_skill_index(all_skills, player, "伪·螺旋剑")
-	if spiral_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[spiral_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": spiral_idx, "target_id": target }
-
-	# 只差一次聚气就能用螺旋剑，除非普攻能终结目标。
-	if spiral_idx>=0 and player.energy==1 and not others.any(func(p): return p.hp<=1 and distance_system.get_distance(player.player_id,p.player_id)==1):
-		return _charge()
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-
-	return {}
+		if not best or p.energy > best.energy or (p.energy == best.energy and p.hp < best.hp):
+			best = p
+	return best if best else caster
 
 ## 估算技能伤害（用于结界技能比较优先级）
 func _skill_damage(skill: SkillData) -> float:
@@ -585,122 +393,16 @@ func _skill_damage(skill: SkillData) -> float:
 			dmg = max(dmg, effect.value)
 	return dmg
 
-## 波风水门专用决策策略
-## 优先级：漂泊九尾（高气+限定）> 螺旋丸（有气+有标记连击）> 飞雷神（有标记）> 飞雷神聚 > 普攻 > 充能
-func _decide_minato_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 漂泊九尾：5气限定技，高气时优先释放
-	var nine_tails_idx := _find_skill_index(all_skills, player, "漂泊九尾")
-	if nine_tails_idx >= 0 and player.energy >= 5:
-		# 策略：气满5时释放九尾
-		return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": nine_tails_idx, "target_id": player.player_id }
-
-	# 2. 螺旋丸：2气3伤，无视距离
-	var rasengan_idx := _find_skill_index(all_skills, player, "螺旋丸")
-	if rasengan_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[rasengan_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": rasengan_idx, "target_id": target }
-
-	# 3. 飞雷神：消耗1标记，0.5伤+标记
-	var ftg_idx := _find_skill_index(all_skills, player, "飞雷神")
-	if ftg_idx >= 0 and player.ftg_marks >= 1:
-		var target := _pick_best_target(player, all_skills[ftg_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": ftg_idx, "target_id": target }
-
-	# 有机会用半点伤害收尾才补标记，避免与飞雷神在零气之间无限往复。
-	var ftg_charge_idx := _find_skill_index(all_skills, player, "飞雷神聚")
-	if ftg_charge_idx >= 0 and player.ftg_marks==0 and player.energy==0 and others.any(func(p): return p.hp<=.5 and p.shield==0):
-		return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": ftg_charge_idx, "target_id": player.player_id }
-
-	# 5. 飞雷神拔除：被标记时拔除
-	if player.ftg_marked_by.size() > 0:
-		var ftg_remove_idx := _find_skill_index(all_skills, player, "飞雷神拔除")
-		if ftg_remove_idx >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": ftg_remove_idx, "target_id": player.player_id }
-
-	if rasengan_idx>=0 and player.energy<2:
-		return _charge()
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-
-	# 返回空让调用方走默认充能逻辑
-	return {}
-
-## 迈特凯专用决策策略
-## 优先级：双龙戏珠（有分身+夜凯时）> 夜凯/昼虎（高伤害）> 夕象 > 分身 > 聚气
-func _decide_might_gai_action(
-	player: PlayerState,
-	others: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-
-	# 1. 双龙戏珠：有分身时夜凯自动变双龙（夜凯在技能列表中，使用时会自动变）
-	if player.clone_count > 0:
-		var night_kai_idx := _find_skill_index(all_skills, player, "夜凯")
-		if night_kai_idx >= 0 and player.energy >= 5 and not "夜凯" in player.limited_skills_used:
-			var target := _pick_best_target(player, all_skills[night_kai_idx], others, distance_system)
-			if target >= 0:
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": night_kai_idx, "target_id": target }
-
-	# 2. 昼虎：5耗4伤，高伤害优先
-	var day_tiger_idx := _find_skill_index(all_skills, player, "昼虎")
-	if day_tiger_idx >= 0 and player.energy >= 5:
-		var target := _pick_best_target(player, all_skills[day_tiger_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": day_tiger_idx, "target_id": target }
-
-	# 3. 夜凯（无分身时直接5伤）
-	var night_kai_idx2 := _find_skill_index(all_skills, player, "夜凯")
-	if night_kai_idx2 >= 0 and player.energy >= 5 and not "夜凯" in player.limited_skills_used:
-		var target := _pick_best_target(player, all_skills[night_kai_idx2], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": night_kai_idx2, "target_id": target }
-
-	# 4. 夕象：1耗，连续回合增伤
-	var evening_elephant_idx := _find_skill_index(all_skills, player, "夕象")
-	if evening_elephant_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[evening_elephant_idx], others, distance_system)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": evening_elephant_idx, "target_id": target }
-
-	# 5. 分身：2耗2伤，有分身时不可再放
-	if player.clone_count == 0:
-		var clone_idx := _find_skill_index(all_skills, player, "分身")
-		if clone_idx >= 0 and player.energy >= 2:
-			var target := _pick_best_target(player, all_skills[clone_idx], others, distance_system)
-			if target >= 0:
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": clone_idx, "target_id": target }
-
-	# 6. 八门未全开时优先聚气（八门遁甲被动，聚气=开门）
-	# 返回空让 AI 走默认充能逻辑
-	return {}
-
-## 在技能列表中查找指定技能的索引
-func _find_skill_index(all_skills: Array[SkillData], _player: PlayerState, skill_name: String) -> int:
-	for i in range(all_skills.size()):
-		if all_skills[i].rule_name() == skill_name:
-			return i
-	return -1
-
 ## 选择最佳目标（最低HP的敌人，排除队友）
 func _pick_best_target(player: PlayerState, skill: SkillData, others: Array[PlayerState], distance_system: DistanceSystem) -> int:
+	if not ActionRules.cost_issue(player,skill).is_empty():
+		return -1
 	var valid: Array[PlayerState] = []
 	for other in others:
 		# 防御性过滤：排除队友（塔模式 team_id != 0 时同队不打）
 		if player.team_id != 0 and other.team_id == player.team_id:
 			continue
-		if ActionRules.cost_issue(player,skill).is_empty() and ActionRules.target_issue(player,skill,other,distance_system).is_empty():
+		if ActionRules.target_issue(player,skill,other,distance_system).is_empty():
 			valid.append(other)
 	if valid.size() == 0:
 		return -1
@@ -714,302 +416,4 @@ func decide_bell_action(player: PlayerState, alive_players: Array[PlayerState]) 
 	if player.bell_count <= 0:
 		return false
 	var hp_ratio: float = player.hp / player.character.max_hp
-	# 血量越低越倾向招架；钟多也倾向使用
-	if hp_ratio <= 0.35:
-		return true
-	if hp_ratio <= 0.6 and player.bell_count >= 2:
-		return true
-	if player.bell_count >= 3:
-		return true
-	return false
-
-## ── 慈悲尖塔敌人差异化AI ───────────────────────────────────────────────
-## 敌人策略按模板文件分派，模板强化和显示名变化不改变行为。
-func _decide_tower_enemy_action(
-	player: PlayerState,
-	alive_players: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var name := CharacterRegistry.tower_id(player.character)
-	# 医疗兵需要全场列表（含友方）以判断治疗/攻击目标，其余只传敌方
-	var enemies := _tower_enemies(player, alive_players)
-	match name:
-		"训练兵":
-			return _ai_trainee(player, enemies, distance_system)
-		"铁盾兵":
-			return _ai_shield_guard(player, enemies, distance_system)
-		"爆破手":
-			return _ai_bomber(player, enemies, distance_system)
-		"术师":
-			return _ai_mage(player, enemies, distance_system)
-		"医疗兵":
-			return _ai_medic(player, alive_players, distance_system)
-		"狂战士":
-			return _ai_berserker(player, enemies, distance_system)
-		"影刃":
-			return _ai_shadow_blade(player, enemies, distance_system)
-		"石像鬼":
-			return _ai_gargoyle(player, enemies, distance_system)
-		"破败王者（怒）":
-			return _ai_blade_lord(player, enemies, distance_system)
-		"漩涡鸣人（仙人模式）":
-			return _ai_sage_naruto(player, enemies, distance_system)
-		"司马懿（狂）":
-			return _ai_sima_yi(player, enemies, distance_system)
-	return {}
-
-## 从存活列表中提取敌方目标（team_id != player.team_id）
-func _tower_enemies(player: PlayerState, alive_players: Array[PlayerState]) -> Array[PlayerState]:
-	var result: Array[PlayerState] = []
-	for p in alive_players:
-		if p.player_id == player.player_id:
-			continue
-		if p.team_id == player.team_id and player.team_id != 0:
-			continue
-		result.append(p)
-	return result
-
-## 从存活列表中提取友方目标（含自己）
-func _tower_allies(player: PlayerState, alive_players: Array[PlayerState]) -> Array[PlayerState]:
-	var result: Array[PlayerState] = []
-	for p in alive_players:
-		if player.team_id != 0:
-			if p.team_id == player.team_id:
-				result.append(p)
-		else:
-			if p.player_id == player.player_id:
-				result.append(p)
-	return result
-
-## 训练兵：无技能，走默认普攻/充能逻辑
-func _ai_trainee(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	return {}
-
-## 铁盾兵：护盾为0时举盾(1气)，有盾或有气时普攻，否则充能
-func _ai_shield_guard(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	if player.shield == 0 and player.energy >= 1:
-		var idx := _find_skill_index(all_skills, player, "举盾")
-		if idx >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": idx, "target_id": player.player_id }
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## 爆破手：半血以下或气≥2时优先自爆(2气3伤)，否则普攻
-func _ai_bomber(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	# 半血以下或气≥2且有目标时自爆
-	if player.hp <= player.character.max_hp * 0.5 or player.energy >= 2:
-		var bomb_idx := _find_skill_index(all_skills, player, "自爆")
-		if bomb_idx >= 0 and player.energy >= 2:
-			var target := _pick_best_target(player, all_skills[bomb_idx], enemies, ds)
-			if target >= 0:
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": bomb_idx, "target_id": target }
-	# 普攻
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## 术师：优先麻痹最低血目标(2气)，否则普攻
-func _ai_mage(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	var para_idx := _find_skill_index(all_skills, player, "麻痹术")
-	if para_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[para_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": para_idx, "target_id": target }
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## 医疗兵：队友(含自己)有伤且气≥2时治疗最低血队友，否则普攻
-func _ai_medic(player: PlayerState, alive_players: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	var heal_idx := _find_skill_index(all_skills, player, "治疗")
-	if heal_idx >= 0 and player.energy >= 2:
-		# 找最低血友方（含自己）
-		var allies := _tower_allies(player, alive_players)
-		var wounded: Array[PlayerState] = []
-		for a in allies:
-			if a.hp < a.character.max_hp:
-				wounded.append(a)
-		if wounded.size() > 0:
-			wounded.sort_custom(func(a, b): return a.hp < b.hp)
-			var target_p := wounded[0]
-			# 治疗是ENEMY_SINGLE目标，需要目标在射程内
-			if ActionRules.in_range(player,all_skills[heal_idx],target_p,ds):
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": heal_idx, "target_id": target_p.player_id }
-	# 普攻
-	var enemies := _tower_enemies(player, alive_players)
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## 狂战士：气≥2时重劈(2伤)，否则普攻
-func _ai_berserker(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	var heavy_idx := _find_skill_index(all_skills, player, "重劈")
-	if heavy_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[heavy_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": heavy_idx, "target_id": target }
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## 影刃：气≥2时暗杀(2穿透)，否则普攻(1穿透)
-func _ai_shadow_blade(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	var assassinate_idx := _find_skill_index(all_skills, player, "暗杀")
-	if assassinate_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[assassinate_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": assassinate_idx, "target_id": target }
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## 石像鬼：护盾为0时石化皮肤(+2盾,1气)，有盾时普攻(射程2)
-func _ai_gargoyle(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	if player.shield == 0 and player.energy >= 1:
-		var stone_idx := _find_skill_index(all_skills, player, "石化皮肤")
-		if stone_idx >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": stone_idx, "target_id": player.player_id }
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## 破败王者（怒）：锁定技绑定普攻，优先普攻推进阶段
-## 阶段1=普攻附带目标50%HP伤害，阶段2=普攻后回半血，阶段3=普攻后+2气
-## 策略：有气时优先普攻（每阶段收益巨大），半血时悲痛刷新阶段更有利
-func _ai_blade_lord(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## 仙人鸣人：气≥2时优先超大玉螺旋丸(4伤)，气≥2且有低血目标时蛙组手(2真伤)，否则普攻
-## 仙人之力被动聚气+1，无需主动触发
-func _ai_sage_naruto(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	# 1. 超大玉螺旋丸：2气4伤，最高优先
-	var rasengan_idx := _find_skill_index(all_skills, player, "仙法·超大玉螺旋丸")
-	if rasengan_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[rasengan_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": rasengan_idx, "target_id": target }
-	# 2. 蛙组手：2气2真伤（必中），对有护盾的目标优先
-	var frog_idx := _find_skill_index(all_skills, player, "蛙组手")
-	if frog_idx >= 0 and player.energy >= 2:
-		var target := _pick_best_target(player, all_skills[frog_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": frog_idx, "target_id": target }
-	# 3. 普攻
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## 司马懿（狂）：普攻是核心（触发反馈怒标记真伤 + 鬼才额外回合）
-## 策略：有气就普攻，没气时反馈被动积攒怒标记
-func _ai_sima_yi(player: PlayerState, enemies: Array[PlayerState], ds: DistanceSystem) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	# 普攻：0.5伤 + 触发怒标记真实伤害
-	var basic_idx := _find_skill_index(all_skills, player, "普攻")
-	if basic_idx >= 0 and player.energy >= 1:
-		var target := _pick_best_target(player, all_skills[basic_idx], enemies, ds)
-		if target >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": basic_idx, "target_id": target }
-	return {}
-
-## ── 宙斯Boss AI策略 ───────────────────────────────────────────────
-## 宙斯拥有多个行动权，每次行动按优先级决策：
-## 1. 神大罚（限定技）：HP≤25且未用时，选最高血敌人
-## 2. 神罚：有1气时AOE伤害（优先消耗气）
-## 3. 变异军团：有行动权且召唤物未满时召唤
-## 4. 神盾：无盾时用行动权加盾
-## 5. 无可用行动时聚气（但宙斯聚气=0气，相当于跳过）
-func _decide_zeus_action(
-	player: PlayerState,
-	alive_players: Array[PlayerState],
-	distance_system: DistanceSystem
-) -> Dictionary:
-	var all_skills := player.get_all_skills()
-	var enemies := _tower_enemies(player, alive_players)
-	var is_phase2 := CharacterRegistry.tower_id(player.character) == "宙斯（幻象·二阶段）"
-
-	# 1. 神大罚（限定技）：HP≤25且未使用，选最高血敌人
-	if player.hp <= 25 and not player.zeus_judgement_used:
-		var judge_idx := _find_skill_index(all_skills, player, "神大罚")
-		if judge_idx >= 0:
-			# 选HP最高的敌人
-			var best_target := -1
-			var best_hp := -1.0
-			for e in enemies:
-				if e.is_alive and e.hp > best_hp:
-					best_hp = e.hp
-					best_target = e.player_id
-			if best_target >= 0:
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": judge_idx, "target_id": best_target }
-
-	# 2. 神罚：有1气时AOE
-	if player.energy >= 1:
-		var punish_idx := _find_skill_index(all_skills, player, "神罚")
-		if punish_idx >= 0:
-			# 神罚是AOE，目标可为任意（GameManager用ENEMY_ALL处理）
-			var target := _pick_best_target(player, all_skills[punish_idx], enemies, distance_system)
-			if target >= 0:
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": punish_idx, "target_id": target }
-
-	# 3. 变异军团：有行动权且召唤物未满时召唤
-	if player.action_points > 0:
-		# 检查已有召唤物数量
-		var existing := 0
-		for p in alive_players:
-			if p.team_id == player.team_id:
-				if is_phase2 and CharacterRegistry.tower_id(p.character) == "克罗狄亚":
-					existing += 1
-				elif not is_phase2 and CharacterRegistry.tower_id(p.character) == "异种":
-					existing += 1
-		var max_summons := 1 if is_phase2 else 2
-		if existing < max_summons:
-			var summon_idx := _find_skill_index(all_skills, player, "变异军团")
-			if summon_idx >= 0:
-				return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": summon_idx, "target_id": player.player_id }
-
-	# 4. 神盾：无盾时有行动权则加盾
-	if player.shield == 0 and player.action_points > 0:
-		var shield_idx := _find_skill_index(all_skills, player, "神盾")
-		if shield_idx >= 0:
-			return { "action": PlayerState.ActionType.USE_SKILL, "skill_index": shield_idx, "target_id": player.player_id }
-
-	# 5. 无可用行动：聚气（宙斯聚气得0气但消耗行动权结束回合）
-	return { "action": PlayerState.ActionType.CHARGE, "skill_index": -1, "target_id": -1 }
+	return hp_ratio <= .35 or (hp_ratio <= .6 and player.bell_count >= 2) or player.bell_count >= 3

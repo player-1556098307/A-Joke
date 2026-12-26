@@ -24,13 +24,9 @@ func _ready() -> void:
 	for item in CharacterRegistry.list():
 		var cd: CharacterData = item.resource
 		var id: String = item.id
-		var atlas := ResourceLoader.exists(SkyActor.ART + id + ".png")
 		actor.setup(cd)
 		check(actor.identity == id,"actor id %s" % id)
-		if atlas:
-			check(actor.sheet != null and actor.sheet.resource_path.get_file() == id + ".png","actor sheet %s" % id)
-		else:
-			check(actor.sheet == null and actor._portrait == cd.portrait, "fallback keeps own portrait %s" % id)
+		check(actor.sheet != null and actor.sheet.resource_path.get_file() == id + ".png","actor sheet %s" % id)
 		var unique := {}
 		var cards: Array = [null]
 		cards.append_array(cd.skills)

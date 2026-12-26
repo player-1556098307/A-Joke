@@ -96,6 +96,9 @@ func _process(_delta: float) -> void:
 		var ui = scene.get_node("GameUI")
 		if not ui.gesture_panel.visible or ui._human_player_id!=expected:
 			return
+		if ui.hud.location.text!="联机 2v2" or ui.hud.trim.court!=ui.players_container.court or not ui.btn_rock.printed:
+			fail("team match missing battle HUD")
+			return
 		stage="done"
 		ui.btn_rock.pressed.emit()
 		print("V2_PASS F",seat," lobby to battle, seat=",expected," team=",seat+1)

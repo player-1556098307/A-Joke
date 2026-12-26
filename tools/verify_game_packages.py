@@ -11,12 +11,19 @@ RETIRED = ("hgw/", "hgw2/", "hgw_", "hgw2_", "grail_war", "grail_cast", "grail_s
             "wind_gorge.png", "spire_chasm.png", "blessings.png")
 REQUIRED = ("scenes/main_menu.tscn", "scenes/character_select.tscn", "scenes/main.tscn",
             "scenes/net/lobby.tscn", "scenes/net/room.tscn", "scenes/tower/tower_select.tscn",
-            "scenes/tower/tower_battle.tscn", "scenes/game_over.tscn", "server/server_main.tscn",
-            "ui/battle_court.gd", "ui/court_light.gdshader", "ui/blessing_card.gd", "ui/profile_art.gd",
+            "scenes/tower/tower_battle.tscn", "scenes/tower/gatekeeper.gd", "scenes/game_over.tscn", "server/server_main.tscn",
+            "ui/battle_court.gd", "ui/four_ground.gdshader", "ui/four_actor.gdshader", "ui/blessing_card.gd", "ui/profile_art.gd",
+            "ui/court/stage.gd", "ui/court/garden.gd", "ui/court/impact.gd", "ui/court/sanctum.gd",
+            "ui/court/hero.gdshader", "ui/court/stone.gdshader", "ui/court/glass.gdshader",
+            "assets/sky/court/sigils.svg.import","data/battle_status.json",
+            "ui/actor_rig.gd","ui/actor_motion.gd","ui/court/figure.gd","ui/court/finale.gd","ui/court/wind.gd",
+            *(f"ui/court/{name}.gdshader" for name in ("drifting","finale","portrait","volley","impact","orb","aura","horizon","grove","contact","wind_silk")),
+            *(f"assets/sky/court/{name}.png.import" for name in ("slate", "maple", "peaks", "cloud")),
             "assets/sky/interface/fonts/OFL.txt", "assets/sky/interface/eclipse_hands.png.import",
-            *(f"assets/sky/stages/{name}.png.import" for name in ("sun_court", "dusk_court", "stellar_court", "spire_nave", "spire_eclipse")),
+            *(f"assets/sky/stages/{name}.png.import" for name in ("four/sun_court", "four/dusk_court", "four/stellar_court", "spire_nave", "spire_eclipse")),
+            *(f"assets/sky/heroes/four/{name}.png.import" for name in ("big_herta", "oberon")),
             *(f"assets/sky/arts/cel_{i:02}.png.import" for i in range(1, 6)),
-            *(f"assets/sky/profiles/stand_{i:02}.png.import" for i in range(1, 10)))
+            *(f"assets/sky/profiles/stand_{i:02}.png.import" for i in range(1, 11)))
 
 
 def manifest(path):
@@ -55,7 +62,7 @@ def manifest(path):
 def check(path):
     names = manifest(path)
     excluded = [n for n in names if any(part in n.lower() for part in RETIRED) or
-                n.startswith(("tests/", "prototype/", "tools/", "addons/godot_ai/", "ui/references/"))]
+                n.startswith(("tests/", "prototype/", "tools/", "addons/godot_ai/", "ui/references/", "voice_refs/"))]
     missing = [scene for scene in REQUIRED if not any(n in (scene,scene+".remap") for n in names)]
     print(path.name, path.stat().st_size, len(names), "resources", "missing", missing,
           "retired or development resources", len(excluded))

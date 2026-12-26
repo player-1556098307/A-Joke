@@ -24,7 +24,7 @@ media = {
                "assets/sky/stages/*court.png"],
     "tower": ["assets/sky/cast/*", "assets/sky/stages/spire*", "assets/sky/arts/cel_*",
               "assets/sky/arts/blessing*", "assets/sky/gatekeeper.png", "assets/sky/tower_entry.png",
-              "assets/sky/interface/cel_chamber.png", "assets/audio/bgm/zeus_phase2_bgm.mp3"],
+              "assets/sky/interface/cel_chamber.png"],
 }
 
 
@@ -65,14 +65,16 @@ exclude = [part.strip() for part in filters.split(",")]
 packed = {key: [] for key in media}
 files = subprocess.check_output(["git", "ls-files", "-z", "--", "assets", "core", "scenes", "ui",
                                  "server", "data", "resources", "addons/com.heroiclabs.nakama"], cwd=root)
-for name in files.decode().strip("\0").split("\0"):
+audio = {p.relative_to(root).as_posix() for p in (root/"assets/audio").glob("*/*")
+         if p.name.endswith((".ogg", ".ogg.import", ".wav", ".wav.import"))}
+for name in sorted(set(files.decode().strip("\0").split("\0")) | audio):
     original = re.sub(r"\.(import|uid)$", "", name)
     if matches(original, exclude) or name.endswith((".tmp", ".md")):
         continue
     src, dst = root / name, project / name
     if name.startswith("assets/audio/score/"):
-        if name.endswith(".ogg") and not (dest / src.name).exists():
-            encode(src, dest / src.name, "-ac", "1", "-ar", "24000", "-q:a", "0")
+        if name.endswith(".ogg") and (not (dest / src.name).exists() or src.stat().st_mtime > (dest / src.name).stat().st_mtime):
+            shutil.copy2(src, dest / src.name)
         continue
     dst.parent.mkdir(parents=True, exist_ok=True)
     if name.endswith(".import"):
@@ -83,9 +85,6 @@ for name in files.decode().strip("\0").split("\0"):
         content = texture_options(name, src.read_text("utf8")).encode()
         if not dst.exists() or dst.read_bytes() != content:
             dst.write_bytes(content)
-    elif name.endswith("zeus_phase2_bgm.mp3"):
-        if not dst.exists():
-            encode(src, dst, "-ac", "1", "-ar", "24000", "-b:a", "48k")
     elif not dst.exists() or dst.read_bytes() != src.read_bytes():
         shutil.copy2(src, dst)
 

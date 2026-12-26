@@ -249,7 +249,7 @@ func _audio() -> void:
 		b.pressed.connect(func():
 			b.text = type
 			if type == "语音":
-				if Soundscape.speak("准备好了，出发吧！",true): return
+				if Soundscape.line("big_herta","intro",true): return
 				b.text = "语音不可用" if SettingsManager.volumes.voice>0 else "语音静音"
 			elif not SettingsManager.sfx_enabled or SettingsManager.volumes.effects<=0:
 				b.text = "音效静音"

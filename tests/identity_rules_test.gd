@@ -141,9 +141,44 @@ func decisions() -> void:
 	check(not gm.submit_action(0,move.action,move.skill_index,move.target_id,1) and gai.hp==16 and gai.energy==1,"拒绝错误费用且不扣费")
 	check(gm.submit_action(0,move.action,move.skill_index,move.target_id,move.get("hp_paid",0)) and gai.hp==14,"接受准确支付意图")
 
+# 同一控制器连续替不同角色决策，复核优先招式、资源门槛、敌友和技能索引的变化。
+func tower_preferences() -> void:
+	var ai := AIController.new()
+	var seats := DistanceSystem.new()
+	seats.setup([8,1,3,6])
+	var left := PlayerState.new(1,"left",CharacterRegistry.get_character("minato"),false)
+	var right := PlayerState.new(6,"right",CharacterRegistry.get_character("sasuke"),false)
+	var ally := PlayerState.new(3,"ally",CharacterRegistry.get_character("sakura"),false)
+	left.hp = 2
+	right.hp = 4
+	ally.hp = 1
+	ally.team_id = 2
+	var preferred := {"爆破手":"自爆","狂战士":"重劈","术师":"麻痹术","影刃":"暗杀","铁盾兵":"举盾","石像鬼":"石化皮肤",
+		"漩涡鸣人（仙人模式）":"仙法·超大玉螺旋丸","司马懿（狂）":"普攻","破败王者（怒）":"普攻"}
+	for id in preferred:
+		var source: CharacterData = load(CharacterRegistry.TOWER_DIR+id+".tres")
+		var p := PlayerState.new(8,id,renamed(source,preferred[id]),false)
+		p.team_id = 2
+		p.energy = 2
+		var living: Array[PlayerState] = [ally,right,p,left]
+		var first := ai.decide_action(p,living,seats)
+		var self_cast: bool = id in ["铁盾兵","石像鬼"]
+		check(first.action==Action.USE_SKILL and p.get_all_skills()[first.skill_index].rule_name()==preferred[id]
+			and first.target_id==(8 if self_cast else 1),"塔内技能优先级 "+id)
+		p.energy = 1
+		p.shield = 1
+		left.untargetable_turns = 1
+		var second := ai.decide_action(p,living,seats)
+		check(second.action==Action.USE_SKILL and p.get_all_skills()[second.skill_index].rule_name()=="普攻"
+			and second.target_id==6,"重新筛选耗气和目标 "+id)
+		p.knockdown_turns = 1
+		check(ai.decide_action(p,living,seats).action==Action.CHARGE,"击飞时只聚气 "+id)
+		left.untargetable_turns = 0
+
 func _ready() -> void:
 	add_child(gm)
 	registry()
+	tower_preferences()
 	replacements()
 	await character_rules()
 	await decisions()

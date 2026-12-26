@@ -27,6 +27,8 @@ func _ready() -> void:
 	_assert(ui._player_cards.size() >= 2, "2: 玩家卡片至少2张（1真人+1+敌人）（实际=%d）" % ui._player_cards.size())
 	_assert(ui._human_player_id == 0, "3: 真人玩家ID=0（实际=%d）" % ui._human_player_id)
 	_assert(battle._floor_label.text.contains("第1层"), "4: 层标签=第1层（实际=%s）" % battle._floor_label.text)
+	_assert(ui.hud.trim.court == ui.players_container.court and ui.hud.location.text.contains("第 1 层")
+		and ui.players_container.court.texture.resource_path.ends_with("stages/spire_nave.png"), "4a: 新战场保留尖塔楼层与专属场景")
 
 	var gm := GameManager
 	var human := gm.get_player(0)
@@ -60,6 +62,9 @@ func _ready() -> void:
 	]
 	battle._update_buff_btn_visibility()
 	_assert(battle._buff_btn.visible, "12: 有祝福+战斗阶段时buff按钮显示")
+	var buff: Rect2 = battle._buff_btn.get_global_rect()
+	_assert(buff.end.x < ui.hud.speed.global_position.x and buff.position.y == ui.hud.speed.global_position.y,
+		"12a: 祝福在倍速左侧，不占后排名牌区域")
 
 	# 点击按钮 → 面板弹出
 	battle._toggle_buff_panel()

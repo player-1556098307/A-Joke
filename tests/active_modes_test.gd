@@ -53,11 +53,41 @@ func _ready() -> void:
 	await get_tree().process_frame
 	check(roster.all_characters.size()==CharacterRegistry.list().size(),"full classic roster")
 	check(roster.selected_character!=null and not roster._start.disabled,"start available")
+	roster._select_character(null)
+	check(roster._start.disabled and not roster._details._expand.visible and roster._details._rows.get_child_count()==0,"empty selection clears the ticket and blocks start")
+	check(roster._start.focus_mode==Control.FOCUS_NONE,"empty start is outside the focus chain")
+	for g in ["S","A","B","C"]:
+		roster._set_filter(g)
+		check(roster.selected_character.grade==g and roster._details._character==roster.selected_character,g+" selection matches the displayed profile")
+		for cd in roster.all_characters:
+			check(roster._roster._items[cd].visible==(cd.grade==g),g+" filter "+cd.character_name)
+		await get_tree().process_frame
+	roster._set_filter("")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var list: SkyRoster = roster._roster
+	var last := list._grid.get_child(-1) as Button
+	list.ensure_control_visible(last)
+	await get_tree().process_frame
+	check(list.get_global_rect().grow(1).encloses(last.get_global_rect()),"last card reachable after clearing the filter")
 	roster._demo.pressed.emit()
 	check(roster._featured.size()==4 and roster._fixed and roster.ai_count==3,"four-character rehearsal")
+	check(roster.selected_character in roster._featured and roster._minus.disabled and roster._plus.disabled,"rehearsal replaces outside pick and locks AI")
+	for i in roster.GRADES.size():
+		var available: bool = i==0 or roster._featured.any(func(cd): return cd.grade==roster.GRADES[i])
+		check(roster._grades.get_child(i).disabled!=available,"rehearsal grade "+str(i))
+		check((roster._grades.get_child(i).focus_mode==Control.FOCUS_ALL)==available,"skip disabled grades "+str(i))
+	check(roster._minus.focus_mode==Control.FOCUS_NONE and roster._plus.focus_mode==Control.FOCUS_NONE,"skip locked AI controls")
 	roster._demo.pressed.emit()
+	roster._minus.grab_focus()
+	roster._count(-12)
+	check(roster.ai_count==1 and roster._minus.disabled and not roster._plus.disabled,"free selection restores AI controls")
+	check(roster._minus.focus_mode==Control.FOCUS_NONE and roster._plus.has_focus(),"focus moves off the disabled minus")
+	roster._plus.grab_focus()
 	roster._count(12)
 	check(roster.ai_count==7,"up to eight participants")
+	check(roster._plus.disabled and not roster._minus.disabled,"AI upper limit")
+	check(roster._plus.focus_mode==Control.FOCUS_NONE and roster._minus.has_focus(),"focus moves off the disabled plus")
 	var titles := {}
 	var profiles := 0
 	for item in CharacterRegistry.list():
@@ -72,17 +102,26 @@ func _ready() -> void:
 			check(not details._expand.visible and not details._gallery.visible,item.id+" no unrelated figure")
 			continue
 		profiles+=1
+		if item.id=="mightgai":
+			details._stage.grab_focus()
+			_press_key(window,KEY_RIGHT)
+			check(details._expand.has_focus(),"right from the preview reaches the illustration")
 		details._expand.pressed.emit()
 		await get_tree().process_frame
 		var gallery:=details._gallery
 		check(gallery.visible and not details._skills.visible,item.id+" opens in place")
 		check(gallery._id==item.id and gallery._sheet.get_size()==Vector2(1254,1254),item.id+" correct art atlas dimensions")
 		if item.id=="mightgai":
+			check(gallery._return.has_focus(),"opening art transfers focus to return")
+			_press_key(window,KEY_UP)
+			check(gallery._form.has_focus(),"up from return reaches the form toggle")
 			gallery._form.pressed.emit()
 			check(gallery._id=="mightgai_gate" and roster.selected_character==item.resource,"second appearance is cosmetic")
 		gallery._return.pressed.emit()
+		if item.id=="mightgai":
+			check(details._expand.has_focus(),"closing art restores the illustration button")
 		check(not gallery.visible and details._skills.visible and details._expand.visible,item.id+" return to skills")
-	check(profiles==17,"profile count")
+	check(profiles==19,"all 19 selectable characters have full-body art")
 	window.size=Vector2i(960,540)
 	await get_tree().process_frame
 	roster._select_character(CharacterRegistry.get_character("edohashirama"))
@@ -97,8 +136,24 @@ func _ready() -> void:
 	roster._details._gallery._return.pressed.emit()
 	await get_tree().process_frame
 	check(before_scroll>0 and before_scroll==long_list.scroll_vertical,"portrait preserves skill scroll position %d -> %d, height=%d, max=%d" % [before_scroll,long_list.scroll_vertical,long_list.size.y,long_list.get_v_scroll_bar().max_value])
+	roster._details._expand.pressed.emit()
+	for id in ["big_herta","oberon"]:
+		var cd := CharacterRegistry.get_character(id)
+		roster._select_character(cd)
+		var art = roster._details._gallery
+		check(art.visible and art._id==id and not art._form.visible,id+" switches in the full-body viewer")
+		check(art._sheet.resource_path=="res://assets/sky/profiles/stand_10.png" and art._sheet==roster._details._art and art._sheet==roster._roster._items[cd]._sheet,id+" shares the new illustration across all three views")
+	roster._details._gallery._return.pressed.emit()
+	check(roster._details._skills.visible and long_list.scroll_vertical==0,"a new pick starts at its first skill")
 	print("PASS=%d FAIL=%d" % [passed,errors])
 	get_tree().quit(1 if errors else 0)
+
+func _press_key(window: SubViewport, code: Key) -> void:
+	for down in [true,false]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.pressed = down
+		window.push_input(key,true)
 
 func _check_boot(window: SubViewport,home: Control) -> void:
 	if not home.has_node("BootTicket"):
@@ -145,6 +200,7 @@ func _check_menu_themes(window: SubViewport) -> void:
 		actor.free()
 	var subjects := ["Whale","Medusa","Astrolabe","StairsRoute"]
 	var skies := ["clouds","ocean","storm","stairs_sky"]
+	var order: Array = []
 	for i in subjects.size():
 		SettingsManager.menu_theme = i
 		SettingsManager.reduced_fx = true
@@ -152,7 +208,7 @@ func _check_menu_themes(window: SubViewport) -> void:
 		window.add_child(menu)
 		await get_tree().process_frame
 		var cover = menu.get_node("Cover")
-		check(not menu.find_child("Theme0",true,false),"themes only in settings")
+		check(not menu.find_child("Theme0",true,false),"no theme buttons over the main cover")
 		check(cover.sky.get_node_or_null(subjects[i])!=null,"art for "+subjects[i])
 		if i==cover.Backdrop.ThemeId.STAIRS:
 			for layer in ["StairsSky","StairsRoute"]:
@@ -179,6 +235,18 @@ func _check_menu_themes(window: SubViewport) -> void:
 		for slot in 2:
 			check(preview.actors.get_child(slot).name==pair[slot].to_pascal_case(),"preview player "+str(slot))
 		settings.queue_free()
+		await get_tree().process_frame
+		var classic = preload("res://scenes/character_select.tscn").instantiate()
+		window.add_child(classic)
+		await get_tree().process_frame
+		var scene = classic.get_node("Scenery").sky
+		check(scene._id==i and not scene.is_processing(),"classic inherits the selected static landscape "+subjects[i])
+		check(not classic.find_child("Theme*",true,false),"theme picker belongs to settings only")
+		check(scene._sky.texture.resource_path.ends_with(skies[i]+".png") and SettingsManager.menu_theme==i,"classic reads the configured background")
+		check(classic.selected_character==CharacterRegistry.get_character("mightgai") and SceneManager.cover_pair==pair,"cover cast never chooses the player")
+		if i==0: order = classic.all_characters.duplicate()
+		check(classic.all_characters==order,"stable roster order for "+subjects[i])
+		classic.queue_free()
 		await get_tree().process_frame
 	SettingsManager.menu_theme = saved_theme
 	SettingsManager.reduced_fx = reduced

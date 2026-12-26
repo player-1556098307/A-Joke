@@ -2,16 +2,32 @@
 class_name ArenaFX
 extends Control
 
+# 普通施法第 4 个姿势伸手。弹道、音效、受击和数字共用命中时刻。
+const IMPACT := .38
+const INTERVAL := .118
+const TRAVEL := .223
+
+static func defense(result:Dictionary) -> String:
+	if result.get("invincible",false):return "无敌"
+	if result.get("immune_next_attack",false):return "免伤"
+	if result.get("clone_destroyed",false):return "分身挡伤"
+	if result.get("counter_stance_triggered",false) or result.get("uchiha_counter_triggered",false):return "招架"
+	if result.get("shield_absorbed",0)>0 or result.get("shield_blocked",false):return "护盾"
+	return "抵挡"
+
 const ELEMENTS := {
-	"vortex":["昼虎","螺旋丸","螺旋手里剑","飞雷神拔除"],
-	"spark":["千鸟","千鸟锐枪","麒麟","须佐能乎·九十九","须佐能乎·螺旋"],
+	"vortex":["昼虎","螺旋丸","螺旋手里剑","飞雷神拔除","仙法·超大玉螺旋丸"],
+	"spark":["千鸟","千鸟锐枪","麒麟","须佐能乎·九十九","须佐能乎·螺旋","神罚","神大罚","麻痹术"],
 	"bloom":["仙法·木龙覆花海","仙法·花树界降临","木龙之术·豪","木龙之术","木人之术","仙法·树界降诞","仙法·真数千手"],
-	"ember":["夜凯","双龙戏珠","夕象","豪火球之术","火遁·豪火球","火遁·豪龙火","伪·螺旋剑","斩魂"],
-	"flash":["飞雷神","飞雷神聚","砸钟","明神门","无限剑制"],
-	"phase":["日影舞","日晕舞","宇智波流·日晕舞","相位滑剑","怪力","须佐能乎·斩"],
-	"nova":["魔法","第七圣典·断罪死","原理血戒·断头台","于彼方点缀的梦之童话"]
+	"ember":["夜凯","双龙戏珠","夕象","豪火球之术","火遁·豪火球","火遁·豪龙火","伪·螺旋剑","斩魂","自爆"],
+	"flash":["飞雷神","飞雷神聚","砸钟","明神门","无限剑制","铁锤","圣剑锻造","Around Caliburn"],
+	"phase":["日影舞","日晕舞","宇智波流·日晕舞","相位滑剑","怪力","须佐能乎·斩","重劈","破败王者之刃","蛙组手"],
+	"nova":["魔法","第七圣典·断罪死","原理血戒·断头台","于彼方点缀的梦之童话","地狱魔杀","仲夏夜之梦"]
 }
+# 同系技能仍共用音效，专用造型只覆盖画面。
+const SIGNATURES:={"昼虎":"pressure","夜凯":"comet","无限剑制":"arsenal","螺旋手里剑":"pinwheel"}
 const COLORS := {"vortex":Color("#57c6ff"),"spark":Color("#9382ff"),"bloom":Color("#35ba71"),
+	"pressure":Color("#a8ecff"),"comet":Color("#ff372b"),"arsenal":Color("#ffc35c"),"pinwheel":Color("#4ddcff"),
 	"ember":Color("#ff4422"),"flash":Color("#ffbf33"),"phase":Color("#31df9f"),"nova":Color("#df71fe")}
 
 static func element(name_: String) -> String:
@@ -20,144 +36,181 @@ static func element(name_: String) -> String:
 			return family
 	return "strike"
 
-var start: Vector2
-var end: Vector2
-var tone: Color
-var kind: String
-var elapsed := 0.0
-var duration := 0.53
-var delay := 0.0
+static func visual(skill:String) -> String:
+	return SIGNATURES[skill] if SIGNATURES.has(skill) else element(skill)
 
-func _init(from: Vector2, to: Vector2, color: Color, type: String, offset := 0.0) -> void:
-	mouse_filter = MOUSE_FILTER_IGNORE
-	z_index = 5
-	start = from
-	end = to
-	tone = color
-	kind = type
-	delay = offset
-	if type in ["aura","heal","shield","bell"]:
-		duration = 0.76
+const SUPPORT:=["aura","heal","shield","bell","clone","charge","parry","counter","ward","blink","arsenal"]
+var start:Vector2
+var end:Vector2
+var tone:Color
+var kind:String
+var elapsed:=0.
+var duration:=.53
+var delay:=0.
+var travel:=.0
+var arena:SkyArena
+var arrived:bool:
+	get:return elapsed+.00001>=delay+travel
+
+func _init(from:Vector2,to:Vector2,color:Color,type:String,offset:=0.) -> void:
+	mouse_filter=MOUSE_FILTER_IGNORE
+	show_behind_parent=true
+	start=from
+	end=to
+	tone=color
+	kind=type
+	delay=offset
+	# 支援与攻击走同一段弹道，自身效果才会直接在原位生效。
+	travel=TRAVEL if start.distance_squared_to(end)>16. else 0.
+	if type in SUPPORT:duration=.76
 
 func _ready() -> void:
+	arena=get_parent() as SkyArena
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 
-func _process(delta: float) -> void:
-	elapsed += delta*SettingsManager.anim_speed
-	if elapsed > delay + duration:
+func _process(delta:float) -> void:
+	elapsed+=delta*SettingsManager.anim_speed
+	if elapsed>=delay+duration or SettingsManager.reduced_fx or (arena and arena.stage.active):
+		hide()
 		queue_free()
-	else:
-		queue_redraw()
+	elif elapsed>=delay:queue_redraw()
 
 func _draw() -> void:
-	if elapsed < delay:
+	var t:=elapsed-delay
+	if t<0. or t>=duration:return
+	if not arrived:
+		var f:=clampf(1.-(travel-t)/.168,0.,1.)
+		var head:=start.lerp(end,f)+Vector2.UP*(22.*sin(PI*f))
+		_trail(head,start.lerp(head,.56),f)
 		return
-	var t := clampf((elapsed - delay) / duration, 0.0, 1.0)
-	if kind in ["aura","heal","shield","bell"]:
-		_support(t)
-		return
-	var travel := 0.42 if start.distance_to(end) > 4 else 0.0
-	if t < travel:
-		var k := t / travel
-		var head := start.lerp(end,k) - Vector2(0,sin(k*PI)*25)
-		var tail := start.lerp(end,maxf(0,k-0.28))
-		_trail(k,head,tail)
-		return
-	var v := (t-travel)/(1.0-travel)
-	var fade := 1.0-v
-	_burst(v,fade)
-	draw_circle(end,26*fade,Color(tone,0.4*fade),true,-1,true)
-	draw_arc(end,9+51*sqrt(v),0,TAU,44,Color(tone,fade),3*fade+0.5,true)
-	for i in 9:
-		var d := Vector2.from_angle(TAU*i/9.0+0.28)
-		var point := end+d*15
-		var edge := d.orthogonal()*2.9*fade
-		_triangle(point+edge,point-edge,end+d*(34+(i%4)*11+v*29),Color(tone if i%2 else Color.WHITE,fade))
-	var slash := Vector2(45,-30)
-	draw_line(end-slash*(1-v),end+slash*(0.5+v),Color(tone,fade),8*fade+0.5,true)
-	draw_line(end-slash*(1-v),end+slash*(0.5+v),Color(Color.WHITE,fade),3*fade+0.3,true)
+	var k:=clampf((t-travel)/(duration-travel),0.,1.)
+	if kind in SUPPORT:_support(k)
+	else:_burst(k)
 
-func _triangle(a: Vector2, b: Vector2, c: Vector2, color: Color) -> void:
-	# 直接提交三角形，避免细小火花和末帧重合顶点再次参与多边形三角化。
-	draw_primitive(PackedVector2Array([a,b,c]),PackedColorArray([color,color,color]),PackedVector2Array())
+# 两端不对称的刃锋。直接画三角形，尾帧极小的顶点也无需多边形三角化。
+func _tip(a:Vector2,b:Vector2,w:float,c:Color) -> void:
+	var side:=a.direction_to(b).orthogonal()*w
+	draw_primitive(PackedVector2Array([a-side,a+side,b]),PackedColorArray([c,c,c]),PackedVector2Array())
 
-func _trail(k: float, head: Vector2, tail: Vector2) -> void:
-	draw_line(tail,head,Color(tone,0.52),10,true)
-	draw_line(tail,head,Color.WHITE,3,true)
-	var dir := start.direction_to(end)
+func _bolt(a:Vector2,b:Vector2,age:float) -> void:
+	var path:=PackedVector2Array([a])
+	var n:=a.direction_to(b).orthogonal()
+	for i in range(1,11):
+		path.append(a.lerp(b,i/11.)+n*sin(i*19.57+floorf(age*11.)*6.7)*11.)
+	path.append(b)
+	draw_polyline(path,Color(tone,.9),5.)
+	draw_polyline(path,Color.WHITE,1.8)
+
+func _trail(head:Vector2,tail:Vector2,k:float) -> void:
+	var axis:=start.direction_to(end)
+	if k>.0:
+		_tip(head,tail,6,Color(tone,.73))
+		_tip(head,tail,1.9,Color.WHITE)
+		if kind=="spark":_bolt(start,head,k)
 	match kind:
-		"spark","phase":
-			var bolt := PackedVector2Array([start])
-			for i in range(1,10):
-				bolt.append(start.lerp(head,i/10.0)+dir.orthogonal()*sin(i*76.1+k*18)*12)
-			bolt.append(head)
-			draw_polyline(bolt,Color(tone,0.85),6,true)
-			draw_polyline(bolt,Color.WHITE,1.8,true)
+		"pressure":
+			draw_set_transform(head,axis.angle(),Vector2(.32,1.))
+			for i in 3:draw_arc(Vector2.LEFT*(29.*i),18.+6.*i,0.,TAU,24,tone,4.)
+			draw_set_transform(Vector2.ZERO)
+		"comet":
+			_tip(head,tail-axis*28.,14.,Color("#621634"))
+			_tip(head,tail+axis.orthogonal()*17.,9.,tone)
+			_tip(head,tail-axis.orthogonal()*12.,5.,Color("#ffbd6b"))
+		"pinwheel":
+			_wheel(head,29.,k*11.,tone)
 		"ember","bloom":
-			for i in 13:
-				var f := i/13.0
-				var p := head.lerp(tail,f) + dir.orthogonal()*sin(i*1.7+k*8)*f*33
-				draw_circle(p,16*(1.0-f),Color(tone,0.65),true,-1,true)
-				draw_circle(p,9*(1.0-f),Color("#fff49c") if kind=="ember" else Color("#e5ffa8"),true,-1,true)
+			for side:float in [-1.,1.]:
+				var points:=PackedVector2Array()
+				for i in 9:
+					var f:=i/8.
+					points.append(head.lerp(tail,f)+axis.orthogonal()*side*f*sin(k*6.+f*4.)*17.)
+				draw_polyline(points,tone,6.)
+			draw_circle(head,15,tone)
+			draw_circle(head-axis*3,10,Color("#fff69f"))
 		"vortex","nova":
 			for i in 5:
-				var angle := i*TAU/5+k*9
-				draw_arc(head,13+2*i,angle,angle+2,17,tone,5,true)
-				draw_arc(head,12+2*i,angle,angle+1.5,17,Color.WHITE,1.8,true)
-			draw_circle(head,12,Color("#dcffff"),true,-1,true)
-		"flash":
-			for p in [start,head]:
-				draw_arc(p,28+8*k,0,TAU,36,tone,3,true)
-				SkyTheme.compass(self,p,21,Color.WHITE,k*3)
+				var a:=i*2.4+k*8.
+				draw_arc(head,13.+2.*i,a,a+3.8,19,tone if i%2 else Color.WHITE,2.8)
+			draw_circle(head,12,Color("#dcffff") if kind=="vortex" else Color("#492486"))
+		"seal":
+			var d:=axis.orthogonal()
+			draw_line(head-axis*14.,head+axis*16.,Color("#15213c"),4.)
+			for side:float in [-1.,1.]:_tip(head-axis*4.,head+d*side*10.+axis*9.,2.6,tone)
 		_:
-			draw_circle(head,12,Color(tone,0.4),true,-1,true)
-			SkyTheme.compass(self,head,14,Color.WHITE,k*3)
+			draw_arc(head,13.,k*6.,k*6.+4.9,19,tone,3.)
+			_tip(head-axis*9.,head+axis*13.,5.,Color.WHITE)
 
-func _burst(t: float, fade: float) -> void:
-	if kind == "strike":
-		return
-	if kind in ["flash","nova","vortex"]:
-		for i in 3:
-			var angle := TAU*i/3+t*6
-			draw_arc(end,26+t*48+i*7,angle,angle+1.7,28,Color(tone,fade),4,true)
-		SkyTheme.compass(self,end,45+t*36,Color(Color.WHITE,fade),t)
-		return
-	for i in 15:
-		var angle := i*TAU/15
-		var dir := Vector2.from_angle(angle)
-		var p := end+dir*(17+sqrt(t)*(30+8*(i%5)))
-		if kind == "bloom":
-			var edge := dir.orthogonal().rotated(t*4)*4
-			var length := edge.orthogonal()*1.9
-			draw_colored_polygon(PackedVector2Array([p-length,p+edge,p+length,p-edge]),Color(Color("#ff9dc1") if i%3 else tone,fade))
-		elif kind in ["spark","phase"]:
-			var offset := Vector2(11*sin(2*i),-16)
-			draw_polyline(PackedVector2Array([p-dir*24,p+offset,p+dir*20]),Color(tone,fade),2,true)
-		else:
-			var normal := dir.orthogonal()*3.6*fade
-			var tip := p+Vector2(0,-12*t)+dir*(i%4)*4
-			_triangle(p-dir*23+normal,p-dir*28-normal,tip,Color(Color("#ff5a27"),fade))
-			_triangle(p-dir*20+normal*.6,p-dir*18-normal*.6,p,Color(Color("#fff77d"),fade))
+func _wheel(at:Vector2,r:float,a:float,c:Color) -> void:
+	for i in 4:
+		var d:=Vector2.from_angle(a+i*PI*.5)
+		_tip(at+d*r*.35,at+(d+d.orthogonal()*.54)*r,r*.19,c)
+	draw_circle(at,r*.27,Color(Color.WHITE,c.a))
 
-func _support(t: float) -> void:
-	var fade := sin(t*PI)
-	if kind in ["shield", "bell"]:
-		var radius := 42.0 + 9.0 * t
-		draw_circle(end, radius, Color(tone,0.25*fade),true,-1,true)
-		for i in 3:
-			draw_arc(end, radius+i*4, -PI+t*3+i, 1.8+t*3+i,50,Color(tone,fade),2.0,true)
-		if kind == "bell":
-			draw_arc(end, radius+t*60,0,TAU,64,Color(tone,1-t),3,true)
+func _burst(k:float) -> void:
+	var fade:=1.-k
+	var c:=Color(tone,fade)
+	var radius:=14.+52.*sqrt(k)
+	if kind=="pinwheel":_wheel(end,radius,k*8.,c)
+	if kind=="pressure":draw_arc(end,radius*1.28,0.,TAU,33,Color(Color.WHITE,fade),4.)
+	if kind=="comet":
+		for i in 3:draw_arc(end,radius+6*i,-3.+k*7.+i*.26,.08+k*7.,24,c,5.)
+	draw_arc(end,radius,0.,TAU,36,c,2.3)
+	if kind in ["vortex","nova","seal"]:
+		for i in 4:
+			var a:=i*PI*.5+5.*k
+			draw_arc(end,radius+i*3.,a,a+1.4,17,Color(Color.WHITE,fade),3.)
+	if kind=="spark":_bolt(end-Vector2(36,106),end,k)
+	for i in 12:
+		var d:=Vector2.from_angle(TAU*i/12.+.23)
+		var p:=end+d*radius
+		match kind:
+			"ember":
+				_tip(p,p+Vector2(14.*sin(k*8.+i),-42.*fade),7.*fade,c)
+				_tip(p,p+Vector2(4,-28.*fade),3.*fade,Color(Color.YELLOW,fade))
+			"bloom":
+				_tip(p,p+d*19.+d.orthogonal()*9.,6.*fade,c)
+			"flash":
+				_tip(p-Vector2(9,54)*fade,p,4.*fade,c)
+			_:
+				_tip(end+d*radius*.35,p+d*(i%3)*9.,3.7*fade,c if i%3 else Color(Color.WHITE,fade))
+	if kind in ["strike","phase"]:
+		_tip(end-Vector2(44,-39),end+Vector2(56,-47),8.*fade,c)
+		_tip(end-Vector2(44,-39),end+Vector2(56,-47),3.*fade,Color(Color.WHITE,fade))
+
+func _support(k:float) -> void:
+	var fade:=sin(k*PI)
+	var c:=Color(tone,fade)
+	var radius:=34.+16.*fade
+	if kind=="arsenal":
+		for i in 5:
+			var p:=end+Vector2.from_angle(i*TAU/5.+.36)*Vector2(66.,21.)
+			_tip(p,p-Vector2(16.,76.)*fade,6.*fade,c)
+			draw_line(p-Vector2(26.,23.)*fade,p+Vector2(11.,-28.)*fade,c,3.)
+	elif kind in ["shield","bell","ward"]:
+		draw_circle(end,radius,Color(tone,.22*fade))
+		draw_arc(end,radius,0.,TAU,7,Color(.03,.13,.31,.67*fade),5.)
+		draw_arc(end,radius,0.,TAU,7,c,3.)
+		draw_arc(end,radius*.84,0.,TAU,7,c,1.3)
+	elif kind in ["parry","counter"]:
+		for side:float in [-1.,1.]:
+			var d:=Vector2(41*side,38)
+			_tip(end-d,end+d,6.*fade,c)
+			_tip(end-d,end+d,2.*fade,Color(Color.WHITE,fade))
+	elif kind=="clone":
+		for side:float in [-1.,1.]:
+			draw_arc(end+Vector2.RIGHT*side*(18.+k*39.),36.,k*4.,k*4.+5.1,24,c,3.)
 	else:
-		draw_set_transform(end+Vector2(0,29-42*t),0,Vector2(1,0.32))
-		draw_circle(Vector2.ZERO,46*sqrt(t),Color(tone,fade),false,3,true)
+		draw_set_transform(end+Vector2.DOWN*(31.-k*18.),0.,Vector2(1.,.31))
+		draw_arc(Vector2.ZERO,radius,0.,TAU,32,c,3.)
 		draw_set_transform(Vector2.ZERO)
-	for i in 10:
-		var k := fmod(t+i*0.24,1.0)
-		var p := end + Vector2(sin(i*2.4+k)*36,34-k*84)
-		var c := Color(tone,fade*sin(k*PI))
-		if kind == "heal":
-			draw_line(p-Vector2(4,0),p+Vector2(4,0),c,2.4,true)
-			draw_line(p-Vector2(0,4),p+Vector2(0,4),c,2.4,true)
-		else:
-			SkyTheme.compass(self,p,4,c,t*2)
+	for i in 7:
+		var t:=fposmod(k+.28*i,1.)
+		var at:=end+Vector2(cos(i*2.34+k*2.)*37.,31.-81.*t)
+		if kind=="heal":
+			var cross:=PackedVector2Array([at-Vector2(0,6),at+Vector2(0,6),at-Vector2(6,0),at+Vector2(6,0)])
+			draw_multiline(cross,Color(.0,.28,.32,.64*fade),5.)
+			draw_multiline(cross,c,3.)
+		elif kind=="blink":
+			at.y=end.y+25.-41.*t
+			_tip(at,at+Vector2.UP*43.,3.2*fade,c)
+		else:_tip(at,at+Vector2.UP*13.,2.3*fade,c)

@@ -2,6 +2,7 @@
 extends Control
 
 const S = preload("res://ui/sky_theme.gd")
+const C = preload("res://ui/menu/selection_style.gd")
 const GRADES := ["","S","A","B","C"]
 var room_code := ""
 var mode := "ffa"
@@ -34,12 +35,15 @@ var _swap := -1
 var _retry := false
 
 func _ready() -> void:
+	S.menu_gamepad(self)
 	var config := SceneManager.last_game_config
 	mode = config.get("mode","ffa")
 	max_players = config.get("max_players",8)
 	_my_name = config.get("player_name","玩家")
-	S.backdrop(self,"res://assets/sky/atlas_land.png",Color("#415070"))
+	var stage := C.backdrop(self)
+	stage.below_header()
 	_build_ui()
+	_preview._gallery.visibility_changed.connect(stage.frame_art.bind(_preview._gallery))
 	RoomManager.lobby_sync_received.connect(_on_lobby_sync)
 	RoomManager.game_starting.connect(_on_game_starting)
 	RoomManager.join_failed.connect(_failed)
@@ -54,6 +58,8 @@ func _ready() -> void:
 		config.erase("room")
 	elif config.get("is_network",false):
 		_connect_room()
+	if not OS.has_feature("mobile"):
+		_grades.get_child(0).grab_focus()
 
 func _build_ui() -> void:
 	add_child(_header)
@@ -86,12 +92,9 @@ func _build_ui() -> void:
 	_start.pressed.connect(_ready_or_start)
 	for b in [_start,_add_ai,_clocks,_chat,_code]:
 		b.disabled=true
-	_field = S.frame(self)
+	_field = C.field(self)
 	_field.add_child(_grades)
-	for g in GRADES:
-		var b := S.button(_grades,"全部" if g=="" else g+" 级",g=="",14)
-		b.size_flags_horizontal = SIZE_EXPAND_FILL
-		b.pressed.connect(_filter.bind(g))
+	C.grade_bar(_grades,GRADES,_filter)
 	for entry in CharacterRegistry.list():
 		_pool.append(entry.resource)
 	_pool.sort_custom(func(a,b): return GRADES.find(a.grade)<GRADES.find(b.grade))
@@ -112,14 +115,14 @@ func _build_ui() -> void:
 
 func _layout() -> void:
 	var r := S.safe_area(size).grow(-14)
-	var w := r.size.x*.48
+	var w := r.size.x*.35
 	var rows := 2 if max_players>4 else 1
 	var cols := mini(4,max_players)
 	var h := r.size.y-98-rows*49
 	S.place(_header,r.position.x,r.position.y,r.size.x,43)
 	S.place(_field,r.position.x,r.position.y+53,w,h)
-	S.place(_grades,12,10,w-24,37)
-	S.place(_roster,12,56,w-24,h-66)
+	S.place(_grades,0,0,w,44)
+	S.place(_roster,0,51,w,h-51)
 	S.place(_preview,r.position.x+w+12,r.position.y+53,r.size.x-w-12,h)
 	S.place(_status,r.position.x,r.position.y+h+59,r.size.x,30)
 	var space := (r.size.x+8)/cols
@@ -129,8 +132,7 @@ func _layout() -> void:
 
 func _filter(grade: String) -> void:
 	_roster.filter(grade,_pool,false)
-	for i in GRADES.size():
-		S.tab(_grades.get_child(i),grade==GRADES[i],15)
+	C.grade_filter(_grades,GRADES,grade,_pool)
 
 func _select(cd: CharacterData) -> void:
 	_preview.display(cd)
@@ -166,6 +168,7 @@ func _on_lobby_sync(data: Dictionary) -> void:
 		SceneManager.last_game_config = {"tower_room":data,"is_network":true}
 		SceneManager.go_to("res://scenes/tower/tower_select.tscn")
 		return
+	if room_code.is_empty(): SFXManager.play("lock")
 	room_code = data.room_code
 	_slots = data.slots
 	_limits = RoomTurns.normalize(data.limits)
@@ -326,6 +329,7 @@ func _show_chat() -> void:
 	input.grab_focus()
 
 func _on_chat(sender: String, msg: String) -> void:
+	if sender != _my_name: SFXManager.play("target")
 	_messages.append(sender+"   "+msg)
 	if _messages.size()>60: _messages.remove_at(0)
 	if is_instance_valid(_chatbox):
@@ -347,6 +351,7 @@ func _on_game_starting(config: Dictionary) -> void:
 	SceneManager.go_to("res://scenes/main.tscn")
 
 func _failed(reason: String) -> void:
+	SFXManager.play("reject")
 	_status.text = reason
 	_start.disabled = false
 	_retry = room_code.is_empty()
@@ -368,7 +373,8 @@ func _back() -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_cancel"):
+		get_viewport().set_input_as_handled()
 		if is_instance_valid(_dialog):
 			_dialog.queue_free()
-		else:
+		elif not _preview.close_art():
 			_back()

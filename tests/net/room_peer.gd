@@ -151,9 +151,12 @@ func _phase(phase: int, data: Dictionary) -> void:
 	if player == null:
 		fail("missing roster")
 		return
+	if ui.hud.trim.court!=ui.players_container.court or ui.hud.trim.tower!=is_tower or not ui.btn_rock.printed:
+		fail("battle HUD lost on network frame")
+		return
 	if tag=="P":
 		if state=="battle" and phase==BattleSession.GamePhase.ODD_EVEN_INPUT:
-			if not ui._odd_even_panel.visible or data.kind!="palm" or data.participants.size()!=5 or data.has("choices"):
+			if not ui._odd_even_panel.visible or not ui._odd_even_panel.get_child(seat).printed or data.kind!="palm" or data.participants.size()!=5 or data.has("choices"):
 				fail("palm controls or privacy")
 				return
 			ui._odd_even_panel.get_child(seat).pressed.emit()

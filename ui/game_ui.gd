@@ -15,9 +15,7 @@ extends Control
 @onready var skills_container: HBoxContainer = $ActionPanel/SkillsScroll/SkillsContainer
 @onready var target_panel: HBoxContainer     = $TargetPanel
 @onready var players_container: SkyArena      = $PlayersContainer
-@onready var right_header_label: Label       = $RightHeaderLabel
 @onready var timer_label: Label              = $TimerLabel
-@onready var timer_badge: ColorRect          = $TimerBadge
 
 var _human_player_id: int = -1
 var _current_action_player_id: int = -1
@@ -36,7 +34,6 @@ var _prediction := -1
 var _watch_panel: PanelContainer
 var _finished := false
 var _last_cheer := -3000
-var _spectator_view_idx: int = 0
 
 const LT_PHASE  := 0
 const LT_WIN    := 1
@@ -59,6 +56,23 @@ var _timer_total_seconds: float = 0.0
 var _log_entries: Array[Dictionary] = []
 var _log_rows: Array[PanelContainer] = []
 var _log_filter_pid: int = -1
+var _quit_on_back: bool
+
+# Android 系统返回与 Esc 共用战斗内的关闭顺序，离开战斗后交还窗口。
+func _enter_tree() -> void:
+	_quit_on_back = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
+	get_window().go_back_requested.connect(_system_back)
+
+func _exit_tree() -> void:
+	get_window().go_back_requested.disconnect(_system_back)
+	get_tree().quit_on_go_back = _quit_on_back
+
+func _system_back() -> void:
+	var back := InputEventAction.new()
+	back.action = &"ui_cancel"
+	back.pressed = true
+	get_viewport().push_input(back)
 
 func _ready() -> void:
 	_setup_odd_even_panel()
@@ -86,7 +100,7 @@ func _ready() -> void:
 	GameManager.round_resolved.connect(_on_round_resolved)
 	GameManager.action_required.connect(_on_action_required)
 	GameManager.skill_applied.connect(_on_skill_applied)
-	GameManager.player_charged.connect(_on_player_charged)
+	GameManager.player_charged.connect(_refresh_player_card.unbind(1))
 	GameManager.energy_gathered.connect(_on_energy_gathered)
 	GameManager.player_eliminated.connect(_on_player_eliminated)
 	GameManager.game_over.connect(_on_game_over)
@@ -96,9 +110,9 @@ func _ready() -> void:
 	GameManager.odd_even_started.connect(_on_odd_even_started)
 	GameManager.odd_even_resolved.connect(_on_odd_even_resolved)
 	GameManager.odd_even_finished.connect(_on_odd_even_finished)
-	GameManager.player_shielded.connect(_on_player_shielded)
-	GameManager.player_paralyzed.connect(_on_player_paralyzed)
-	GameManager.player_knocked_down.connect(_on_player_knocked_down)
+	GameManager.player_shielded.connect(_refresh_player_card.unbind(1))
+	GameManager.player_paralyzed.connect(_refresh_player_card.unbind(1))
+	GameManager.player_knocked_down.connect(_refresh_player_card.unbind(1))
 	GameManager.distance_changed.connect(_on_distance_changed)
 	GameManager.player_skipped.connect(_on_player_skipped)
 	GameManager.delayed_damage_triggered.connect(_on_delayed_damage_triggered)
@@ -121,13 +135,13 @@ func _ready() -> void:
 	# ── 慈悲尖塔一次性被动祝福触发（免死金牌/涅槃）──
 	GameManager.tower_blessing_triggered.connect(_on_tower_blessing_triggered)
 	# ── 波风水门专属信号 ──
-	GameManager.ftg_marks_changed.connect(_on_ftg_marks_changed)
-	GameManager.ftg_mark_applied.connect(_on_mark_applied)
-	GameManager.jiedu_applied.connect(_on_mark_applied)
+	GameManager.ftg_marks_changed.connect(_refresh_player_card.unbind(1))
+	GameManager.ftg_mark_applied.connect(_refresh_player_card.unbind(1))
+	GameManager.jiedu_applied.connect(_refresh_player_card.unbind(1))
 	GameManager.ftg_mark_removed.connect(_on_ftg_mark_removed)
 	GameManager.ftg_swap_triggered.connect(_on_ftg_swap_triggered)
 	GameManager.ftg_dodge_triggered.connect(_on_ftg_dodge_triggered)
-	GameManager.nine_tails_stage_changed.connect(_on_nine_tails_stage_changed)
+	GameManager.nine_tails_stage_changed.connect(_refresh_player_card.unbind(1))
 	GameManager.nine_tails_invincible_started.connect(_on_nine_tails_invincible_started)
 	GameManager.nine_tails_invincible_ended.connect(_on_nine_tails_invincible_ended)
 	GameManager.nine_tails_attack.connect(_on_nine_tails_attack)
@@ -147,7 +161,8 @@ func _ready() -> void:
 	GameManager.kotoamatsukami_required.connect(_on_takeover_required)
 	GameManager.uchiha_stance_entered.connect(_on_uchiha_stance_entered)
 	# ── 新止水（天劫）专属信号 ──
-	GameManager.phantom_changed.connect(_on_phantom_changed)
+	GameManager.phantom_changed.connect(_refresh_player_card.unbind(1))
+	GameManager.phantom_dodge_triggered.connect(_on_phantom_evade)
 	GameManager.phantom_dodge_required.connect(_on_phantom_dodge_required)
 	GameManager.backtrack_required.connect(_on_backtrack_required)
 	GameManager.backtrack_performed.connect(_on_backtrack_performed)
@@ -176,7 +191,7 @@ func _style_panels() -> void:
 	for i in 3:
 		var b: BattleOrb = [btn_rock,btn_scissors,btn_paper][i]
 		b.set_hand(i+1)
-	action_panel.move_child(btn_charge,-1)
+	action_panel.move_child(btn_charge,0)
 	action_panel.alignment = BoxContainer.ALIGNMENT_END
 	var track := get_node("ActionPanel/SkillsScroll") as ScrollContainer
 	track.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
@@ -350,8 +365,32 @@ func _on_menu_pressed() -> void:
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation",10)
 	_menu_dialog.add_child(body)
-	var title := S.label(body,"返回主菜单",19,S.GOLD,700)
+	var title := S.label(body,"对战菜单",19,S.GOLD,700)
 	title.custom_minimum_size = Vector2(310,30)
+	var stage := players_container.stage
+	var toggle_light := S.button(body,"3D 战场　·　"+("开" if stage.enabled else "关"))
+	if SettingsManager.reduced_fx:
+		toggle_light.text="简化特效　·　静态战场"
+		toggle_light.disabled=true
+	toggle_light.name = "Lighting"
+	if not SettingsManager.reduced_fx:
+		var view:=S.button(body,"切换视角　·　V")
+		view.disabled=not stage.enabled
+		view.pressed.connect(func():
+			stage.view=(stage.view+1)%3
+			_menu_dialog.queue_free())
+		var day:Button
+		if not _tower_theme_active:
+			day=S.button(body,"切换天色　·　T")
+			day.disabled=not stage.enabled
+			day.pressed.connect(func():
+				if stage.active:stage.garden.skip_time()
+				_menu_dialog.queue_free())
+		toggle_light.pressed.connect(func():
+			stage.enabled=not stage.enabled
+			view.disabled=not stage.enabled
+			if day:day.disabled=not stage.enabled
+			toggle_light.text="3D 战场　·　"+("开" if stage.enabled else "关"))
 	var message := "离开后，本局进度将丢失。"
 	if net_client:
 		message = "联机计时继续，离开后由 AI 接管。"
@@ -374,20 +413,28 @@ func _on_menu_pressed() -> void:
 func _play_attack_effect(target_id: int) -> void:
 	players_container.play_effect(target_id,"strike")
 
+const HIT_LABELS := {
+	SkillEffect.EffectType.PARALYZE:"麻痹", SkillEffect.EffectType.KNOCKDOWN:"击飞",
+	SkillEffect.EffectType.DELAYED_DAMAGE:"延迟伤害", SkillEffect.EffectType.CLONE_SHIELD:"分身",
+	SkillEffect.EffectType.SHIELD:"护盾"
+}
+
 func _play_skill_effect(target_id: int, effect_type: int) -> void:
-	if effect_type in [SkillEffect.EffectType.PARALYZE,SkillEffect.EffectType.KNOCKDOWN]:
-		players_container.play_effect(target_id,"strike")
+	# 本次命中已飘出数值时，附加状态由名牌图标说明，保留完整战报。
+	if not _hit_counts.has(target_id) and HIT_LABELS.has(effect_type):
+		players_container.float_text(target_id,HIT_LABELS[effect_type],S.GOLD,15,0,ArenaFX.IMPACT)
 
 var _hit_counts := {}
 var _more_skills: Button
 
-func _show_damage_popup(target_id: int, amount: float, kind := "normal") -> void:
+func _show_damage_popup(target_id: int, amount: float, kind := "normal",result:Dictionary={}) -> void:
 	var text := str(amount).trim_suffix(".0")
 	var healing := kind == "heal"
 	var color := S.JADE if healing else (S.GOLD if kind == "crit" else S.RUBY)
 	var hit: int = _hit_counts.get(target_id,0)
 	_hit_counts[target_id] = hit+1
-	players_container.float_text(target_id,("+" if healing else "−") + text if amount > 0 else ("回复" if healing else "抵挡"),color,23,hit)
+	var label:=("+" if healing else "−")+text if amount>0. else ("回复" if healing else ArenaFX.defense(result))
+	players_container.float_text(target_id,label,color if amount>0. else S.GOLD,23 if amount>0. else 16,hit,ArenaFX.IMPACT)
 
 func setup_players(players: Array[PlayerState]) -> void:
 	_human_player_id = -1
@@ -467,15 +514,7 @@ func _show_skill_tooltip(pid: int, fixed := false) -> void:
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(list)
-	var status := card.mark_labels(true)
-	var effects := card.statuses(false)
-	if not effects.is_empty():
-		status.append("  /  ".join(effects))
-	if not status.is_empty():
-		var brief := S.label(list,"\n".join(status),14,S.JADE,600)
-		brief.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		brief.clip_text = false
-		S.rule(list)
+	ArenaUnit.Tags.show_details(list,card)
 	var skills: Array[SkillData] = p.character.skills.duplicate()
 	for skill in p.get_all_skills():
 		if skill not in skills:
@@ -496,12 +535,8 @@ func _show_skill_tooltip(pid: int, fixed := false) -> void:
 		var words := VBoxContainer.new()
 		words.size_flags_horizontal = SIZE_EXPAND_FILL
 		row.add_child(words)
-		var skill_title := S.label(words,"%s   ·   %s" % [active.skill_name,price],14,S.GOLD,700)
-		skill_title.clip_text = false
-		skill_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		var desc := S.label(words,SkillArt.description(p,active),13,S.MIST)
-		desc.clip_text = false
-		desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		S.wrapped_label(words,"%s   ·   %s" % [active.skill_name,price],14,S.GOLD,700)
+		S.wrapped_label(words,SkillArt.description(p,active),13,S.MIST)
 	if fixed:
 		var close := S.button(body,"关闭")
 		close.custom_minimum_size.y = 39
@@ -528,9 +563,7 @@ func _skill_range_str(skill: SkillData) -> String:
 		return "全体"
 	if not ActionRules.needs_target(skill):
 		return "自身"
-	if skill.max_range >= 999:
-		return "全场"
-	return "距离 %d" % skill.min_range if skill.min_range == skill.max_range else "距离 %d–%d" % [skill.min_range,skill.max_range]
+	return SkillArt.reach(skill,"距离 ")
 
 func _calc_tooltip_pos(card: Control, panel_size: Vector2) -> Vector2:
 	var card_pos := card.global_position
@@ -554,6 +587,14 @@ func _calc_tooltip_pos(card: Control, panel_size: Vector2) -> Vector2:
 		y = view_height - panel_size.y - 4.0
 	return Vector2(x, y)
 
+func _player_name(pid: int) -> String:
+	var player := GameManager.get_player(pid)
+	return player.player_name if player else str(pid)
+
+func _log_status(pid: int, text: String, kind := LT_STATUS) -> void:
+	_append_log(text,kind,pid)
+	_refresh_player_card(pid)
+
 func _refresh_player_card(player_id: int) -> void:
 	var card: ArenaUnit = _player_cards.get(player_id)
 	if card:
@@ -571,6 +612,10 @@ func _refresh_all_cards() -> void:
 		card.refresh()
 
 func _show_all_thinking() -> void:
+	var voters: Array = net_client.frame.get("participants",[]) if net_client else GameManager._rps_participants
+	if _in_tiebreak:voters=_tiebreak_candidate_ids
+	var eligible:=GameManager.get_alive_players().filter(func(p):return p.paralyze_turns<=0).size()
+	var subset:=_in_tiebreak or (_current_phase_for_timer==GameManager.GamePhase.GESTURE_INPUT and voters.size()<eligible)
 	for card: ArenaUnit in _player_cards.values():
 		var p := card.player
 		var active := p.current_gesture != PlayerState.Gesture.SKIP
@@ -578,16 +623,19 @@ func _show_all_thinking() -> void:
 			active = p.player_id in net_client.frame.get("participants",[])
 		if _in_tiebreak:
 			active = p.player_id in _tiebreak_candidate_ids
+		card.advancing=subset and p.player_id in voters
 		card.set_intent("思考" if active else "")
 		if active and net_client and p.player_id in net_client.frame.get("decided",[]):
 			card.set_intent("就绪")
 
 func _hide_all_thinking() -> void:
 	for card: ArenaUnit in _player_cards.values():
+		card.advancing=false
 		card.set_intent("")
 
 func _mark_decided(player_id: int) -> void:
 	if player_id==_human_player_id:
+		_stop_turn_timer()
 		_gesture_due = false
 		if _current_phase_for_timer==GameManager.GamePhase.ODD_EVEN_INPUT:
 			_palm_due = false
@@ -602,8 +650,8 @@ func _on_filter_button_pressed(pid: int) -> void:
 	_log_filter_pid = pid
 	_rebuild_log_display()
 
-func _log_visible(pid: int) -> bool:
-	return _log_filter_pid == -1 or pid == -1 or pid == _log_filter_pid
+func _log_visible(pid: int, other := -1) -> bool:
+	return _log_filter_pid == -1 or pid == -1 or pid == _log_filter_pid or other == _log_filter_pid
 
 func _rebuild_log_display() -> void:
 	for row in _log_rows:
@@ -611,11 +659,22 @@ func _rebuild_log_display() -> void:
 	_log_rows.clear()
 	for entry in _log_entries:
 		var ep: int = entry.get("pid", -1)
-		if not _log_visible(ep):
+		if not _log_visible(ep,entry.get("other",-1)):
 			continue
 		_add_log_row(entry["text"], entry["type"], entry.get("details", []))
 	await get_tree().process_frame
 	log_scroll.scroll_vertical = log_scroll.get_v_scroll_bar().max_value
+
+func _log_label(parent: VBoxContainer, text: String, colors: Array, detail := false) -> void:
+	var label := Label.new()
+	label.text = "  " + text if detail else text
+	label.add_theme_font_override("font",S.font() if detail else S.font(650))
+	label.add_theme_font_size_override("font_size",12 if detail else 13)
+	label.add_theme_color_override("font_color",colors[3] if detail else colors[2])
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(label)
 
 func _add_log_row(text: String, log_type: int, details: Array) -> PanelContainer:
 	var colors: Array = LOG_COLORS[log_type]
@@ -638,66 +697,24 @@ func _add_log_row(text: String, log_type: int, details: Array) -> PanelContainer
 	vbox.add_theme_constant_override("separation", 2)
 	row.add_child(vbox)
 
-	var title_lbl := Label.new()
-	title_lbl.text = text
-	title_lbl.add_theme_font_override("font",S.font(650))
-	title_lbl.add_theme_font_size_override("font_size",13)
-	title_lbl.add_theme_color_override("font_color", colors[2])
-	title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	title_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_child(title_lbl)
-
+	_log_label(vbox,text,colors)
 	for det in details:
-		var d_lbl := Label.new()
-		d_lbl.text = "  " + str(det)
-		d_lbl.add_theme_font_override("font",S.font())
-		d_lbl.add_theme_font_size_override("font_size",12)
-		d_lbl.add_theme_color_override("font_color", colors[3])
-		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		d_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		vbox.add_child(d_lbl)
+		_log_label(vbox,str(det),colors,true)
 
 	log_vbox.add_child(row)
 	_log_rows.append(row)
 	return row
 
-func _append_log(text: String, log_type: int = LT_PHASE, pid: int = -1, details: Array[String] = []) -> void:
-	_log_entries.append({"text": text, "type": log_type, "pid": pid, "details": details.duplicate()})
+func _append_log(text: String, log_type: int = LT_PHASE, pid: int = -1, details: Array[String] = [], other := -1) -> void:
+	_log_entries.append({"text": text, "type": log_type, "pid": pid, "details": details.duplicate(), "other":other})
 	while _log_entries.size() > MAX_LOG_ENTRIES:
 		var removed: Dictionary = _log_entries.pop_front()
-		if _log_visible(removed.get("pid", -1)) and not _log_rows.is_empty():
+		if _log_visible(removed.get("pid", -1),removed.get("other",-1)) and not _log_rows.is_empty():
 			_log_rows[0].queue_free()
 			_log_rows.pop_front()
-	if not _log_visible(pid):
+	if not _log_visible(pid,other):
 		return
 	_add_log_row(text, log_type, details)
-	await get_tree().process_frame
-	log_scroll.scroll_vertical = log_scroll.get_v_scroll_bar().max_value
-
-func _append_log_detail(text: String) -> void:
-	if _log_entries.is_empty():
-		_append_log(text, LT_PHASE)
-		return
-	_log_entries[-1]["details"].append(text)
-	var last_pid: int = _log_entries[-1].get("pid", -1)
-	if not _log_visible(last_pid):
-		return
-	if not _log_rows.is_empty():
-		var last_row: PanelContainer = _log_rows[-1]
-		var vbox := last_row.get_child(0) as VBoxContainer
-		if vbox:
-			var colors: Array = LOG_COLORS[_log_entries[-1]["type"]]
-			var d_lbl := Label.new()
-			d_lbl.text = "  " + text
-			d_lbl.add_theme_font_override("font",S.font())
-			d_lbl.add_theme_font_size_override("font_size",12)
-			d_lbl.add_theme_color_override("font_color", colors[3])
-			d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			d_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			d_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			vbox.add_child(d_lbl)
 	await get_tree().process_frame
 	log_scroll.scroll_vertical = log_scroll.get_v_scroll_bar().max_value
 
@@ -708,6 +725,7 @@ func _can_use_skill_on_any(player: PlayerState, skill: SkillData) -> bool:
 
 func _make_skill_button(skill: SkillData, idx: int, can_use: bool) -> Button:
 	var b := SkillCard.new()
+	hud.skin_card(b)
 	b.set_skill(skill,GameManager.get_player(_current_action_player_id),can_use)
 	b.inspected.connect(_inspect_skill)
 	b.pressed.connect(func():
@@ -734,12 +752,8 @@ func _inspect_skill(card: SkillCard) -> void:
 	info.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(info)
 	var lines := card.tooltip_text.split("\n",false,1)
-	var heading := S.label(info,(card.caption if lines.size() == 1 else lines[0]) + "   " + card.price,17,S.GOLD,700)
-	heading.clip_text = false
-	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var desc := S.label(info,lines[-1],14,S.IVORY)
-	desc.clip_text = false
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	S.wrapped_label(info,(card.caption if lines.size() == 1 else lines[0]) + "   " + card.price,17,S.GOLD,700)
+	S.wrapped_label(info,lines[-1],14,S.IVORY)
 	S.button(body,"关闭").pressed.connect(_hide_skill_tooltip)
 	_center_overlay(_skill_tooltip)
 
@@ -767,6 +781,7 @@ var _confirm: Button
 
 func _show_target_panel(skill_index: int, skill: SkillData) -> void:
 	_hide_skill_tooltip()
+	if hud._log_open: hud._toggle()
 	for child in target_panel.get_children():
 		target_panel.remove_child(child)
 		child.queue_free()
@@ -776,7 +791,6 @@ func _show_target_panel(skill_index: int, skill: SkillData) -> void:
 	var actor := GameManager.get_player(_current_action_player_id)
 	var hp_cost := ActionRules.hp_cost(actor, skill)
 	var choose := ActionRules.needs_target(skill)
-	right_header_label.text = "选择目标" if choose else "确认技能"
 	phase_label.text = "点选高亮目标" if choose else "确认技能"
 	if _view_size().x >= 940:
 		SkillArt.framed(target_panel,SkillArt.icon(actor.character,skill,actor.gate_count>=8),62)
@@ -784,10 +798,7 @@ func _show_target_panel(skill_index: int, skill: SkillData) -> void:
 	summary.custom_minimum_size.x = 148
 	summary.alignment = BoxContainer.ALIGNMENT_CENTER
 	target_panel.add_child(summary)
-	var title := S.label(summary,SkillArt.short_name(skill),16,S.GOLD,700)
-	title.tooltip_text = skill.skill_name
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.clip_text = false
+	S.wrapped_label(summary,SkillArt.short_name(skill),16,S.GOLD,700).tooltip_text = skill.skill_name
 	var resource_line := SkillArt.cost(actor,skill) + "  ·  " + _skill_range_str(skill)
 	S.label(summary,resource_line,13,S.RUBY if hp_cost else S.JADE,600).custom_minimum_size.y = 22
 	var effect := VBoxContainer.new()
@@ -797,19 +808,14 @@ func _show_target_panel(skill_index: int, skill: SkillData) -> void:
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	effect.add_child(scroll)
-	var desc := S.label(scroll,SkillArt.description(actor,skill),14,S.IVORY)
-	desc.size_flags_horizontal = SIZE_EXPAND_FILL
-	desc.clip_text = false
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_aim_detail = S.label(effect,"点选场上高亮的角色" if choose else "确认后立即生效",13,S.JADE,600)
+	S.wrapped_label(scroll,SkillArt.description(actor,skill),14,S.IVORY).size_flags_horizontal = SIZE_EXPAND_FILL
+	_aim_detail = S.wrapped_label(effect,"点选场上高亮的角色" if choose else "确认后立即生效",13,S.JADE,600)
 	_aim_detail.custom_minimum_size.y = 20
-	_aim_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_aim_detail.clip_text = false
 	var ops := VBoxContainer.new()
 	ops.custom_minimum_size.x = 104
 	ops.alignment = BoxContainer.ALIGNMENT_CENTER
 	target_panel.add_child(ops)
-	_confirm = S.button(ops,"确认释放",true,15)
+	_confirm = S.button(ops,"确认施放",true,15)
 	_confirm.name = "ConfirmCast"
 	_confirm.custom_minimum_size.y = 41
 	_confirm.visible = not choose
@@ -849,6 +855,7 @@ func _cancel_aim() -> void:
 	_hide_skill_tooltip()
 	if _aim_index < 0:
 		return
+	SFXManager.play("ui_back")
 	_clear_aim()
 	if _current_phase_for_timer == GameManager.GamePhase.ACTION_INPUT:
 		var actor := GameManager.get_player(_human_player_id)
@@ -867,27 +874,59 @@ func _gui_input(event: InputEvent) -> void:
 		_cancel_aim()
 		accept_event()
 
+func _input(event: InputEvent) -> void:
+	if not event.is_pressed() or _has_modal(): return
+	# 空格只提交聚气，不能同时按下上一次操作后仍有焦点的战报或倍速按钮。
+	if event is InputEventKey and not event.echo and event.keycode==KEY_SPACE and action_panel.visible:
+		get_viewport().set_input_as_handled()
+		_on_charge_pressed()
+	elif event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and target_panel.visible and not hud._log_open:
+		get_viewport().set_input_as_handled()
+		_cancel_aim()
+
 func _unhandled_input(event: InputEvent) -> void:
 	var back: bool = event.is_action_pressed("ui_cancel") or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed)
 	if back:
 		if _tooltip_fixed:
 			_hide_skill_tooltip()
-		elif _aim_index >= 0:
-			_cancel_aim()
 		elif is_instance_valid(_menu_dialog):
 			_menu_dialog.queue_free()
 		elif is_instance_valid(_mode_dialog):
 			_mode_dialog.queue_free()
+		elif hud._log_open:
+			hud._toggle()
+		elif _aim_index >= 0:
+			_cancel_aim()
+		elif not _has_modal() and event.is_action_pressed("ui_cancel"):
+			_on_menu_pressed()
 		else:
 			return
 		get_viewport().set_input_as_handled()
 	elif event is InputEventKey and event.pressed and not event.echo and not _has_modal():
-		if _odd_even_panel.visible and event.keycode in [KEY_1,KEY_2]:
+		if event.keycode==KEY_V and players_container.stage.active:
+			players_container.stage.view=(players_container.stage.view+1)%3
+		elif event.keycode==KEY_T and players_container.stage.active and not _tower_theme_active:
+			players_container.stage.garden.skip_time()
+		elif _odd_even_panel.visible and event.keycode in [KEY_1,KEY_2]:
 			_submit_palm(event.keycode==KEY_1)
 		elif gesture_panel.visible and event.keycode in [KEY_1,KEY_2,KEY_3]:
 			_on_gesture_pressed(event.keycode-KEY_1+1)
-		elif action_panel.visible and event.keycode == KEY_SPACE:
-			_on_charge_pressed()
+		elif not hud._log_open:
+			if action_panel.visible and event.keycode>=KEY_1 and event.keycode<=KEY_9:
+				var index := int(event.keycode-KEY_1)
+				if index>=skills_container.get_child_count(): return
+				var card := skills_container.get_child(index) as SkillCard
+				if card and not card.disabled: card.pressed.emit()
+			elif target_panel.visible and event.keycode>=KEY_0 and event.keycode<=KEY_9:
+				for seat: ArenaUnit in _player_cards.values():
+					if seat.player.is_alive and seat.slot_key==event.keycode-KEY_0:
+						_on_target_selected(seat.player.player_id,_aim_index)
+						break
+			elif target_panel.visible and _confirm.visible and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:
+				_commit_skill()
+			else:
+				return
+			get_viewport().set_input_as_handled()
 
 # ── Turn timer ────────────────────────────────────────────────────────────────
 
@@ -907,16 +946,15 @@ func _start_turn_timer(duration := -1.0) -> void:
 func _stop_turn_timer() -> void:
 	_turn_timer.stop()
 	hud.trim.remaining = 0.0
-	timer_badge.hide()
 	timer_label.hide()
 
 func _update_timer_label() -> void:
 	var secs := int(ceil(_turn_seconds_left))
-	timer_label.text = "%d s" % secs
 	hud.trim.remaining = _turn_seconds_left
 	hud.trim.total = _timer_total_seconds
-	timer_label.add_theme_color_override("font_color",S.GOLD if secs > 5 else S.RUBY)
-	timer_badge.hide()
+	var caption:="%d s" % secs
+	if timer_label.visible and timer_label.text==caption:return
+	timer_label.text = caption
 	timer_label.show()
 
 var _current_phase_for_timer: int = -1
@@ -924,7 +962,11 @@ var _current_phase_for_timer: int = -1
 func _on_turn_timer_tick() -> void:
 	# Use real wall-clock time so Engine.time_scale doesn't affect the countdown
 	var elapsed_real := float(Time.get_ticks_msec() - _timer_start_msec) / 1000.0
+	var previous := ceili(_turn_seconds_left)
 	_turn_seconds_left = maxf(0.0, _timer_total_seconds - elapsed_real)
+	var second := ceili(_turn_seconds_left)
+	if second != previous and second in [1,2,3] and not is_spectating:
+		SFXManager.play("timer")
 	if _turn_seconds_left <= 0:
 		_turn_seconds_left = 0
 		_update_timer_label()
@@ -963,6 +1005,7 @@ func bind_client(client: NetworkGameClient) -> void:
 	client.gestures_revealed.connect(_on_gestures_revealed)
 	client.action_result.connect(_on_action_result)
 	client.full_state_received.connect(_on_full_state_sync)
+	client.resume_started.connect(players_container.cancel_actions)
 	client.state_hash_received.connect(_on_state_hash_received)
 	client.game_over_received.connect(_on_game_over_result)
 	client.end_phase_bell_received.connect(_present_decision.bind(_on_end_phase_bell_decision_required))
@@ -1012,6 +1055,15 @@ func _refresh_gesture_prompt() -> void:
 	hud.set_hint()
 
 var _prompt_ticket := -1
+
+# 仅用于本地与联机参数一致的决策。荣耀、夺舍与夜幕各自保留不同的签名。
+func _decisions() -> Node:
+	return net_client if net_client else GameManager
+
+func _replace_dialog(previous: PanelContainer) -> PanelContainer:
+	if is_instance_valid(previous):
+		previous.queue_free()
+	return PanelContainer.new()
 
 func _decision_dialogs() -> Array:
 	return [_glory_decision_dialog, _bell_decision_dialog, _sword_forge_dialog_step2, _ftg_intercept_dialog,
@@ -1066,17 +1118,14 @@ func _on_takeover_required(pid: int, target_id: int) -> void:
 	_target_pick_dialog.add_child(col)
 	BattleChoices.header(col,GameManager.get_player(pid),"别天神·夺舍","别天神   /   夺舍",
 		"是否接管 %s 的能力？" % GameManager.get_player(target_id).character.character_name)
-	for yes in [true, false]:
-		var b := Button.new()
-		b.text = "接管" if yes else "放弃"
-		b.custom_minimum_size = Vector2(208,42)
-		b.pressed.connect(func():
+	for yes in [true,false]:
+		var answer := BattleChoices.answer(col,"接管" if yes else "放弃",func():
 			_dismiss_target_pick_dialog()
 			if net_client:
 				net_client.submit_takeover(yes)
 			else:
 				GameManager.kotoamatsukami_made.emit(pid,yes))
-		col.add_child(b)
+		answer.custom_minimum_size = Vector2(208,42)
 	_center_overlay(_target_pick_dialog)
 
 func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> void:
@@ -1092,7 +1141,6 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 		_stop_turn_timer()
 	_current_round = int(data.get("round", _current_round)) if net_client else GameManager._current_round_number
 	round_label.text = "R%d" % _current_round
-	round_label.add_theme_font_size_override("font_size",14 if _current_round >= 100 else 16)
 	# 每次阶段变化同步自动出拳按钮样式（跨层 setup_game 重置状态后自动纠正显示）
 	_update_auto_rps_btn_style()
 	if phase in [GameManager.GamePhase.ODD_EVEN_INPUT, GameManager.GamePhase.GESTURE_INPUT] and _last_logged_round != _current_round:
@@ -1104,6 +1152,8 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 	match phase:
 		GameManager.GamePhase.ODD_EVEN_INPUT:
 			_stop_turn_timer()
+			_clear_action_highlight()
+			_refresh_all_cards()
 			_hide_all_thinking()
 			gesture_panel.hide()
 			action_panel.hide()
@@ -1113,7 +1163,7 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 			_palm_due = _human_player_id in participants and _human_player_id not in data.get("decided",[]) and not is_spectating
 			_refresh_palm_prompt()
 			_append_log("── 手心手背（黑白配）──" , LT_PHASE)
-			_start_turn_timer()
+			if _palm_due: _start_turn_timer()
 			_show_all_thinking()
 
 		GameManager.GamePhase.ODD_EVEN_RESOLVING:
@@ -1129,13 +1179,6 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 			_odd_even_panel.hide()
 			_clear_action_highlight()
 			_refresh_all_cards()
-			round_label.text = "R%d" % _current_round
-			phase_label.text = "选择你的手势"
-			phase_label.add_theme_color_override("font_color", Color("#FFFDF5"))
-			if is_spectating:
-				right_header_label.text = "观战中"
-			else:
-				right_header_label.text = "选择手势"
 			var human   := GameManager.get_player(_human_player_id)
 			var alive   := human != null and human.is_alive
 			var skipped := human != null and (human.current_gesture == PlayerState.Gesture.SKIP or human.paralyze_turns > 0)
@@ -1146,7 +1189,7 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 			action_panel.hide()
 			target_panel.hide()
 			_pending_reveals.clear()
-			_start_turn_timer()
+			if _gesture_due: _start_turn_timer()
 			_show_all_thinking()
 
 		GameManager.GamePhase.RESOLVING:
@@ -1161,8 +1204,6 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 		GameManager.GamePhase.TIEBREAK_INPUT:
 			_stop_turn_timer()
 			_pending_reveals.clear()
-			right_header_label.text = "加赛出拳"
-			phase_label.add_theme_color_override("font_color", Color("#E24B4A"))
 			# 客户端通过 data["candidates"] 获取加赛候选人（主机由 _on_tiebreak_started 直接设置）
 			if data.has("candidates") and not (data["candidates"] as Array).is_empty():
 				var cands: Array[int] = []
@@ -1175,7 +1216,7 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 			_refresh_gesture_prompt()
 			action_panel.hide()
 			target_panel.hide()
-			_start_turn_timer()
+			if _gesture_due: _start_turn_timer()
 			_show_all_thinking()
 
 		GameManager.GamePhase.TIEBREAK_RESOLVING:
@@ -1187,7 +1228,6 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 
 		GameManager.GamePhase.ACTION_INPUT:
 			_stop_turn_timer()
-			right_header_label.text = "选择行动"
 			phase_label.text = "行动阶段"
 			var wid = data.get("winner_id", -1)
 			print("[game_ui] _on_phase_changed ACTION_INPUT wid=%d, _human_player_id=%d, _current_action_player_id=%d" % [wid, _human_player_id, _current_action_player_id])
@@ -1203,11 +1243,10 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 			target_panel.hide()
 			gesture_panel.hide()
 			phase_label.text = "准备阶段"
-			phase_label.add_theme_color_override("font_color", Color("#185FA5"))
-			right_header_label.text = "投影·准备"
 
 		GameManager.GamePhase.APPLYING:
 			_stop_turn_timer()
+			players_container.notice.cast(GameManager._committed_skill)
 			action_panel.hide()
 			target_panel.hide()
 
@@ -1221,7 +1260,6 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 
 		GameManager.GamePhase.END_PHASE:
 			phase_label.text = "结束阶段"
-			phase_label.add_theme_color_override("font_color", Color("#6B3A2A"))
 			_refresh_all_cards()
 
 		_:
@@ -1234,39 +1272,42 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 		var pick := GameManager.get_player(_prediction)
 		phase_label.text = "观战   ·   %d 人存活" % GameManager.get_alive_players().size()
 		hud.set_hint(("看好   " + pick.character.character_name) if pick else "观战中   ·   点左下角预测胜者")
-	phase_label.add_theme_color_override("font_color",S.IVORY)
 
 var _last_logged_round := -1
 
 # ── Signal handlers ───────────────────────────────────────────────────────────
 
 var _pending_reveals: Array[Dictionary] = []
-var _pending_odd_even_reveals: Array[Dictionary] = []
-var _odd_even_reveal_results: Dictionary = {}  # pid → {is_winner: bool, choice: bool}
+const GESTURE_NAMES := ["无","石头","剪刀","布","跳过"]
 
 func _on_gesture_submitted(player_id: int, gesture: PlayerState.Gesture) -> void:
 	if player_id == _human_player_id:
 		gesture_panel.hide()
-	var gesture_names: PackedStringArray = ["无", "石头", "剪刀", "布", "跳过"]
-	var player := GameManager.get_player(player_id)
-	var p_name := player.player_name if player else str(player_id)
-	var gname: String = gesture_names[gesture] if gesture < gesture_names.size() else str(gesture)
-	var prefix := "[加赛] " if _in_tiebreak else ""
-	_pending_reveals.append({"player_id": player_id, "gesture": gesture, "p_name": p_name, "gname": gname, "prefix": prefix})
+	_queue_gesture(player_id,gesture)
 	_mark_decided(player_id)
+
+func _queue_gesture(pid: int, gesture: int) -> void:
+	var name_text: String = GESTURE_NAMES[gesture] if gesture < GESTURE_NAMES.size() else str(gesture)
+	var prefix := "[加赛] " if _in_tiebreak else ""
+	_pending_reveals.append({"player_id":pid, "gesture":gesture, "p_name":_player_name(pid), "gname":name_text, "prefix":prefix})
 
 func _play_all_gesture_reveals() -> void:
 	for entry in _pending_reveals:
 		players_container.reveal(entry.player_id,entry.gesture)
+		_append_log("%s%s 出了%s" % [entry.prefix,entry.p_name,entry.gname],LT_PHASE,entry.player_id)
 	_pending_reveals.clear()
 
 func _on_round_resolved(result: Dictionary) -> void:
+	SFXManager.play("draw" if result["is_draw"] else "reveal")
 	if result["is_draw"]:
+		players_container.notice.tell("平局 · 重新出拳")
 		_append_log("── 平局，重新出拳 ──", LT_PHASE)
 		return
 	var winners: Array = result["winners"] as Array
 	if winners.size() == 1:
 		var p := GameManager.get_player(int(winners[0]))
+		if p:
+			players_container.notice.tell(CharacterRegistry.short_name(p.character)+" 胜出")
 		_append_log("获胜方：%s" % (p.player_name if p else str(winners[0])), LT_WIN, int(winners[0]))
 	else:
 		var names: Array[String] = []
@@ -1365,6 +1406,7 @@ func _on_gesture_pressed(gesture: PlayerState.Gesture) -> void:
 		GameManager.submit_gesture(_human_player_id, gesture)
 
 func _on_charge_pressed() -> void:
+	SFXManager.play("lock")
 	action_panel.hide()
 	target_panel.hide()
 	print("[game_ui] _on_charge_pressed: net_client=%s" % (net_client != null))
@@ -1378,8 +1420,10 @@ func _on_skill_button_pressed(skill_index: int, skill: SkillData) -> void:
 		return
 	var p := GameManager.get_player(_current_action_player_id)
 	if not p or not _can_use_skill_on_any(p,skill):
+		SFXManager.play("reject")
 		return
 	if ActionRules.needs_target(skill) or ActionRules.targets_all(skill) or ActionRules.needs_confirmation(p,skill):
+		SFXManager.play("aim")
 		_show_target_panel(skill_index,skill)
 	else:
 		_submit_skill_action(skill_index,skill,-1)
@@ -1389,11 +1433,15 @@ func _on_target_selected(target_id: int, skill_index: int) -> void:
 		return
 	_aim_id = -1
 	if not _target_hint(target_id).is_empty():
+		SFXManager.play("reject")
 		_confirm.hide()
+		players_container.aim(_aim_skill)
+		phase_label.text = "点选高亮目标"
 		return
 	_aim_id = target_id
 	var actor := GameManager.get_player(_current_action_player_id)
 	if ActionRules.needs_confirmation(actor,_aim_skill):
+		SFXManager.play("target")
 		players_container.aim(_aim_skill,target_id)
 		phase_label.text = "确认技能"
 		var target := GameManager.get_player(target_id)
@@ -1418,6 +1466,7 @@ func _submit_skill_action(skill_index: int, skill: SkillData, target_id: int) ->
 	if not player:
 		return
 	var hp_paid := ActionRules.hp_cost(player,skill)
+	SFXManager.play("lock")
 	_clear_aim()
 	action_panel.hide()
 	if net_client:
@@ -1426,103 +1475,96 @@ func _submit_skill_action(skill_index: int, skill: SkillData, target_id: int) ->
 		_on_action_required(_human_player_id)
 
 func _on_skill_applied(logs: Array[Dictionary]) -> void:
+	if logs:
+		var caster := GameManager.get_player(logs[0].get("attacker_id",-1))
+		var move_name: String = logs[0].get("skill_name","")
+		if caster and caster.is_zeus_boss and move_name == "神罚":
+			Soundscape.line("zeus","cast")
+		elif caster and caster.player_id == _human_player_id and move_name not in ["","普攻"]:
+			Soundscape.line(CharacterRegistry.id_for(caster.character),"cast")
 	if logs.any(func(entry): return entry.get("result",{}).has("summon_id")):
 		_refresh_all_cards()
 	_hit_counts.clear()
 	players_container.play_skill(logs)
 	for entry in logs:
-		var target := GameManager.get_player(entry["target_id"])
-		var t_name := target.player_name if target else str(entry["target_id"])
-		var attacker := GameManager.get_player(entry.get("attacker_id", -1))
+		var target_id: int = entry["target_id"]
+		var attacker_id: int = entry.get("attacker_id", -1)
+		var t_name := _player_name(target_id)
+		var attacker := GameManager.get_player(attacker_id)
 		var a_name := attacker.player_name if attacker else "?"
 		var s_name: String = entry.get("skill_name", "")
 		var skill_tag := "【%s】" % s_name if s_name != "" else ""
 		var effect_type: int = entry.get("effect_type", -1)
 		var res: Dictionary  = entry.get("result", {})
 		if res.get("counter_immune", false):
-			_append_log("%s 免疫了%s的控制效果" % [t_name, skill_tag if skill_tag else a_name], LT_STATUS, entry["target_id"])
+			_append_log("%s 免疫了%s的控制效果" % [t_name, skill_tag if skill_tag else a_name], LT_STATUS, target_id)
 			continue
+		var move := a_name + skill_tag
+		var popup := ""
+		var amount := 0.
 		match effect_type:
 			SkillEffect.EffectType.DAMAGE:
-				var dealt: float    = res.get("damage_dealt", 0.0)
+				amount = res.get("damage_dealt", 0.0)
 				var absorbed: float = res.get("shield_absorbed", 0.0)
 				var remain: float   = res.get("remaining_hp", 0.0)
-				var msg := "%s%s 攻击 %s：护盾吸收%s，造成%s伤，剩余HP %s" % [a_name, skill_tag, t_name, absorbed, dealt, remain] \
+				var msg := "%s 攻击 %s：%s抵挡%s，造成%s伤，剩余HP %s" % [move, t_name, ArenaFX.defense(res), absorbed, amount, remain] \
 							if absorbed > 0 \
-							else "%s%s 攻击 %s：造成 %s 伤害，剩余HP %s" % [a_name, skill_tag, t_name, dealt, remain]
-				_append_log(msg, LT_DAMAGE, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_show_damage_popup(entry["target_id"], dealt, "normal")
+							else "%s 攻击 %s：造成 %s 伤害，剩余HP %s" % [move, t_name, amount, remain]
+				_append_log(msg,LT_DAMAGE,attacker_id,[],target_id)
+				popup = "normal"
 			SkillEffect.EffectType.SHIELD:
 				var sv: float = res.get("shield_value", 0.0)
-				_append_log("%s%s 给 %s 施加%s" % [a_name, skill_tag, t_name, "全挡护盾" if sv == -1 else ("护盾 %s" % sv)], LT_STATUS, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_play_skill_effect(entry["target_id"], effect_type)
+				_append_log("%s 给 %s 施加%s" % [move, t_name, "全挡护盾" if sv == -1 else ("护盾 %s" % sv)], LT_STATUS, attacker_id)
 			SkillEffect.EffectType.CLONE_SHIELD:
-				_append_log("%s%s 召唤分身保护 %s（每个分身抵挡一次伤害，聚气额外+1）" % [a_name, skill_tag, t_name], LT_STATUS, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_play_skill_effect(entry["target_id"], effect_type)
+				_append_log("%s 召唤分身保护 %s（每个分身抵挡一次伤害，聚气额外+1）" % [move, t_name], LT_STATUS, attacker_id)
 			SkillEffect.EffectType.PARALYZE:
-				_append_log("%s%s 麻痹 %s %d 回合" % [a_name, skill_tag, t_name, res.get("turns", 0)], LT_STATUS, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_play_skill_effect(entry["target_id"], effect_type)
+				_append_log("%s 麻痹 %s %d 回合" % [move, t_name, res.get("turns", 0)], LT_STATUS, attacker_id)
 			SkillEffect.EffectType.CHANGE_DISTANCE:
 				var dir := "拉近" if res.get("delta", 0) < 0 else "拉远"
-				_append_log("%s%s 与 %s 距离%s，当前: %d" % [a_name, skill_tag, t_name, dir, res.get("new_distance", 0)], LT_STATUS, entry.get("attacker_id", -1))
+				_append_log("%s 与 %s 距离%s，当前: %d" % [move, t_name, dir, res.get("new_distance", 0)], LT_STATUS, attacker_id)
 				_refresh_all_distances()
+				continue
 			SkillEffect.EffectType.HEAL:
-				_append_log("%s%s 治疗 %s：回复 %s HP，剩余HP %s" % [a_name, skill_tag, t_name, res.get("heal_amount", 0.0), res.get("remaining_hp", 0.0)], LT_STATUS, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_play_skill_effect(entry["target_id"], effect_type)
-				_show_damage_popup(entry["target_id"], res.get("heal_amount", 0.0), "heal")
+				_append_log("%s 治疗 %s：回复 %s HP，剩余HP %s" % [move, t_name, res.get("heal_amount", 0.0), res.get("remaining_hp", 0.0)], LT_STATUS, attacker_id)
+				amount = res.get("heal_amount", 0.0)
+				popup = "heal"
 			SkillEffect.EffectType.DELAYED_DAMAGE:
-				_append_log("%s%s 对 %s 挂载延迟伤害（%d回合后受 %s 伤）" % [a_name, skill_tag, t_name, res.get("delay", 1), res.get("damage", 0.0)], LT_STATUS, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_play_skill_effect(entry["target_id"], effect_type)
+				_append_log("%s 对 %s 挂载延迟伤害（%d回合后受 %s 伤）" % [move, t_name, res.get("delay", 1), res.get("damage", 0.0)], LT_STATUS, attacker_id)
 			SkillEffect.EffectType.UNLOCK_SKILL:
 				var sname: String = res.get("skill_name", "")
 				if sname != "":
-					_append_log("%s%s 解锁 %s 的新技能【%s】" % [a_name, skill_tag, t_name, sname], LT_WIN, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_play_skill_effect(entry["target_id"], effect_type)
+					_append_log("%s 解锁 %s 的新技能【%s】" % [move, t_name, sname], LT_WIN, attacker_id)
 			SkillEffect.EffectType.FTG_MARK:
-				var dealt: float = res.get("damage_dealt", 0.0)
-				_append_log("🌀 %s%s 飞雷神标记 %s！受 %s 伤，剩余HP %s" % [a_name, skill_tag, t_name, dealt, res.get("remaining_hp", 0.0)], LT_DAMAGE, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_play_skill_effect(entry["target_id"], effect_type)
-				_show_damage_popup(entry["target_id"], dealt, "normal")
+				amount = res.get("damage_dealt", 0.0)
+				_append_log("🌀 %s 飞雷神标记 %s！受 %s 伤，剩余HP %s" % [move, t_name, amount, res.get("remaining_hp", 0.0)], LT_DAMAGE, attacker_id)
+				popup = "normal"
 			SkillEffect.EffectType.FTG_CHARGE:
-				_append_log("🌀 %s%s 为 %s 聚飞雷神标记（共%d个）" % [a_name, skill_tag, t_name, res.get("ftg_marks", 0)], LT_STATUS, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
+				_append_log("🌀 %s 为 %s 聚飞雷神标记（共%d个）" % [move, t_name, res.get("ftg_marks", 0)], LT_STATUS, attacker_id)
 			SkillEffect.EffectType.FTG_REMOVE:
-				_append_log("🌀 %s%s 拔除 %s 的飞雷神标记" % [a_name, skill_tag, t_name], LT_STATUS, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
+				_append_log("🌀 %s 拔除 %s 的飞雷神标记" % [move, t_name], LT_STATUS, attacker_id)
 			SkillEffect.EffectType.NINE_TAILS:
-				_append_log("🦊 %s%s 对 %s 释放漂泊九尾！" % [a_name, skill_tag, t_name], LT_WIN, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
+				_append_log("🦊 %s 对 %s 释放漂泊九尾！" % [move, t_name], LT_WIN, attacker_id)
 			SkillEffect.EffectType.TRUE_DAMAGE:
-				var tdealt: float = res.get("damage_dealt", 0.0)
+				amount = res.get("damage_dealt", 0.0)
 				var tremain: float = res.get("remaining_hp", 0.0)
-				_append_log("💫 %s%s 对 %s 造成 %s 真实伤害，剩余HP %s" % [a_name, skill_tag, t_name, tdealt, tremain], LT_DAMAGE, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_show_damage_popup(entry["target_id"], tdealt, "true")
+				_append_log("💫 %s 对 %s 造成 %s 真实伤害，剩余HP %s" % [move, t_name, amount, tremain], LT_DAMAGE, attacker_id)
+				popup = "true"
 			SkillEffect.EffectType.PIERCE_DAMAGE:
-				var pdealt: float = res.get("damage_dealt", 0.0)
+				amount = res.get("damage_dealt", 0.0)
 				var premain: float = res.get("remaining_hp", 0.0)
 				var pcrit: bool   = res.get("crit", false)
-				var pmsg := "⚔️ %s%s 断头台穿透 %s！%s造成 %s 伤，剩余HP %s" % [a_name, skill_tag, t_name, "暴击!" if pcrit else "", pdealt, premain]
-				_append_log(pmsg, LT_DAMAGE, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_show_damage_popup(entry["target_id"], pdealt, "crit" if pcrit else "pierce")
+				var pmsg := "⚔️ %s 断头台穿透 %s！%s造成 %s 伤，剩余HP %s" % [move, t_name, "暴击!" if pcrit else "", amount, premain]
+				_append_log(pmsg, LT_DAMAGE, attacker_id)
+				popup = "crit" if pcrit else "pierce"
 			SkillEffect.EffectType.DEATH_SENTENCE:
 				var rounds: Array = res.get("rounds", [])
 				var wc: int = res.get("win_count", 0)
 				var ik: bool = res.get("instant_kill", false)
-				var dmg: float = res.get("damage_dealt", 0.0)
+				amount = res.get("damage_dealt", 0.0)
 				var heal: float = res.get("total_heal", 0.0)
 				var rem: float = res.get("remaining_hp", 0.0)
 				# 7次猜拳结果：逐条清晰展示（每次猜拳独立成行，延迟滚动显示）
-				_append_log("⚖️ %s%s 对 %s 发动断罪死！7次猜拳开始——" % [a_name, skill_tag, t_name], LT_PHASE, entry.get("attacker_id", -1))
+				_append_log("⚖️ %s 对 %s 发动断罪死！7次猜拳开始——" % [move, t_name], LT_PHASE, attacker_id)
 				for i in range(rounds.size()):
 					var r: Dictionary = rounds[i]
 					var rwin: bool = r.get("win", false)
@@ -1532,32 +1574,37 @@ func _on_skill_applied(logs: Array[Dictionary]) -> void:
 						line = "  第%d次 ✊ 赢！%s%s" % [i + 1, "暴击×2 " if rcrit else "", "对 %s 造成 %s 伤" % [t_name, r.get("dmg", 0.0)]]
 					else:
 						line = "  第%d次 ✋ 输 — %s 回复 %s HP" % [i + 1, a_name, r.get("heal", 0.0)]
-					_append_log(line, LT_STATUS if rwin else LT_DAMAGE, entry.get("attacker_id", -1))
+					_append_log(line, LT_STATUS if rwin else LT_DAMAGE, attacker_id)
 					await get_tree().create_timer(0.18).timeout
 				var summary := "⚖️ 断罪死结算：赢%d次" % wc
 				if ik:
 					summary += "，%s 被即死淘汰！" % t_name
 				else:
-					summary += "，%s 受 %s 伤，剩余HP %s" % [t_name, dmg, rem]
+					summary += "，%s 受 %s 伤，剩余HP %s" % [t_name, amount, rem]
 				if heal > 0:
 					summary += "，%s 回复 %s HP" % [a_name, heal]
-				_append_log(summary, LT_WIN, entry.get("attacker_id", -1))
-				_refresh_player_card(entry["target_id"])
-				_play_skill_effect(entry["target_id"], effect_type)
-
-func _on_player_charged(player_id: int, _new_energy: int) -> void:
-	_refresh_player_card(player_id)
+				_append_log(summary, LT_WIN, attacker_id)
+			_:
+				continue
+		_refresh_player_card(target_id)
+		if popup:
+			_show_damage_popup(target_id,amount,popup,{} if popup == "heal" else res)
+		else:
+			_play_skill_effect(target_id,effect_type)
 
 func _on_energy_gathered(player_id: int, amount: int) -> void:
 	var p := GameManager.get_player(player_id)
 	if not p:
 		return
 	_append_log("%s 聚气 +%d  ·  现有 %d 气" % [p.player_name, amount, p.energy], LT_STATUS, player_id)
+	players_container.notice.tell(CharacterRegistry.short_name(p.character)+" · 聚气 +%d" % amount)
 	players_container.play_effect(player_id,"aura")
 	players_container.float_text(player_id,"+%d 气" % amount,S.GOLD,19)
 
 func _on_player_eliminated(player_id: int) -> void:
 	var player := GameManager.get_player(player_id)
+	if player and player.is_zeus_phase2:
+		Soundscape.line("zeus","lose",true)
 	_elim_order += 1
 	_elimination_log.append({
 		"order":       _elim_order,
@@ -1565,9 +1612,14 @@ func _on_player_eliminated(player_id: int) -> void:
 		"player_name": player.player_name if player else str(player_id),
 		"round":       _current_round,
 	})
-	_append_log("★ %s 被淘汰！" % (player.player_name if player else str(player_id)), LT_WIN, player_id)
+	if player:
+		var result := players_container.notice.eliminated(player)
+		_append_log(result,LT_WIN,player_id,[],player.last_hit_by_id)
+	else:
+		_append_log("★ %s 被淘汰！" % (player.player_name if player else str(player_id)), LT_WIN, player_id)
 	var card: Control = _player_cards.get(player_id)
 	if card:
+		players_container.stage.confirm_elimination(player_id)
 		card.fall()
 	_refresh_all_distances()
 	if player_id == _human_player_id and not _tower_theme_active and (net_client or GameManager.allow_watch):
@@ -1637,6 +1689,9 @@ func _choose_prediction() -> void:
 
 ## 慈悲尖塔一次性被动祝福触发：刷新卡片图标（免死金牌触发后隐藏）
 func _on_tower_blessing_triggered(player_id: int, blessing_name: String) -> void:
+	if blessing_name in ["免死金牌","涅槃"]:
+		players_container.stage.survived(player_id)
+		SFXManager.play("revive")
 	var card: Control = _player_cards.get(player_id)
 	if card:
 		card.refresh()
@@ -1656,6 +1711,8 @@ func _finish_battle(record: MatchRecord, winner_id: int) -> void:
 	if _finished:
 		return
 	_finished = true
+	if record and not record.stopped_early:
+		SFXManager.result(record.has_won(_human_player_id),GameManager.get_player(_human_player_id))
 	_stop_turn_timer()
 	if is_instance_valid(_watch_panel):
 		_watch_panel.queue_free()
@@ -1664,12 +1721,17 @@ func _finish_battle(record: MatchRecord, winner_id: int) -> void:
 		"match_record":record,"round":_current_round,"prediction":_prediction,"local_id":_human_player_id
 	}
 	if not SettingsManager.reduced_fx and record and not record.stopped_early:
-		await get_tree().create_timer(maxf(.68/SettingsManager.anim_speed,players_container.shift_remaining())).timeout
+		var shot:=players_container.stage.finish(winner_id,record.winning_team_id)
+		if shot:
+			await shot.completed
+		else:
+			await get_tree().create_timer(maxf(.68/SettingsManager.anim_speed,players_container.shift_remaining())).timeout
 	if is_inside_tree():
 		SceneManager.go_to("res://scenes/game_over.tscn")
 
 func _on_tiebreak_started(candidate_ids: Array[int]) -> void:
 	var already_in_tiebreak := _in_tiebreak
+	players_container.notice.tell("%d 人加赛" % candidate_ids.size())
 	_in_tiebreak = true
 	_tiebreak_candidate_ids = candidate_ids.duplicate()
 	_apply_tiebreak_card_styles(candidate_ids)
@@ -1683,28 +1745,21 @@ func _on_tiebreak_started(candidate_ids: Array[int]) -> void:
 func _on_tiebreak_resolved(winner_id: int) -> void:
 	_in_tiebreak = false
 	_restore_card_styles()
-	# restore phase label color
-	phase_label.add_theme_color_override("font_color", Color("#FFFDF5"))
 	var p := GameManager.get_player(winner_id)
+	if p: players_container.notice.tell(CharacterRegistry.short_name(p.character)+" 加赛胜出")
 	_append_log("── 加赛胜出：%s ──" % (p.player_name if p else str(winner_id)), LT_WIN)
 
 # ── 黑白配（手心手背）UI 回调 ──────────────────────────────────
 func _on_odd_even_started(participant_ids: Array[int]) -> void:
-	_pending_odd_even_reveals.clear()
-	_odd_even_reveal_results.clear()
-	var names: Array[String] = []
-	for id in participant_ids:
-		var p := GameManager.get_player(id)
-		names.append(p.player_name if p else str(id))
 	_append_log("── 黑白配开始（%d人）──" % participant_ids.size(), LT_STATUS)
 
 func _on_odd_even_resolved(choices: Dictionary, winners: Array[int], is_tie: bool) -> void:
+	SFXManager.play("draw" if is_tie else "reveal")
 	# 记录每个玩家的选择和是否胜出，供动画使用
 	for pid in choices:
 		var card: ArenaUnit = _player_cards.get(pid)
 		if card:
 			players_container.reveal(pid,4 if choices[pid] else 5)
-			if pid in winners: players_container.float_text(pid,"晋级",S.GOLD,16)
 	_palm_tie = is_tie
 	if is_tie:
 		_append_log("没有少数方，重新黑白配", LT_STATUS)
@@ -1712,35 +1767,23 @@ func _on_odd_even_resolved(choices: Dictionary, winners: Array[int], is_tie: boo
 		_on_odd_even_finished(winners)
 
 func _on_odd_even_finished(rps_participants: Array[int]) -> void:
-	var names: Array[String] = []
-	for id in rps_participants:
-		var p := GameManager.get_player(id)
-		names.append(p.player_name if p else str(id))
-	if names.size() == 1:
-		_append_log("── 黑白配结束，%s 单独晋级，无需出拳 ──" % names[0], LT_WIN)
+	if rps_participants.size() == 1:
+		var winner:=GameManager.get_player(rps_participants[0])
+		if winner:players_container.notice.tell(CharacterRegistry.short_name(winner.character)+" 单独晋级")
+		_append_log("── 黑白配结束，%s 单独晋级，无需出拳 ──" % _player_name(rps_participants[0]), LT_WIN)
 	else:
-		_append_log("── 黑白配结束，%d人进入石头剪刀布：%s ──" % [rps_participants.size(), ", ".join(PackedStringArray(names))], LT_WIN)
-
-func _on_player_shielded(player_id: int, _shield_value: float) -> void:
-	_refresh_player_card(player_id)
-
-func _on_player_paralyzed(player_id: int, _turns: int) -> void:
-	_refresh_player_card(player_id)
-
-func _on_player_knocked_down(player_id: int, _turns: int) -> void:
-	_refresh_player_card(player_id)
+		_append_log("── 黑白配结束，%d人进入石头剪刀布：%s ──" % [rps_participants.size(), ", ".join(rps_participants.map(_player_name))], LT_WIN)
 
 func _on_distance_changed(_from_id: int, _to_id: int, _new_distance: int) -> void:
 	_refresh_all_distances()
 
 func _on_player_skipped(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("%s 被麻痹，跳过本回合" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"%s 被麻痹，跳过本回合" % _player_name(player_id))
 
 func _on_delayed_damage_triggered(player_id: int, damage: float, remaining_hp: float) -> void:
-	var player := GameManager.get_player(player_id)
-	var p_name := player.player_name if player else str(player_id)
+	SFXManager.play("hit" if damage > 0 else "shield")
+	players_container.float_text(player_id,"延迟 −"+str(damage).trim_suffix(".0") if damage>0 else "抵挡",S.RUBY if damage>0 else S.GOLD,17)
+	var p_name := _player_name(player_id)
 	if damage > 0:
 		_append_log("⏰ %s 延迟伤害触发，受 %s 伤，剩余HP %s" % [p_name, damage, remaining_hp], LT_DAMAGE, player_id)
 		_play_attack_effect(player_id)
@@ -1749,28 +1792,22 @@ func _on_delayed_damage_triggered(player_id: int, damage: float, remaining_hp: f
 	_refresh_player_card(player_id)
 
 func _on_clone_destroyed(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("影分身：%s 的影分身被击破！" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	players_container.react(player_id,"clone","分身消散",S.JADE)
+	_log_status(player_id,"影分身：%s 的影分身被击破！" % _player_name(player_id))
 
 func _on_skill_unlocked(player_id: int, skill_name: String) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("✦ %s 永久解锁技能【%s】" % [player.player_name if player else str(player_id), skill_name], LT_WIN, player_id)
-	_refresh_player_card(player_id)
+	if player_id == _human_player_id: SFXManager.play("charged")
+	_log_status(player_id,"✦ %s 永久解锁技能【%s】" % [_player_name(player_id),skill_name], LT_WIN)
 
 func _on_bell_gained(player_id: int, bell_count: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🔔 %s 获得一个钟（共%d个）" % [player.player_name if player else str(player_id), bell_count], LT_WIN, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"🔔 %s 获得一个钟（共%d个）" % [_player_name(player_id),bell_count], LT_WIN)
 
 # ── 宇智波泉奈专属日志处理 ──
 func _on_glory_unlocked_changed(player_id: int, unlocked: bool) -> void:
-	var player := GameManager.get_player(player_id)
 	if unlocked:
-		_append_log("🏮 %s 的【宇智波的荣耀】已解锁！持有4气时可在他人回合夺取行动权" % (player.player_name if player else str(player_id)), LT_WIN, player_id)
+		_log_status(player_id,"🏮 %s 的【宇智波的荣耀】已解锁！持有4气时可在他人回合夺取行动权" % _player_name(player_id),LT_WIN)
 	else:
-		_append_log("🏮 %s 的【宇智波的荣耀】已消耗，需重新聚满4气解锁" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+		_log_status(player_id,"🏮 %s 的【宇智波的荣耀】已消耗，需重新聚满4气解锁" % _player_name(player_id))
 
 func _on_glory_takeover(caster_id: int, target_id: int, damage: float, absorbed: float, clone_broken: bool) -> void:
 	var caster := GameManager.get_player(caster_id)
@@ -1782,69 +1819,34 @@ func _on_glory_takeover(caster_id: int, target_id: int, damage: float, absorbed:
 	if target:
 		_refresh_player_card(target_id)
 
-var _glory_decision_dialog: PanelContainer = null
+var _glory_decision_dialog: PanelContainer
 
 func _on_glory_required(player_id: int, target_id: int) -> void:
 	if player_id != _human_player_id:
 		return
-	_show_glory_decision_dialog(player_id, target_id)
-
-func _show_glory_decision_dialog(player_id: int, target_id: int) -> void:
-	if _glory_decision_dialog != null:
-		_glory_decision_dialog.queue_free()
-	_glory_decision_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_glory_decision_dialog.add_child(vbox)
-	BattleChoices.header(vbox,GameManager.get_player(player_id),"宇智波的荣耀","宇智波的荣耀",
+	_glory_decision_dialog = _replace_dialog(_glory_decision_dialog)
+	var vbox := BattleChoices.prompt(_glory_decision_dialog,GameManager.get_player(player_id),"宇智波的荣耀","宇智波的荣耀",
 		"消耗 4 气，夺取 %s 的本回合行动权并造成 2 点伤害。" % GameManager.get_player(target_id).character.character_name)
-
-	var hbox := HBoxContainer.new()
-	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 20)
-	vbox.add_child(hbox)
-
-	var btn_yes := Button.new()
-	btn_yes.text = "释放荣耀"
-	btn_yes.add_theme_font_size_override("font_size", 14)
-	btn_yes.pressed.connect(func():
+	var choose := func(use: bool):
 		if net_client:
-			net_client.submit_glory_decision(true)
+			net_client.submit_glory_decision(use)
 		else:
-			GameManager.submit_glory_decision(player_id, true)
+			GameManager.submit_glory_decision(player_id,use)
 		if _glory_decision_dialog:
 			_glory_decision_dialog.queue_free()
 			_glory_decision_dialog = null
-	)
-	hbox.add_child(btn_yes)
-
-	var btn_no := Button.new()
-	btn_no.text = "跳过"
-	btn_no.add_theme_font_size_override("font_size", 14)
-	btn_no.pressed.connect(func():
-		if net_client:
-			net_client.submit_glory_decision(false)
-		else:
-			GameManager.submit_glory_decision(player_id, false)
-		if _glory_decision_dialog:
-			_glory_decision_dialog.queue_free()
-			_glory_decision_dialog = null
-	)
-	hbox.add_child(btn_no)
-
+	BattleChoices.confirm(vbox,"释放荣耀","跳过",choose,true)
 	_center_overlay(_glory_decision_dialog)
 
 func _on_uchiha_stance_entered(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🌀 %s 进入宇智波流招架状态" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"🌀 %s 进入宇智波流招架状态" % _player_name(player_id))
 
 func _on_counter_stance_entered(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🛡 %s 进入防反状态" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"🛡 %s 进入防反状态" % _player_name(player_id))
 
 func _on_counter_stance_triggered(target_id: int, attacker_id: int) -> void:
+	players_container.react(target_id,"parry","招架",S.GOLD)
+	players_container.react(attacker_id,"counter","反击",S.RUBY)
 	var target := GameManager.get_player(target_id)
 	var attacker := GameManager.get_player(attacker_id)
 	var t_name := target.player_name if target else str(target_id)
@@ -1856,324 +1858,157 @@ func _on_counter_stance_triggered(target_id: int, attacker_id: int) -> void:
 		_refresh_player_card(attacker_id)
 
 func _on_counter_stance_ended(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🛡 %s 防反状态结束" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"🛡 %s 防反状态结束" % _player_name(player_id))
 
 func _on_skill_disabled(player_id: int, turns: int) -> void:
-	var player := GameManager.get_player(player_id)
 	if turns > 0:
-		_append_log("🔒 %s 被封技 %d 回合" % [player.player_name if player else str(player_id), turns], LT_STATUS, player_id)
+		_log_status(player_id,"🔒 %s 被封技 %d 回合" % [_player_name(player_id),turns])
 	else:
-		_append_log("🔓 %s 封技解除" % (player.player_name if player else str(player_id)), LT_WIN, player_id)
-	_refresh_player_card(player_id)
+		_log_status(player_id,"🔓 %s 封技解除" % _player_name(player_id),LT_WIN)
 
 func _on_player_invincible(player_id: int, turns: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("✦ %s 进入无敌状态（%d回合）" % [player.player_name if player else str(player_id), turns], LT_WIN, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"✦ %s 进入无敌状态（%d回合）" % [_player_name(player_id),turns], LT_WIN)
 
 func _on_player_burning(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🔥 %s 进入燃烧状态" % (player.player_name if player else str(player_id)), LT_DAMAGE, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"🔥 %s 进入燃烧状态" % _player_name(player_id), LT_DAMAGE)
 
 func _on_player_berserker(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("💥 %s 进入狂战士状态" % (player.player_name if player else str(player_id)), LT_DAMAGE, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"💥 %s 进入狂战士状态" % _player_name(player_id), LT_DAMAGE)
 
 func _on_gate_changed(player_id: int, gate_count: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🚪 %s 八门开到第%d门" % [player.player_name if player else str(player_id), gate_count], LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"🚪 %s 八门开到第%d门" % [_player_name(player_id),gate_count])
 
 func _on_eighth_gate_opened(player_id: int) -> void:
 	players_container.show_signature(player_id,"八门遁甲",player_id,S.RUBY)
-	var player := GameManager.get_player(player_id)
-	_append_log("★ %s 八门全开！回复10HP，获得【夜凯】【夕象】，进入燃烧+狂战士状态！" % (player.player_name if player else str(player_id)), LT_WIN, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"★ %s 八门全开！回复10HP，获得【夜凯】【夕象】，进入燃烧+狂战士状态！" % _player_name(player_id), LT_WIN)
 
 func _on_skill_lost(player_id: int, skill_name: String) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("✖ %s 永久失去技能【%s】" % [player.player_name if player else str(player_id), skill_name], LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"✖ %s 永久失去技能【%s】" % [_player_name(player_id),skill_name])
 
 func _on_burn_damage_triggered(player_id: int, damage: float, remaining_hp: float, reason: String) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🔥 %s 因%s失去%sHP，剩余HP %s" % [player.player_name if player else str(player_id), reason, damage, remaining_hp], LT_DAMAGE, player_id)
-	_refresh_player_card(player_id)
+	if damage > 0:
+		players_container.float_text(player_id,reason+" −"+str(damage).trim_suffix(".0"),S.RUBY,16)
+		SFXManager.play("hit")
+	_log_status(player_id,"🔥 %s 因%s失去%sHP，剩余HP %s" % [_player_name(player_id),reason,damage,remaining_hp],LT_DAMAGE)
 	_play_attack_effect(player_id)
 
 # ── 波风水门专属信号处理 ────────────────────────────────────────────
-func _on_ftg_marks_changed(player_id: int, _marks: int) -> void:
-	_refresh_player_card(player_id)
-
-func _on_mark_applied(target_id: int, _attacker_id: int) -> void:
-	_refresh_player_card(target_id)
-
 func _on_ftg_mark_removed(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🌀 %s 身上的飞雷神标记已移除" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"🌀 %s 身上的飞雷神标记已移除" % _player_name(player_id))
 
 func _on_ftg_swap_triggered(swapper_id: int, swapped_id: int, original_target_id: int) -> void:
-	var swapper := GameManager.get_player(swapper_id)
-	var swapped := GameManager.get_player(swapped_id)
-	_append_log("🌀 %s 与 %s 换位！%s 替代 %s 成为技能目标" % [
-		swapper.player_name if swapper else str(swapper_id),
-		swapped.player_name if swapped else str(swapped_id),
-		swapped.player_name if swapped else str(swapped_id),
-		"原目标"
-	], LT_STATUS, swapper_id)
-	_refresh_player_card(swapper_id)
+	players_container.exchange(swapper_id,swapped_id)
+	var swapped := _player_name(swapped_id)
+	_log_status(swapper_id,"🌀 %s 与 %s 换位！%s 替代 原目标 成为技能目标" % [_player_name(swapper_id),swapped,swapped])
 	_refresh_player_card(swapped_id)
 	_refresh_all_distances()
 
 func _on_ftg_dodge_triggered(player_id: int, attacker_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	var attacker := GameManager.get_player(attacker_id)
-	_append_log("🌀 %s 闪避 %s 的攻击！" % [
-		player.player_name if player else str(player_id),
-		attacker.player_name if attacker else str(attacker_id)
-	], LT_STATUS, player_id)
-	_refresh_player_card(player_id)
-
-func _on_nine_tails_stage_changed(player_id: int, _stage: int) -> void:
-	_refresh_player_card(player_id)
+	players_container.react(player_id,"blink","飞雷神 · 闪避",S.GOLD)
+	_log_status(player_id,"🌀 %s 闪避 %s 的攻击！" % [_player_name(player_id),_player_name(attacker_id)])
 
 func _on_nine_tails_invincible_started(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🦊 %s 进入九尾无敌状态！" % (player.player_name if player else str(player_id)), LT_WIN, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"🦊 %s 进入九尾无敌状态！" % _player_name(player_id), LT_WIN)
 
 func _on_nine_tails_invincible_ended(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("🦊 %s 九尾无敌结束" % (player.player_name if player else str(player_id)), LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"🦊 %s 九尾无敌结束" % _player_name(player_id))
+
+func _refresh_targets(ids: Array[int], empty: String) -> String:
+	var names: Array[String] = []
+	for id in ids:
+		names.append(_player_name(id))
+		_refresh_player_card(id)
+	return empty if names.is_empty() else ", ".join(names)
 
 func _on_nine_tails_attack(player_id: int, stage: int, damage: float, target_ids: Array[int]) -> void:
-	var player := GameManager.get_player(player_id)
-	var stage_names: Array = ["", "咆哮", "大爪", "尾兽玉"]
-	var stage_name: String = stage_names[stage] if stage < stage_names.size() else "?"
-	var target_names: Array[String] = []
-	for tid in target_ids:
-		var tp := GameManager.get_player(tid)
-		target_names.append(tp.player_name if tp else str(tid))
-		_refresh_player_card(tid)
-	_append_log("🦊 %s 九尾·%s 对 %s 造成 %s 伤害" % [
-		player.player_name if player else str(player_id),
-		stage_name,
-		", ".join(target_names) if target_names.size() > 0 else "无目标",
-		damage
-	], LT_DAMAGE, player_id)
+	players_container.nine_tails(player_id,stage,target_ids)
+	var stages := ["", "咆哮", "大爪", "尾兽玉"]
+	var stage_name: String = stages[stage] if stage < stages.size() else "?"
+	var targets := _refresh_targets(target_ids,"无目标")
+	_append_log("🦊 %s 九尾·%s 波及 %s（基础伤害 %s × %d）" % [_player_name(player_id),stage_name,targets,damage,4-stage], LT_DAMAGE, player_id)
+
+var _bell_decision_dialog: PanelContainer
 
 func _on_end_phase_bell_decision_required(player_id: int, bell_count: int) -> void:
-	# 只有人类玩家才弹确认框
 	if player_id != _human_player_id:
 		return
-	# 弹出招架确认对话框
-	_show_bell_decision_dialog(player_id, bell_count)
-
-var _bell_decision_dialog: PanelContainer = null
-
-func _show_bell_decision_dialog(player_id: int, bell_count: int) -> void:
-	if _bell_decision_dialog != null:
-		_bell_decision_dialog.queue_free()
-	_bell_decision_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_bell_decision_dialog.add_child(vbox)
-	BattleChoices.header(vbox,GameManager.get_player(player_id),"招架","招架   /   消耗 1 钟",
+	_bell_decision_dialog = _replace_dialog(_bell_decision_dialog)
+	var vbox := BattleChoices.prompt(_bell_decision_dialog,GameManager.get_player(player_id),"招架","招架   /   消耗 1 钟",
 		"首次受击减伤并反击，免疫同次攻击附带的控制。钟将从 %d 减至 %d。" % [bell_count,bell_count-1])
-
-	var hbox := HBoxContainer.new()
-	hbox.alignment = BoxContainer.ALIGNMENT_CENTER
-	hbox.add_theme_constant_override("separation", 20)
-	vbox.add_child(hbox)
-
-	var btn_yes := Button.new()
-	btn_yes.text = "招架"
-	btn_yes.add_theme_font_size_override("font_size", 14)
-	btn_yes.pressed.connect(func():
-		if net_client:
-			net_client.submit_bell_decision(player_id, true)
-		else:
-			GameManager.submit_bell_decision(player_id, true)
+	var choose := func(use: bool):
+		_decisions().submit_bell_decision(player_id,use)
 		if _bell_decision_dialog:
 			_bell_decision_dialog.queue_free()
 			_bell_decision_dialog = null
-	)
-	hbox.add_child(btn_yes)
-
-	var btn_no := Button.new()
-	btn_no.text = "跳过"
-	btn_no.add_theme_font_size_override("font_size", 14)
-	btn_no.pressed.connect(func():
-		if net_client:
-			net_client.submit_bell_decision(player_id, false)
-		else:
-			GameManager.submit_bell_decision(player_id, false)
-		if _bell_decision_dialog:
-			_bell_decision_dialog.queue_free()
-			_bell_decision_dialog = null
-	)
-	hbox.add_child(btn_no)
-
+	BattleChoices.confirm(vbox,"招架","跳过",choose,true)
 	_center_overlay(_bell_decision_dialog)
 
-## 血付弹窗（回调模式）：玩家选择用多少血支付，确认后携带 hp_paid 提交行动
 ## 血付完成：刷新玩家卡片并记录日志
 func _on_hp_payment_made(player_id: int, hp_paid: float) -> void:
-	if hp_paid <= 0:
-		return
-	var player := GameManager.get_player(player_id)
-	var p_name := player.player_name if player else str(player_id)
-	_append_log("%s 用 %s 点生命值代替气支付" % [p_name, hp_paid], LT_STATUS, player_id)
-	_refresh_player_card(player_id)
-
+	if hp_paid > 0:
+		_log_status(player_id,"%s 用 %s 点生命值代替气支付" % [_player_name(player_id),hp_paid])
 
 # ── 飞雷神拦截弹窗 ──────────────────────────────────────────────────
 
-var _ftg_intercept_dialog: PanelContainer = null
-## 暂存当前拦截上下文（供换位目标选择用）
-var _ftg_intercept_ctx: Dictionary = {}
+var _ftg_intercept_dialog: PanelContainer
+var _ftg_intercept_id := -1
 
 func _on_ftg_intercept_required(target_id: int, attacker_id: int, marked_player_ids: Array[int], attacker_is_marked: bool) -> void:
-	# 只有人类玩家才弹窗
 	if target_id != _human_player_id:
 		return
-	_ftg_intercept_ctx = {
-		"target_id": target_id,
-		"attacker_id": attacker_id,
-		"marked_player_ids": marked_player_ids,
-		"attacker_is_marked": attacker_is_marked,
-	}
-	_show_ftg_intercept_dialog(target_id, attacker_id, marked_player_ids, attacker_is_marked)
-
-func _show_ftg_intercept_dialog(target_id: int, attacker_id: int, marked_player_ids: Array[int], attacker_is_marked: bool) -> void:
-	if _ftg_intercept_dialog != null:
-		_ftg_intercept_dialog.queue_free()
-	_ftg_intercept_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_ftg_intercept_dialog.add_child(vbox)
+	_ftg_intercept_id = target_id
+	_ftg_intercept_dialog = _replace_dialog(_ftg_intercept_dialog)
 	var attacker := GameManager.get_player(attacker_id)
 	var hint := "%d 号 %s 向你发动攻击。" % [attacker_id+1,CharacterRegistry.short_name(attacker.character)]
 	if attacker_is_marked:
 		hint += "可移除对方身上的飞雷神标记，免费闪避。"
 	if not marked_player_ids.is_empty():
 		hint += "可与下方角色换位，由对方承受本次攻击。"
-	BattleChoices.header(vbox,GameManager.get_player(target_id),"飞雷神","飞雷神   /   迎击",
-		hint)
+	var minato := GameManager.get_player(target_id)
+	var vbox := BattleChoices.prompt(_ftg_intercept_dialog,minato,"飞雷神","飞雷神   /   迎击",hint)
 	if not marked_player_ids.is_empty():
 		BattleChoices.targets(vbox,marked_player_ids,target_id,func(pid):
 			_submit_ftg_intercept_choice(GameManager.FTGChoice.SWAP,pid))
 
-	# ── 闪避按钮 ──
 	if attacker_is_marked:
-		var minato := GameManager.get_player(target_id)
-		var can_counter := minato != null and minato.energy >= 2
-		var btn_dodge := Button.new()
-		if can_counter:
-			btn_dodge.text = "闪避此次攻击，可再消耗 2 气反击"
-		else:
-			btn_dodge.text = "闪避此次攻击（反击需 2 气）"
-		btn_dodge.add_theme_font_size_override("font_size", 13)
-		btn_dodge.pressed.connect(func():
-			_submit_ftg_intercept_choice(GameManager.FTGChoice.DODGE, -1)
-		)
-		vbox.add_child(btn_dodge)
-
-	# ── 跳过按钮 ──
-	var btn_skip := Button.new()
-	btn_skip.text = "跳过（不使用飞雷神）"
-	btn_skip.add_theme_font_size_override("font_size", 13)
-	btn_skip.pressed.connect(func():
-		_submit_ftg_intercept_choice(GameManager.FTGChoice.SKIP, -1)
-	)
-	vbox.add_child(btn_skip)
-
+		var caption := "闪避此次攻击，可再消耗 2 气反击" if minato and minato.energy >= 2 else "闪避此次攻击（反击需 2 气）"
+		BattleChoices.answer(vbox,caption,_submit_ftg_intercept_choice.bind(GameManager.FTGChoice.DODGE,-1))
+	BattleChoices.answer(vbox,"跳过（不使用飞雷神）",_submit_ftg_intercept_choice.bind(GameManager.FTGChoice.SKIP,-1))
 	_center_overlay(_ftg_intercept_dialog)
 
 func _submit_ftg_intercept_choice(choice: int, swap_target_id: int) -> void:
-	var target_id: int = _ftg_intercept_ctx.get("target_id", -1)
-	_dismiss_ftg_intercept_dialog()
-	if target_id < 0:
-		return
-	if net_client:
-		net_client.submit_ftg_intercept(target_id, choice, swap_target_id)
-	else:
-		GameManager.submit_ftg_intercept(target_id, choice, swap_target_id)
-
-func _dismiss_ftg_intercept_dialog() -> void:
+	var target_id := _ftg_intercept_id
+	_ftg_intercept_id = -1
 	if _ftg_intercept_dialog:
 		_ftg_intercept_dialog.queue_free()
 		_ftg_intercept_dialog = null
-	_ftg_intercept_ctx.clear()
-
+	if target_id >= 0:
+		_decisions().submit_ftg_intercept(target_id,choice,swap_target_id)
 
 ## ── 闪避后螺旋丸反击二次确认弹窗 ─────────────────────────────────
 
-var _rasengan_counter_dialog: PanelContainer = null
-var _rasengan_counter_ctx: Dictionary = {}
+var _rasengan_counter_dialog: PanelContainer
+var _rasengan_counter_id := -1
 
-## 闪避成功后，征求玩家是否消耗2气释放螺旋丸反击
 func _on_rasengan_counter_required(target_id: int, attacker_id: int, minato_energy: int) -> void:
 	if target_id != _human_player_id:
 		return
-	_rasengan_counter_ctx = {
-		"target_id": target_id,
-		"attacker_id": attacker_id,
-		"minato_energy": minato_energy,
-	}
-	_show_rasengan_counter_dialog(target_id, attacker_id, minato_energy)
-
-func _show_rasengan_counter_dialog(target_id: int, attacker_id: int, minato_energy: int) -> void:
-	if _rasengan_counter_dialog != null:
-		_rasengan_counter_dialog.queue_free()
-	_rasengan_counter_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_rasengan_counter_dialog.add_child(vbox)
+	_rasengan_counter_id = target_id
+	_rasengan_counter_dialog = _replace_dialog(_rasengan_counter_dialog)
 	var a_name := GameManager.get_player(attacker_id).character.character_name
-	BattleChoices.header(vbox,GameManager.get_player(target_id),"螺旋丸","螺旋丸   /   反击",
+	var vbox := BattleChoices.prompt(_rasengan_counter_dialog,GameManager.get_player(target_id),"螺旋丸","螺旋丸   /   反击",
 		"成功闪避了 %s 的攻击。还剩 %d 气。" % [a_name,minato_energy])
-
-	var btn_yes := Button.new()
-	btn_yes.text = "反击：对 %s 释放螺旋丸（3伤，消耗2气）" % a_name
-	btn_yes.add_theme_font_size_override("font_size", 13)
-	btn_yes.pressed.connect(func():
-		_submit_rasengan_counter(true)
-	)
-	vbox.add_child(btn_yes)
-
-	var btn_no := Button.new()
-	btn_no.text = "放弃反击（保留能量）"
-	btn_no.add_theme_font_size_override("font_size", 13)
-	btn_no.pressed.connect(func():
-		_submit_rasengan_counter(false)
-	)
-	vbox.add_child(btn_no)
-
+	BattleChoices.confirm(vbox,"反击：对 %s 释放螺旋丸（3伤，消耗2气）" % a_name,"放弃反击（保留能量）",_submit_rasengan_counter)
 	_center_overlay(_rasengan_counter_dialog)
 
 func _submit_rasengan_counter(use_counter: bool) -> void:
-	var target_id: int = _rasengan_counter_ctx.get("target_id", -1)
-	_dismiss_rasengan_counter_dialog()
-	if target_id < 0:
-		return
-	if net_client:
-		net_client.submit_rasengan_counter(target_id, use_counter)
-	else:
-		GameManager.submit_rasengan_counter(target_id, use_counter)
-
-func _dismiss_rasengan_counter_dialog() -> void:
+	var target_id := _rasengan_counter_id
+	_rasengan_counter_id = -1
 	if _rasengan_counter_dialog:
 		_rasengan_counter_dialog.queue_free()
 		_rasengan_counter_dialog = null
-	_rasengan_counter_ctx.clear()
-
+	if target_id >= 0:
+		_decisions().submit_rasengan_counter(target_id,use_counter)
 
 # ── 卫宫·投影弹窗 ──────────────────────────────────────────────────
 ## 投影：准备阶段选择目标玩家与技能（消耗1气，永久保留至用掉为止）
@@ -2190,15 +2025,10 @@ func _on_project_skill_required(player_id: int, target_ids: Array[int]) -> void:
 
 ## 第一步：选择投影目标玩家
 func _show_project_target_step(player_id: int, target_ids: Array[int]) -> void:
-	_dismiss_project_dialog()
-	_project_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_project_dialog.add_child(vbox)
-	BattleChoices.header(vbox,GameManager.get_player(player_id),"投影","投影   /   选择角色",
+	_project_dialog = _replace_dialog(_project_dialog)
+	var vbox := BattleChoices.prompt(_project_dialog,GameManager.get_player(player_id),"投影","投影   /   选择角色",
 		"选择其他角色的主动技能，确认后消耗 1 气。副本可跨回合保留，使用一次后消失。")
 	BattleChoices.targets(vbox,target_ids,player_id,func(tid):
-		_project_ctx.target_id = tid
 		_show_project_skill_step(player_id,tid))
 	S.button(vbox,"跳过投影").pressed.connect(_submit_project_choice.bind(-1,""))
 	_center_overlay(_project_dialog)
@@ -2210,11 +2040,8 @@ func _show_project_skill_step(player_id: int, target_id: int) -> void:
 		_submit_project_choice(-1, "")
 		return
 	_project_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_project_dialog.add_child(vbox)
 	var actor := GameManager.get_player(player_id)
-	BattleChoices.header(vbox,actor,"投影","投影   /   " + target.character.character_name,
+	var vbox := BattleChoices.prompt(_project_dialog,actor,"投影","投影   /   " + target.character.character_name,
 		"点选技能支付 1 气。卡片上的费用在之后施放时支付。")
 	var list := BattleChoices.list(vbox)
 	for skill in target.get_all_skills():
@@ -2237,12 +2064,7 @@ func _submit_project_choice(target_id: int, skill_path: String) -> void:
 	_dismiss_project_dialog()
 	if player_id < 0:
 		return
-	# 网络对局：主机侧由 RPC client_submit_project_skill 转发到 GameManager；
-	# 本地对局：直接 emit project_skill_made 信号（GameManager 已连接 _on_project_skill_made）
-	if net_client:
-		net_client.submit_project_skill(player_id, target_id, skill_path)
-	else:
-		GameManager.submit_project_skill(player_id, target_id, skill_path)
+	_decisions().submit_project_skill(player_id,target_id,skill_path)
 
 func _dismiss_project_dialog() -> void:
 	if _project_dialog:
@@ -2251,207 +2073,111 @@ func _dismiss_project_dialog() -> void:
 
 ## 投影完成（本机回显或网络同步）：刷新卡片并记日志
 func _on_project_skill_made(player_id: int, target_id: int, skill_path: String) -> void:
-	var player := GameManager.get_player(player_id)
-	var target := GameManager.get_player(target_id)
 	if skill_path == "" or target_id < 0:
-		var p_name := player.player_name if player else str(player_id)
-		_append_log("%s 跳过了投影" % p_name, LT_STATUS, player_id)
+		_append_log("%s 跳过了投影" % _player_name(player_id), LT_STATUS, player_id)
 		return
-	var skill_res := load(skill_path) as SkillData
-	if skill_res == null:
-		return
-	var p_name := player.player_name if player else str(player_id)
-	var t_name := target.player_name if target else str(target_id)
-	_append_log("⚔ %s 投影了 %s 的技能【%s】" % [p_name, t_name, skill_res.skill_name], LT_WIN, player_id)
-	_refresh_player_card(player_id)
+	var skill := load(skill_path) as SkillData
+	if skill:
+		_log_status(player_id,"⚔ %s 投影了 %s 的技能【%s】" % [_player_name(player_id),_player_name(target_id),skill.skill_name],LT_WIN)
 
 ## 投影技能获得（投影成功）
 func _on_projected_skill_gained(player_id: int, skill_name: String) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("⚔ %s 获得了投影技能【%s】（本回合可用，使用后消失）" % [
-		player.player_name if player else str(player_id), skill_name
-	], LT_WIN, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"⚔ %s 获得了投影技能【%s】（本回合可用，使用后消失）" % [_player_name(player_id),skill_name], LT_WIN)
 
 ## 投影技能使用后消失
 func _on_projected_skill_lost(player_id: int, skill_name: String) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("⚔ %s 的投影技能【%s】已用完消失" % [
-		player.player_name if player else str(player_id), skill_name
-	], LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"⚔ %s 的投影技能【%s】已用完消失" % [_player_name(player_id),skill_name])
 
 # ── 卫宫·无限剑制信号 ───────────────────────────────────────────────
 
 func _on_binding_field_started(player_id: int, turns: int, target_ids: Array[int]) -> void:
-	var player := GameManager.get_player(player_id)
-	var target_names: Array[String] = []
-	for tid in target_ids:
-		var tp := GameManager.get_player(tid)
-		target_names.append(tp.player_name if tp else str(tid))
-		_refresh_player_card(tid)
-	var p_name := player.player_name if player else str(player_id)
-	_append_log("🗡 %s 展开无限剑制结界（%d回合），锁定敌人：%s" % [
-		p_name, turns, ", ".join(target_names) if not target_names.is_empty() else "无"
-	], LT_WIN, player_id)
-	_refresh_player_card(player_id)
+	var targets := _refresh_targets(target_ids,"无")
+	_log_status(player_id,"🗡 %s 展开无限剑制结界（%d回合），锁定敌人：%s" % [_player_name(player_id),turns,targets],LT_WIN)
 
 func _on_binding_field_ended(player_id: int) -> void:
-	var player := GameManager.get_player(player_id)
-	var p_name := player.player_name if player else str(player_id)
-	_append_log("🗑 %s 的无限剑制结界消散" % p_name, LT_STATUS, player_id)
-	_refresh_player_card(player_id)
-
+	_log_status(player_id,"🗑 %s 的无限剑制结界消散" % _player_name(player_id))
 
 # ── 联机信号处理 ────────────────────────────────────────────────────────────
 
 func _on_gestures_revealed(gestures: Dictionary, result: Dictionary) -> void:
-	SFXManager.play("reveal")
-	# 客户端：从网络数据填充 _pending_reveals，确保出拳日志和动画正常显示
-	var gesture_names: PackedStringArray = ["无", "石头", "剪刀", "布", "跳过"]
 	for pid in gestures:
-		var g: int = gestures[pid]
-		if g in [PlayerState.Gesture.NONE, PlayerState.Gesture.SKIP]:
-			continue
-		var player := GameManager.get_player(pid)
-		var p_name := player.player_name if player else str(pid)
-		var gname: String = gesture_names[g] if g < gesture_names.size() else str(g)
-		var prefix := "[加赛] " if _in_tiebreak else ""
-		_pending_reveals.append({"player_id": pid, "gesture": g, "p_name": p_name, "gname": gname, "prefix": prefix})
+		var gesture: int = gestures[pid]
+		if gesture not in [PlayerState.Gesture.NONE, PlayerState.Gesture.SKIP]:
+			_queue_gesture(pid,gesture)
 	_play_all_gesture_reveals()
 	_on_round_resolved(result)
 
 func _on_action_result(data: Dictionary) -> void:
-	print("[game_ui] _on_action_result type=%s" % data.get('type', '?'))
 	# 客户端：先将状态写入 GameManager，再渲染 UI（主机端状态由 RoundResolver 直接更新）
-	var action_type: String = data.get('type', '')
-	match action_type:
-		'eliminated':
-			_on_player_eliminated(data.player_id)
+	var pid:=int(data.get("player_id",-1))
+	var target_id:=int(data.get("target_id",-1))
+	var caster_id:=int(data.get("caster_id",-1))
+	match data.get("type",""):
+		'eliminated': _on_player_eliminated(pid)
 		'skill':
-			var raw_logs: Array = data.get('logs', [])
 			var typed_logs: Array[Dictionary] = []
-			for l in raw_logs:
-				typed_logs.append(l)
+			typed_logs.assign(data.get("logs",[]))
 			_on_skill_applied(typed_logs)
-		'gather':
-			_on_energy_gathered(data.player_id,data.amount)
-		'charge':
-			_on_player_charged(data.get('player_id', -1), data.get('energy', 0))
-		'paralyze':
-			var pid: int = data.get('player_id', -1)
-			_on_player_paralyzed(pid, data.get('turns', 0))
-		'knockdown':
-			var pid: int = data.get('player_id', -1)
-			_on_player_knocked_down(pid, data.get('turns', 0))
-		'shield':
-			var pid: int = data.get('player_id', -1)
-			_on_player_shielded(pid, data.get('value', 0))
-		'clone_destroyed':
-			_on_clone_destroyed(data.get('player_id', -1))
-		'skill_unlocked':
-			var pid: int = data.get('player_id', -1)
-			_on_skill_unlocked(pid, data.get('skill', ''))
-		'delayed_damage':
-			var pid: int = data.get('player_id', -1)
-			_on_delayed_damage_triggered(pid, data.get('damage', 0), data.get('hp', 0))
-		'distance':
-			_on_distance_changed(data.get('from', -1), data.get('to', -1), data.get('dist', 0))
+		'gather': _on_energy_gathered(pid,data.amount)
+		'charge', 'paralyze', 'knockdown', 'shield', 'ftg_marks_changed', 'nine_tails_stage', 'phantom_changed':
+			_refresh_player_card(pid)
+		'clone_destroyed': _on_clone_destroyed(pid)
+		'skill_unlocked': _on_skill_unlocked(pid, data.get('skill', ''))
+		'delayed_damage': _on_delayed_damage_triggered(pid, data.get('damage', 0), data.get('hp', 0))
+		'distance': _on_distance_changed(data.get('from', -1), data.get('to', -1), data.get('dist', 0))
 		'tiebreak_winner':
 			_in_tiebreak = false
 			_tiebreak_candidate_ids.clear()
 			_restore_card_styles()
-			phase_label.add_theme_color_override("font_color", Color("#FFFDF5"))
-			var pid: int = data.get('player_id', -1)
 			var p := GameManager.get_player(pid)
 			_append_log('── 加赛胜出：%s ──' % (p.player_name if p else str(pid)), LT_WIN)
-		'bell_gained':
-			_on_bell_gained(data.get('player_id', -1), data.get('bell_count', 0))
-		'counter_stance':
-			_on_counter_stance_entered(data.get('player_id', -1))
-		'counter_triggered':
-			_on_counter_stance_triggered(data.get('target_id', -1), data.get('attacker_id', -1))
-		'counter_ended':
-			_on_counter_stance_ended(data.get('player_id', -1))
-		'skill_disabled':
-			_on_skill_disabled(data.get('player_id', -1), data.get('turns', 0))
-		'invincible':
-			_on_player_invincible(data.get('player_id', -1), data.get('turns', 0))
-		'burning':
-			_on_player_burning(data.get('player_id', -1))
-		'berserker':
-			_on_player_berserker(data.get('player_id', -1))
-		'gate_changed':
-			_on_gate_changed(data.get('player_id', -1), data.get('gate_count', 0))
-		'eighth_gate':
-			_on_eighth_gate_opened(data.get('player_id', -1))
-		'skill_lost':
-			_on_skill_lost(data.get('player_id', -1), data.get('skill_name', ''))
-		'burn_damage':
-			_on_burn_damage_triggered(data.get('player_id', -1), data.get('damage', 0.0), data.get('hp', 0.0), data.get('reason', ''))
+		'bell_gained': _on_bell_gained(pid, data.get('bell_count', 0))
+		'counter_stance': _on_counter_stance_entered(pid)
+		'counter_triggered': _on_counter_stance_triggered(target_id, data.get('attacker_id', -1))
+		'counter_ended': _on_counter_stance_ended(pid)
+		'skill_disabled': _on_skill_disabled(pid, data.get('turns', 0))
+		'invincible': _on_player_invincible(pid, data.get('turns', 0))
+		'burning': _on_player_burning(pid)
+		'berserker': _on_player_berserker(pid)
+		'gate_changed': _on_gate_changed(pid, data.get('gate_count', 0))
+		'eighth_gate': _on_eighth_gate_opened(pid)
+		'skill_lost': _on_skill_lost(pid, data.get('skill_name', ''))
+		'burn_damage': _on_burn_damage_triggered(pid, data.get('damage', 0.0), data.get('hp', 0.0), data.get('reason', ''))
 		'hp_payment':
-			var pid: int = data.get('player_id', -1)
-			var hp_paid: float = data.get('hp_paid', 0.0)
-			if hp_paid > 0:
-				var player := GameManager.get_player(pid)
-				var p_name := player.player_name if player else str(pid)
-				_append_log("%s 用 %s 点生命值代替气支付" % [p_name, hp_paid], LT_STATUS, pid)
-			_refresh_player_card(pid)
-		'ftg_marks_changed':
-			_on_ftg_marks_changed(data.get('player_id', -1), data.get('marks', 0))
-		'ftg_mark_applied', 'jiedu_applied':
-			_on_mark_applied(data.get('target_id', -1), data.get('attacker_id', -1))
-		'ftg_mark_removed':
-			_on_ftg_mark_removed(data.get('player_id', -1))
-		'ftg_swap':
-			_on_ftg_swap_triggered(data.get('swapper_id', -1), data.get('swapped_id', -1), data.get('original_target_id', -1))
-		'ftg_dodge':
-			_on_ftg_dodge_triggered(data.get('player_id', -1), data.get('attacker_id', -1))
-		'nine_tails_stage':
-			_on_nine_tails_stage_changed(data.get('player_id', -1), data.get('stage', 0))
-		'nine_tails_invincible_started':
-			_on_nine_tails_invincible_started(data.get('player_id', -1))
-		'nine_tails_invincible_ended':
-			_on_nine_tails_invincible_ended(data.get('player_id', -1))
-		'nine_tails_attack':
-			_on_nine_tails_attack(data.get('player_id', -1), data.get('stage', 0), data.get('damage', 0.0), data.get('target_ids', []))
+			var paid: float = data.get("hp_paid",0.)
+			if paid > 0:
+				_on_hp_payment_made(pid,paid)
+			else:
+				_refresh_player_card(pid)
+		'ftg_mark_applied', 'jiedu_applied': _refresh_player_card(target_id)
+		'ftg_mark_removed': _on_ftg_mark_removed(pid)
+		'ftg_swap': _on_ftg_swap_triggered(data.get('swapper_id', -1), data.get('swapped_id', -1), data.get('original_target_id', -1))
+		'ftg_dodge': _on_ftg_dodge_triggered(pid, data.get('attacker_id', -1))
+		'nine_tails_invincible_started': _on_nine_tails_invincible_started(pid)
+		'nine_tails_invincible_ended': _on_nine_tails_invincible_ended(pid)
+		'nine_tails_attack': _on_nine_tails_attack(pid, data.get('stage', 0), data.get('damage', 0.0), data.get('target_ids', []))
 		# ── 卫宫网络事件分发 ──
-		'project_skill_made':
-			_on_project_skill_made(data.get('player_id', -1), data.get('target_id', -1), data.get('skill_path', ''))
-		'projected_skill_gained':
-			_on_projected_skill_gained(data.get('player_id', -1), data.get('skill_name', ''))
-		'projected_skill_lost':
-			_on_projected_skill_lost(data.get('player_id', -1), data.get('skill_name', ''))
-		'binding_field_started':
-			_on_binding_field_started(data.get('player_id', -1), data.get('turns', 0), data.get('target_ids', []))
-		'binding_field_ended':
-			_on_binding_field_ended(data.get('player_id', -1))
+		'project_skill_made': _on_project_skill_made(pid, target_id, data.get('skill_path', ''))
+		'projected_skill_gained': _on_projected_skill_gained(pid, data.get('skill_name', ''))
+		'projected_skill_lost': _on_projected_skill_lost(pid, data.get('skill_name', ''))
+		'binding_field_started': _on_binding_field_started(pid, data.get('turns', 0), data.get('target_ids', []))
+		'binding_field_ended': _on_binding_field_ended(pid)
 		# ── 新止水（天劫）网络事件分发 ──
-		'phantom_changed':
-			_on_phantom_changed(data.get('player_id', -1), data.get('count', 0))
-		'hiroari_used':
-			_on_hiroari_used(data.get('player_id', -1), data.get('target_ids', []))
-		'backtrack_performed':
-			_on_backtrack_performed(data.get('player_id', -1), data.get('round', 0))
+		'phantom_evade': _on_phantom_evade(pid,data.attacker_id)
+		'hiroari_used': _on_hiroari_used(pid, data.get('target_ids', []))
+		'backtrack_performed': _on_backtrack_performed(pid, data.get('round', 0))
 		# ── 奥伯龙 / 卡斯特 网络事件分发 ──
-		'curtain':
-			_on_night_curtain(data.player_id)
-		'dream_end_used':
-			_on_dream_end_used(data.get('caster_id', -1), data.get('target_id', -1))
-		'lake_blessing_used':
-			_on_lake_blessing_used(data.get('caster_id', -1), data.get('target_id', -1))
-		'sword_forge_used':
-			_on_sword_forge_used(data.get('caster_id', -1), data.get('target_id', -1), data.get('skill_name', ''))
-		'sword_forge_fallback':
-			_on_sword_forge_fallback(data.get('caster_id', -1), data.get('target_id', -1))
-		'pilgrimage_shield_gained':
-			_on_pilgrimage_shield_gained(data.get('player_id', -1))
-		'sword_forge_unlocked':
-			_on_sword_forge_unlocked(data.get('player_id', -1))
-		'caliburn_used':
-			_on_caliburn_used(data.get('caster_id', -1), data.get('target_id', -1))
+		'curtain': _on_night_curtain(pid)
+		'dream_end_used': _on_dream_end_used(caster_id, target_id)
+		'lake_blessing_used': _on_lake_blessing_used(caster_id, target_id)
+		'sword_forge_used': _on_sword_forge_used(caster_id, target_id, data.get('skill_name', ''))
+		'sword_forge_fallback': _on_sword_forge_fallback(caster_id, target_id)
+		'pilgrimage_shield_gained': _on_pilgrimage_shield_gained(pid)
+		'sword_forge_unlocked': _on_sword_forge_unlocked(pid)
+		'caliburn_used': _on_caliburn_used(caster_id, target_id)
 
 func _on_full_state_sync(_players: Array, _phase: int, round_no: int) -> void:
+	Soundscape.update_pressure()
 	if _player_cards.is_empty():
 		setup_players(GameManager._players)
 	else:
@@ -2474,8 +2200,6 @@ func _compute_local_state_hash() -> int:
 
 func _on_game_over_result(winner_id: int, match_data: Dictionary = {}) -> void:
 	var record := MatchRecord.from_dict(match_data) if not match_data.is_empty() else null
-	var victory := record != null and record.has_won(_human_player_id)
-	SFXManager.play("victory" if victory else "defeat")
 	gesture_panel.hide()
 	action_panel.hide()
 	target_panel.hide()
@@ -2486,17 +2210,17 @@ func _on_game_over_result(winner_id: int, match_data: Dictionary = {}) -> void:
 # ══════════════════════════════════════════════════════════════════
 
 var _phantom_dodge_dialog: PanelContainer = null
-var _phantom_dodge_ctx: Dictionary = {}
 var _backtrack_dialog: PanelContainer = null
 var _hiroari_dialog: PanelContainer = null
 var _hiroari_ctx: Dictionary = {}
 
-## 幻影数量变化：刷新玩家卡片徽章
-func _on_phantom_changed(player_id: int, _count: int) -> void:
-	_refresh_player_card(player_id)
+func _on_phantom_evade(player_id:int,_attacker_id:int) -> void:
+	players_container.react(player_id,"blink","幻影闪避",S.JADE)
 
 ## 回溯完成：刷新全部卡片（全体状态可能已恢复）
 func _on_backtrack_performed(_player_id: int, _round: int) -> void:
+	SFXManager.play("rewind")
+	players_container.rewind()
 	_refresh_all_cards()
 	if not net_client: _reconcile_eliminations()
 	_append_log("别天神 · 回溯    全体状态恢复到上一回合开始前",LT_WIN,_player_id)
@@ -2516,104 +2240,36 @@ func _reconcile_eliminations() -> void:
 
 ## 日影舞释放完成：日志提示
 func _on_hiroari_used(player_id: int, target_ids: Array[int]) -> void:
-	var player := GameManager.get_player(player_id)
-	_append_log("💨 %s 释放日影舞！4段连续打击：%s" % [
-		player.player_name if player else str(player_id),
-		str(target_ids)], LT_DAMAGE, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"💨 %s 释放日影舞！4段连续打击：%s" % [_player_name(player_id),target_ids], LT_DAMAGE)
 
 ## ── 幻影闪避决策弹窗（受击时：消耗1气+1幻影闪避） ──
 func _on_phantom_dodge_required(player_id: int, attacker_id: int) -> void:
 	if player_id != _human_player_id:
 		return
-	_phantom_dodge_ctx = {"player_id": player_id, "attacker_id": attacker_id}
-	_show_phantom_dodge_dialog(player_id, attacker_id)
-
-func _show_phantom_dodge_dialog(player_id: int, attacker_id: int) -> void:
-	if _phantom_dodge_dialog != null:
-		_phantom_dodge_dialog.queue_free()
-	_phantom_dodge_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_phantom_dodge_dialog.add_child(vbox)
+	_phantom_dodge_dialog = _replace_dialog(_phantom_dodge_dialog)
 	var p := GameManager.get_player(player_id)
-	BattleChoices.header(vbox,p,"幻影瞬身","幻影瞬身   /   回避",
+	var vbox := BattleChoices.prompt(_phantom_dodge_dialog,p,"幻影瞬身","幻影瞬身   /   回避",
 		"%s 正在攻击你。现有 %d 气、%d 幻影。" % [GameManager.get_player(attacker_id).character.character_name,p.energy,p.phantom_count])
-
-	var btn_yes := Button.new()
-	btn_yes.text = "闪避（消耗1气+1幻影）"
-	btn_yes.add_theme_font_size_override("font_size", 13)
-	btn_yes.pressed.connect(func():
-		_submit_phantom_dodge(true)
-	)
-	vbox.add_child(btn_yes)
-
-	var btn_no := Button.new()
-	btn_no.text = "硬抗（承受伤害）"
-	btn_no.add_theme_font_size_override("font_size", 13)
-	btn_no.pressed.connect(func():
-		_submit_phantom_dodge(false)
-	)
-	vbox.add_child(btn_no)
-
-	_center_overlay(_phantom_dodge_dialog)
-
-func _submit_phantom_dodge(dodge: bool) -> void:
-	var player_id: int = _phantom_dodge_ctx.get("player_id", -1)
-	if _phantom_dodge_dialog:
+	BattleChoices.confirm(vbox,"闪避（消耗1气+1幻影）","硬抗（承受伤害）",func(dodge: bool):
+		if not _phantom_dodge_dialog:
+			return
 		_phantom_dodge_dialog.queue_free()
 		_phantom_dodge_dialog = null
-	_phantom_dodge_ctx.clear()
-	if player_id < 0:
-		return
-	if net_client:
-		net_client.submit_phantom_dodge(player_id, dodge)
-	else:
-		GameManager.submit_phantom_dodge(player_id, dodge)
+		_decisions().submit_phantom_dodge(player_id,dodge))
+	_center_overlay(_phantom_dodge_dialog)
 
 ## ── 别天神（回溯）决策弹窗：上回合不是自己时准备阶段触发 ──
 func _on_backtrack_required(player_id: int) -> void:
 	if player_id != _human_player_id:
 		return
-	_show_backtrack_dialog(player_id)
-
-func _show_backtrack_dialog(player_id: int) -> void:
-	if _backtrack_dialog != null:
-		_backtrack_dialog.queue_free()
-	_backtrack_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_backtrack_dialog.add_child(vbox)
-	BattleChoices.header(vbox,GameManager.get_player(player_id),"别天神","别天神   /   回溯","消耗 1 气，将全体玩家的状态恢复至上一回合。")
-
-	var btn_yes := Button.new()
-	btn_yes.text = "发动回溯（消耗1气）"
-	btn_yes.add_theme_font_size_override("font_size", 13)
-	btn_yes.pressed.connect(func():
+	_backtrack_dialog = _replace_dialog(_backtrack_dialog)
+	var vbox := BattleChoices.prompt(_backtrack_dialog,GameManager.get_player(player_id),"别天神","别天神   /   回溯",
+		"消耗 1 气，将全体玩家的状态恢复至上一回合。")
+	BattleChoices.confirm(vbox,"发动回溯（消耗1气）","跳过（不回溯）",func(use: bool):
 		if _backtrack_dialog:
 			_backtrack_dialog.queue_free()
 			_backtrack_dialog = null
-		if net_client:
-			net_client.submit_backtrack_decision(player_id, true)
-		else:
-			GameManager.submit_backtrack_decision(player_id, true)
-	)
-	vbox.add_child(btn_yes)
-
-	var btn_no := Button.new()
-	btn_no.text = "跳过（不回溯）"
-	btn_no.add_theme_font_size_override("font_size", 13)
-	btn_no.pressed.connect(func():
-		if _backtrack_dialog:
-			_backtrack_dialog.queue_free()
-			_backtrack_dialog = null
-		if net_client:
-			net_client.submit_backtrack_decision(player_id, false)
-		else:
-			GameManager.submit_backtrack_decision(player_id, false)
-	)
-	vbox.add_child(btn_no)
-
+		_decisions().submit_backtrack_decision(player_id,use))
 	_center_overlay(_backtrack_dialog)
 
 ## ── 日影舞目标选择弹窗（4段，可重复选择目标） ──
@@ -2624,18 +2280,13 @@ func _on_hiroari_targets_required(player_id: int, target_ids: Array[int]) -> voi
 	_show_hiroari_step()
 
 func _show_hiroari_step() -> void:
-	if _hiroari_dialog != null:
-		_hiroari_dialog.queue_free()
 	var ctx: Dictionary = _hiroari_ctx
 	var picks: Array = ctx.get("picks", [])
 	var target_ids: Array = ctx.get("target_ids", [])
 	var player_id: int = ctx.get("player_id", -1)
 
-	_hiroari_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_hiroari_dialog.add_child(vbox)
-	BattleChoices.header(vbox,GameManager.get_player(player_id),"日影舞","日影舞   /   第 %d 段" % (picks.size()+1),
+	_hiroari_dialog = _replace_dialog(_hiroari_dialog)
+	var vbox := BattleChoices.prompt(_hiroari_dialog,GameManager.get_player(player_id),"日影舞","日影舞   /   第 %d 段" % (picks.size()+1),
 		"共 4 段，每段造成 2 点伤害。可重复选择，目标退场时自动顺延。")
 	var choose := func(tid):
 		picks.append(tid)
@@ -2669,12 +2320,8 @@ func _submit_hiroari() -> void:
 	if player_id < 0:
 		return
 	var targets: Array[int] = []
-	for p in picks:
-		targets.append(int(p))
-	if net_client:
-		net_client.submit_hiroari_targets(player_id, targets)
-	else:
-		GameManager.submit_hiroari_targets(player_id, targets)
+	targets.assign(picks)
+	_decisions().submit_hiroari_targets(player_id,targets)
 
 
 ## ── 旧止水·日晕舞中断点决策弹窗（人类玩家） ──
@@ -2684,50 +2331,23 @@ func _on_hiano_interrupt_required(player_id: int, target_id: int, _max_interrupt
 	# 只有人类玩家需要弹窗（AI 在 GameManager 内自动决策）
 	if player_id != _human_player_id:
 		return
-	_show_hiano_dialog(player_id, target_id)
-
-func _show_hiano_dialog(player_id: int, target_id: int) -> void:
-	if _hiano_dialog != null:
-		_hiano_dialog.queue_free()
-	_hiano_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_hiano_dialog.add_child(vbox)
+	_hiano_dialog = _replace_dialog(_hiano_dialog)
 	var target := GameManager.get_player(target_id)
-	BattleChoices.header(vbox,GameManager.get_player(player_id),"宇智波流·日晕舞","日晕舞   /   衔接",
+	var vbox := BattleChoices.prompt(_hiano_dialog,GameManager.get_player(player_id),"宇智波流·日晕舞","日晕舞   /   衔接",
 		"%s 还剩 %s 血。每段造成 1 伤，提前中断可衔接九十九。" % [target.character.character_name,str(target.hp).trim_suffix(".0")])
-
-	# 三个选项：不中断 / 1段后中断 / 2段后中断
-	var options := [
-		["打满3段（不中断）", 0],
-		["1段后中断 → 接九十九", 1],
-		["2段后中断 → 接九十九", 2],
-	]
-	for opt in options:
-		var btn := Button.new()
-		btn.text = opt[0]
-		btn.custom_minimum_size = Vector2(0, 32)
+	var options := ["打满3段（不中断）","1段后中断 → 接九十九","2段后中断 → 接九十九"]
+	for i in options.size():
+		var btn := BattleChoices.answer(vbox,options[i],_submit_hiano_interrupt.bind(player_id,i))
 		S.button_surface(btn,S.Plate.Kind.ROW,false,15)
 		btn.set_meta("choice_row",true)
 		btn.custom_minimum_size.y = 46
-		var interrupt_at: int = opt[1]
-		btn.pressed.connect(func():
-			_submit_hiano_interrupt(player_id, interrupt_at)
-		)
-		vbox.add_child(btn)
-
 	_center_overlay(_hiano_dialog)
 
 func _submit_hiano_interrupt(player_id: int, interrupt_at: int) -> void:
 	if _hiano_dialog:
 		_hiano_dialog.queue_free()
 		_hiano_dialog = null
-	# 与日影舞提交方式一致：本地直接回调 GameManager，网络走 net_client
-	if net_client:
-		net_client.submit_hiano_interrupt(player_id, interrupt_at)
-	else:
-		GameManager.submit_hiano_interrupt(player_id, interrupt_at)
-
+	_decisions().submit_hiano_interrupt(player_id,interrupt_at)
 
 # ══════════════════════════════════════════════════════════════════
 # ── 奥伯龙 / 卡斯特 专属 UI ─────────────────────────────────────────
@@ -2735,19 +2355,12 @@ func _submit_hiano_interrupt(player_id: int, interrupt_at: int) -> void:
 
 # ── 通用目标选择弹窗（梦之终结 / 湖之加护 复用） ──
 var _target_pick_dialog: PanelContainer = null
-var _target_pick_ctx: Dictionary = {}  # {title, hint, player_id, target_ids, callback}
 
 ## 通用的目标选择弹窗。callback 形如 func(target_id: int) -> void
 func _show_target_pick_dialog(title: String, hint: String, player_id: int,
 		target_ids: Array[int], callback: Callable) -> void:
-	if _target_pick_dialog != null:
-		_target_pick_dialog.queue_free()
-	_target_pick_ctx = {"callback": callback, "player_id": player_id}
-	_target_pick_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",9)
-	_target_pick_dialog.add_child(vbox)
-	BattleChoices.header(vbox,GameManager.get_player(player_id),title,title,hint)
+	_target_pick_dialog = _replace_dialog(_target_pick_dialog)
+	var vbox := BattleChoices.prompt(_target_pick_dialog,GameManager.get_player(player_id),title,title,hint)
 	BattleChoices.targets(vbox,target_ids,player_id,func(id):
 		_dismiss_target_pick_dialog()
 		callback.call(id))
@@ -2757,7 +2370,6 @@ func _dismiss_target_pick_dialog() -> void:
 	if _target_pick_dialog:
 		_target_pick_dialog.queue_free()
 		_target_pick_dialog = null
-	_target_pick_ctx.clear()
 
 
 # ── 夜之帷幕与梦之终结（奥伯龙） ──
@@ -2769,10 +2381,7 @@ func _on_night_curtain_required(pid: int) -> void:
 	_dismiss_target_pick_dialog()
 	var panel := PanelContainer.new()
 	_target_pick_dialog = panel
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation",9)
-	panel.add_child(body)
-	BattleChoices.header(body,actor,"夜之帷幕","夜之帷幕    ·    准备阶段",
+	var body := BattleChoices.prompt(panel,actor,"夜之帷幕","夜之帷幕    ·    准备阶段",
 		"开启后获得1气，本回合伤害归零。\n回合结束时，让一人下次伤害翻倍。")
 	var status := "当前 %d 气" % actor.energy
 	if actor.damage_double_next: status+="    ·    已有下次伤害翻倍"
@@ -2800,54 +2409,31 @@ func _on_night_curtain(pid: int) -> void:
 	_append_log("%s 开启夜幕，获得 1 气，本回合伤害归零。" % actor.player_name,LT_STATUS,pid)
 	_refresh_player_card(pid)
 	players_container.float_text(pid,"夜幕",Color("#d6b5ff"),16)
+	if players_container.stage.active:players_container.stage.garden.domain=1.
 
 
 func _on_dream_end_required(player_id: int, target_ids: Array[int]) -> void:
 	if player_id != _human_player_id:
 		return
-	_show_target_pick_dialog(
-		"梦之终结",
-		"令一人下次伤害翻倍，可选择自己。",
-		player_id, target_ids,
-		func(target_id: int):
-			if net_client:
-				net_client.submit_dream_end(player_id, target_id)
-			else:
-				GameManager.submit_dream_end(player_id, target_id))
+	_show_target_pick_dialog("梦之终结","令一人下次伤害翻倍，可选择自己。",player_id,target_ids,
+		func(id: int): _decisions().submit_dream_end(player_id,id))
 
 func _on_dream_end_used(caster_id: int, target_id: int) -> void:
-	var caster := GameManager.get_player(caster_id)
-	var target := GameManager.get_player(target_id)
-	var c_name := caster.player_name if caster else str(caster_id)
-	var t_name := target.player_name if target else str(target_id)
-	_append_log("🌙 %s 梦之终结：%s 下次伤害x2" % [c_name, t_name], LT_STATUS, caster_id)
-	_refresh_player_card(caster_id)
+	players_container.react(target_id,"charge","伤害翻倍",Color("#d7c7ff"))
+	_log_status(caster_id,"🌙 %s 梦之终结：%s 下次伤害x2" % [_player_name(caster_id),_player_name(target_id)])
 	_refresh_player_card(target_id)
-
 
 # ── 湖之加护（卡斯特） ──
 
 func _on_lake_blessing_required(player_id: int, target_ids: Array[int]) -> void:
 	if player_id != _human_player_id:
 		return
-	_show_target_pick_dialog(
-		"湖之加护",
-		"回合结束，选择一人获得 1 气。可以选择自己。",
-		player_id, target_ids,
-		func(target_id: int):
-			if net_client:
-				net_client.submit_lake_blessing(player_id, target_id)
-			else:
-				GameManager.submit_lake_blessing(player_id, target_id))
+	_show_target_pick_dialog("湖之加护","回合结束，选择一人获得 1 气。可以选择自己。",player_id,target_ids,
+		func(id: int): _decisions().submit_lake_blessing(player_id,id))
 
 func _on_lake_blessing_used(caster_id: int, target_id: int) -> void:
-	var caster := GameManager.get_player(caster_id)
-	var target := GameManager.get_player(target_id)
-	var c_name := caster.player_name if caster else str(caster_id)
-	var t_name := target.player_name if target else str(target_id)
-	_append_log("💧 %s 湖之加护：%s 获得 1 气" % [c_name, t_name], LT_STATUS, caster_id)
+	_append_log("💧 %s 湖之加护：%s 获得 1 气" % [_player_name(caster_id),_player_name(target_id)],LT_STATUS,caster_id)
 	_refresh_player_card(target_id)
-
 
 # ── 圣剑锻造（卡斯特）技能与目标选择 ──
 
@@ -2869,15 +2455,10 @@ func _on_sword_forge_required(caster_id: int, target_id: int, skill_names: Array
 
 ## 第一步：选择释放哪个技能
 func _show_sword_forge_skill_select() -> void:
-	if _sword_forge_dialog != null:
-		_sword_forge_dialog.queue_free()
-	_sword_forge_dialog = PanelContainer.new()
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation",8)
-	_sword_forge_dialog.add_child(vbox)
+	_sword_forge_dialog = _replace_dialog(_sword_forge_dialog)
 	var p := GameManager.get_player(_sword_forge_ctx.target_id)
-	BattleChoices.header(vbox,GameManager.get_player(_sword_forge_ctx.caster_id),"圣剑锻造",
-		"圣剑锻造   /   " + p.character.character_name,"为该角色选择一个技能，免费施放一次，不占用限定次数。")
+	var vbox := BattleChoices.prompt(_sword_forge_dialog,GameManager.get_player(_sword_forge_ctx.caster_id),"圣剑锻造",
+		"圣剑锻造   /   " + p.character.character_name,"为该角色选择一个技能，免费施放一次，不占用限定次数。",8)
 	var list := BattleChoices.list(vbox)
 	var names: Array = _sword_forge_ctx.skill_names
 	for i in names.size():
@@ -2903,10 +2484,8 @@ func _choose_forge_skill(index: int, skill: SkillData) -> void:
 	var ids: Array = _sword_forge_ctx.attack_target_ids.filter(func(id):
 		return ActionRules.target_issue(p,skill,GameManager.get_player(id),GameManager._distance_system,true).is_empty())
 	_sword_forge_dialog_step2 = PanelContainer.new()
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation",8)
-	_sword_forge_dialog_step2.add_child(body)
-	BattleChoices.header(body,p,skill.skill_name,SkillArt.short_name(skill)+"   /   选择目标","本次免费，不受距离限制。")
+	var body := BattleChoices.prompt(_sword_forge_dialog_step2,p,skill.skill_name,
+		SkillArt.short_name(skill)+"   /   选择目标","本次免费，不受距离限制。",8)
 	BattleChoices.targets(body,ids,_sword_forge_ctx.caster_id,func(id):
 		_sword_forge_ctx.attack_target_id = id
 		_sword_forge_dialog_step2.queue_free()
@@ -2925,52 +2504,30 @@ func _submit_sword_forge_choice() -> void:
 	_sword_forge_ctx.clear()
 	if caster_id < 0 or skill_index < 0:
 		return
-	if net_client:
-		net_client.submit_sword_forge(caster_id, skill_index, attack_target_id)
-	else:
-		GameManager.submit_sword_forge(caster_id, skill_index, attack_target_id)
+	_decisions().submit_sword_forge(caster_id,skill_index,attack_target_id)
 
 
 # ── 卡斯特 完成事件日志 ──
 
 func _on_sword_forge_used(caster_id: int, target_id: int, skill_name: String) -> void:
-	var caster := GameManager.get_player(caster_id)
-	var target := GameManager.get_player(target_id)
-	var c_name := caster.player_name if caster else str(caster_id)
-	var t_name := target.player_name if target else str(target_id)
-	_append_log("⚔ %s 圣剑锻造：%s 无消耗释放了 %s" % [c_name, t_name, skill_name], LT_STATUS, caster_id)
-	_refresh_player_card(caster_id)
+	players_container.react(target_id,"charge","圣剑锻造",S.GOLD)
+	_log_status(caster_id,"⚔ %s 圣剑锻造：%s 无消耗释放了 %s" % [_player_name(caster_id),_player_name(target_id),skill_name])
 	_refresh_player_card(target_id)
 
 func _on_sword_forge_fallback(caster_id: int, target_id: int) -> void:
-	var caster := GameManager.get_player(caster_id)
-	var target := GameManager.get_player(target_id)
-	var c_name := caster.player_name if caster else str(caster_id)
-	var t_name := target.player_name if target else str(target_id)
-	_append_log("⚔ %s 圣剑锻造：%s 无可用技能，获得 3 气" % [c_name, t_name], LT_STATUS, caster_id)
+	_append_log("⚔ %s 圣剑锻造：%s 无可用技能，获得 3 气" % [_player_name(caster_id),_player_name(target_id)],LT_STATUS,caster_id)
 	_refresh_player_card(target_id)
 
 func _on_pilgrimage_shield_gained(player_id: int) -> void:
-	var p := GameManager.get_player(player_id)
-	var p_name := p.player_name if p else str(player_id)
-	_append_log("🛡 %s 巡礼触发，获得圣盾" % p_name, LT_STATUS, player_id)
-	_refresh_player_card(player_id)
+	players_container.react(player_id,"ward","圣盾",S.GOLD)
+	_log_status(player_id,"🛡 %s 巡礼触发，获得圣盾" % _player_name(player_id))
 
 func _on_sword_forge_unlocked(player_id: int) -> void:
-	var p := GameManager.get_player(player_id)
-	var p_name := p.player_name if p else str(player_id)
-	_append_log("⚔ %s 巡礼累计4次，解锁圣剑锻造！" % p_name, LT_WIN, player_id)
-	_refresh_player_card(player_id)
+	_log_status(player_id,"⚔ %s 巡礼累计4次，解锁圣剑锻造！" % _player_name(player_id), LT_WIN)
 
 func _on_caliburn_used(caster_id: int, target_id: int) -> void:
-	var caster := GameManager.get_player(caster_id)
-	var target := GameManager.get_player(target_id)
-	var c_name := caster.player_name if caster else str(caster_id)
-	var t_name := target.player_name if target else str(target_id)
-	_append_log("⚔ %s Around Caliburn：%s 获得圣盾+下次伤害x2" % [c_name, t_name], LT_STATUS, caster_id)
-	_refresh_player_card(caster_id)
+	_log_status(caster_id,"⚔ %s Around Caliburn：%s 获得圣盾+下次伤害x2" % [_player_name(caster_id),_player_name(target_id)])
 	_refresh_player_card(target_id)
-
 
 # ============================================================
 #  慈悲尖塔暗色主题覆盖

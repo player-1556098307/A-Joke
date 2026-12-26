@@ -1,0 +1,17 @@
+{
+  "version": "2026-12-26",
+  "status": "accepted",
+  "decision": "验收通过，保留当前设定、画面和玩法。",
+  "scope": "本次性能复测快照",
+  "score": 91,
+  "max_score": 100,
+  "criteria_met": 28,
+  "criteria_total": 31,
+  "accepted_exceptions": [
+    "P1",
+    "P2",
+    "M3"
+  ],
+  "technical_targets_met": false,
+  "technical_results": "budget.json"
+}

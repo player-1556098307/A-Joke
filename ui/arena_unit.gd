@@ -6,19 +6,38 @@ signal activated(pid: int)
 signal inspect(pid: int)
 signal hovered(pid: int, inside: bool)
 
-const S = preload("res://ui/sky_theme.gd")
+const Tags = preload("res://ui/four_tags.gd")
 const HOLD_MS := 380
 const ACTOR_TOP := 31.0
 var actor := SkyActor.new()
-var player: PlayerState
+var court: BattleCourt
+var slot_key := 0
+var marked := false
+var out_of_range := false
+var player: PlayerState:
+	set(value):
+		if player and player!=value:reset_pose()
+		player=value
 var self_id := -1
-var label: Label
-var hp: Label
-var energy: Label
-var state: Label
-var marks: Label
+# 文字提供无障碍描述、战场检查与标记热区，绘制统一交给 Tags。
+var label := Label.new()
+var hp := Label.new()
+var energy := Label.new()
+var state := Label.new()
+var marks := Label.new()
+var badges := []
+var visible_badges := 0
+var intent_box := Rect2()
+var advancing := false
+var last_hp := -1.
+var trail_hp := 0.
+var trail_age := 0.
+const TRAIL_SECONDS:=.33
+var _hits:Array[Vector2]=[] # x 为 1× 命中时刻，y 为该段结算后的生命。
+var _hit_time:=0.
+var _display_hp:=0.
 var status_box := Rect2()
-var intent: Label
+var intent := Label.new()
 var focus := false
 var selection := false
 var valid := false
@@ -27,38 +46,33 @@ var distance := 0
 var _pressed := -1
 var _inside := false
 var _press_pos := Vector2.ZERO
-var _highlight_time := 0.0
 var _pose_tween: Tween
 var _death_tween: Tween
 var _faded := false
 
+var _hud_shift:=Vector2.ZERO
+var _hud_side:=0
+static var _offsets:Array[Vector2]=[Vector2.ZERO]
+
 func setup(p: PlayerState, local_id: int) -> void:
+	set_process(false)
 	player = p
 	self_id = local_id
 	name = "Player_%d" % p.player_id
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
+	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	add_child(actor)
 	actor.idle_offset = p.player_id*0.479
 	actor.setup(p.character)
-	label = S.label(self,"",12,S.IVORY,700,HORIZONTAL_ALIGNMENT_CENTER)
 	label.name = "NameLabel"
-	hp = S.label(self,"",10,S.IVORY,600,HORIZONTAL_ALIGNMENT_CENTER)
 	hp.name = "HpText"
-	energy = S.label(self,"",11,S.INK,700,HORIZONTAL_ALIGNMENT_CENTER)
-	state = S.label(self,"",11,S.GOLD,700,HORIZONTAL_ALIGNMENT_CENTER)
-	state.add_theme_stylebox_override("normal",S.flat(Color("#0a1734f2"),Color.TRANSPARENT,0,4))
-	state.add_theme_color_override("font_outline_color",S.NIGHT)
-	state.add_theme_constant_override("outline_size",3)
-	marks = S.label(self,"",12,S.GOLD,700,HORIZONTAL_ALIGNMENT_CENTER)
-	marks.add_theme_stylebox_override("normal",S.flat(Color("#101a2ef5"),Color("#d89f48"),1,5))
-	intent = S.label(self,"",10,S.IVORY,600,HORIZONTAL_ALIGNMENT_CENTER)
-	intent.add_theme_stylebox_override("normal",S.flat(Color("#0b182ee8"),Color.TRANSPARENT,0,8))
-	intent.hide()
-	state.hide()
-	for widget in [label,energy,hp]:
-		widget.add_theme_color_override("font_outline_color",S.NIGHT)
-		widget.add_theme_constant_override("outline_size",4)
-	energy.add_theme_color_override("font_color", S.GOLD)
+	for field: Label in [label,hp,energy,state,marks,intent]:
+		field.mouse_filter = MOUSE_FILTER_IGNORE
+		field.hide()
+		add_child(field)
+	marks.clip_text = true
+	marks.self_modulate = Color.TRANSPARENT
+	set_notify_local_transform(true)
 	mouse_entered.connect(func():
 		_inside = true
 		hovered.emit(player.player_id,true)
@@ -71,116 +85,200 @@ func setup(p: PlayerState, local_id: int) -> void:
 	resized.connect(_arrange)
 	refresh()
 
+func _notification(what: int) -> void:
+	if what==NOTIFICATION_LOCAL_TRANSFORM_CHANGED and player and player.is_alive and is_inside_tree():
+		# 等尺寸的角色换边时没有 resized 通知，色签和点击区也需跟着换边。
+		if get_parent()._teleport or get_parent().travel>=1.:
+			Tags.place_badges(self)
+			queue_redraw()
+
 func _arrange() -> void:
-	var w := size.x
-	var h := size.y
-	pivot_offset = Vector2(w*0.5,h-20)
-	S.place(label,-5,-3,w+10,19)
-	label.add_theme_font_size_override("font_size",13 if w>=110 else 12)
-	S.place(hp,1,14,w-23,14)
-	S.place(energy,w-24,11,29,20)
-	S.place(actor,0,ACTOR_TOP,w,h-ACTOR_TOP)
-	_place_state()
-	S.place(intent,0,30,33,16)
+	pivot_offset = Vector2(size.x*.5,size.y-20)
+	actor.position = Vector2(0,ACTOR_TOP)
+	actor.size = Vector2(size.x,maxf(0,size.y-ACTOR_TOP))
+	if is_inside_tree() and (get_parent()._teleport or get_parent().travel>=1.):Tags.place_badges(self)
 
-func _place_state() -> void:
-	var w := clampf(S.font(700).get_string_size(state.text,HORIZONTAL_ALIGNMENT_LEFT,-1,11).x+12,34,83)
-	S.place(state,size.x-w*.64, size.y-21, w,18)
-	status_box = state.get_rect() if state.visible and not selection else Rect2()
-	if marks.visible:
-		var width := S.font(700).get_string_size(marks.text,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x+16
-		S.place(marks,(size.x-width)*.5,size.y-(43 if state.visible else 23),width,21)
+# 只在普通补位过程中求解。触控与绘制共用同一锚点，飞雷神仍锁到终点。
+func _has_anchor() -> bool:
+	var field:=get_parent()
+	return _hud_side!=0 and not field._teleport and field.travel>0. and field.travel<1.
 
-func _has_point(point: Vector2) -> bool:
-	if not player or not player.is_alive: return false
-	if status_box.has_point(point): return true
+func hud_rect() -> Rect2:
+	if _has_anchor():return Rect2(position+_hud_shift,size)
+	var field:=get_parent()
+	return field._destination.get(player.player_id,get_rect()) if field.travel>0. and field.travel<1. else get_rect()
+
+func hud_left(default_left:bool) -> bool:
+	return _hud_side<0 if _has_anchor() else default_left
+
+static func arrange_moving_hud(field:Control) -> void:
+	if field.travel<=0.:return
+	var moving:bool=field.travel<1.
+	if moving:
+		var blocked:Array[Rect2]=[]
+		var safe:=Tags.Print.S.safe_area(field.size)
+		# 先圈出所有头脸，再从本人的头顶往外试最近的完整名牌位置。
+		for id in field.seats:
+			var u:ArenaUnit=field.cards[id]
+			var w:=u.size.x
+			blocked.append(Rect2(u.position+Vector2(w*.28,42+w*.15),Vector2(w*.44,w*.28)).grow(1))
+		for id in field.seats:
+			if not field.cards[id]._fit_name(blocked,safe):
+				moving=false
+				break
+	for id in field.seats:
+		var u:ArenaUnit=field.cards[id]
+		if not moving:
+			u._hud_side=0
+			u._hud_shift=Vector2.ZERO
+		Tags.place_badges(u)
+		u.queue_redraw()
+
+static func _blocked(rect:Rect2,occupied:Array[Rect2]) -> bool:
+	for r in occupied:
+		if rect.intersects(r):return true
+	return false
+
+func _fit_name(occupied:Array[Rect2],safe:Rect2) -> bool:
+	if _offsets.size()==1:
+		for radius in range(16,129,16):
+			for k in 12:_offsets.append((Vector2.from_angle(k*TAU/12.)*radius).round())
+	var tag:=Tags._intent(self,player.player_id==self_id,selection and valid)
+	var span:=Tags.badge_span(badges,116.).x
+	var gap:=maxf(34.,size.x*.34)
+	var base:=Tags.nameplate(size)
+	var t:float=get_parent().travel
+	# 沿用上一帧避让方向，接近落点时把偏移平滑还给头顶。
+	var prior:=_hud_shift*(.84*(1.-smoothstep(.61,.95,t))) if t>.08 else Vector2.ZERO
+	var previous:=_hud_side
+	for step in _offsets:
+		var p:=base
+		p.position+=position+prior+step
+		p.position.y=maxf(p.position.y,safe.position.y+62.)
+		if not safe.encloses(p) or p.end.y>safe.end.y-148 or _blocked(p,occupied):continue
+		var c:=p.get_center().x
+		var dir:=-1 if c<safe.get_center().x else 1
+		if previous and t>.08 and t<.85:dir=previous
+		for side in [dir,-dir]:
+			_hud_side=side
+			var badge:=Rect2(c-gap-span if side<0 else c+gap,p.position.y+Tags.BADGE_TOP+3,span,Tags.BADGE_HEIGHT)
+			if span and (badge.position.x<safe.position.x+2 or badge.end.x>safe.end.x-2 or _blocked(badge,occupied)):continue
+			var stamp:=Tags._intent_box(self,p.position-position,tag)
+			stamp.position+=position
+			if tag and (stamp.intersects(p) or _blocked(stamp,occupied)):continue
+			_hud_shift=p.position-position-base.position
+			intent_box=Rect2(stamp.position-position,stamp.size)
+			occupied.append(p.grow(2))
+			if tag:occupied.append(stamp.grow(2))
+			if span:occupied.append(badge.grow(2))
+			return true
+	return false
+
+func plate_rect() -> Rect2:
+	var seat:=hud_rect()
+	var plate:=Tags.nameplate(seat.size)
+	plate.position+=seat.position-position
+	return plate
+
+func _hud_hit(point:Vector2) -> bool:
+	return status_box.has_point(point) or plate_rect().has_point(point) or (selection and valid and intent_box.has_point(point))
+
+func _body_hit(point:Vector2) -> bool:
+	if point.y<ACTOR_TOP and get_parent().travel<1.:return false
 	var offset := point-Vector2(size.x*.5,size.y-3)
 	if absf(offset.x)<=size.x*.54 and offset.y>=-size.x*.12 and offset.y<=10: return true
 	return Rect2(Vector2.ZERO,size).has_point(point)
+
+func _has_point(point: Vector2) -> bool:
+	if not player or not player.is_alive:return false
+	if _hud_hit(point):return true
+	if not _body_hit(point):return false
+	var field:=get_parent()
+	if field.travel<1.:
+		# 交错时优先可读名牌，手指下同时有两个移动中的人物则不猜目标。
+		for other in field.cards.values():
+			if other==self or not other.visible or not other.player.is_alive:continue
+			var local:Vector2=position+point-other.position
+			if other._hud_hit(local) or other._body_hit(local):return false
+	return true
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
 			_pressed = Time.get_ticks_msec()
-			_press_pos = event.position
+			_press_pos = position+event.position
+			set_process(true)
 		elif _pressed >= 0:
 			_pressed = -1
-			if _press_pos.distance_to(event.position) <= 14:
-				if status_box.has_point(event.position) or (marks.visible and marks.get_rect().has_point(event.position)):
+			if _press_pos.distance_to(position+event.position)<=14 and _has_point(event.position):
+				if status_box.has_point(event.position):
 					inspect.emit(player.player_id)
 				else:
 					activated.emit(player.player_id)
 		accept_event()
-	elif event is InputEventMouseMotion and _pressed >= 0 and _press_pos.distance_to(event.position) > 14:
+	elif event is InputEventMouseMotion and _pressed >= 0 and _press_pos.distance_to(position+event.position)>14:
 		_pressed = -1
 
 func _process(delta: float) -> void:
+	if trail_age>0. or _hits:
+		_advance_hp(delta*SettingsManager.anim_speed)
+		if trail_age<=TRAIL_SECONDS:queue_redraw()
 	if _pressed >= 0 and Time.get_ticks_msec() - _pressed >= HOLD_MS:
 		_pressed = -1
 		inspect.emit(player.player_id)
-	if focus or (selection and valid) or intent.visible or actor.identity == "mightgai_gate":
-		var tick := int(_highlight_time * 24)
-		_highlight_time += delta
-		if tick != int(_highlight_time * 24):
-			queue_redraw()
+	if _pressed<0 and not _hits and trail_age<=0.:set_process(false)
 
 func _draw() -> void:
-	if not player or size.x < 10:
+	if player and size.x>=10:
+		Tags.paint(self,_inside)
+
+# 战场与左下角的生命槽共用命中时刻，结算与读屏仍读取实时数据。
+func queue_hp(remaining:float,delay:float) -> bool:
+	var before:float=_hits[-1].y if _hits else (trail_hp if trail_age>TRAIL_SECONDS else last_hp)
+	var after:=maxf(0.,remaining)
+	if after>=before:return false
+	if SettingsManager.reduced_fx or delay<=0.:
+		_clear_hits()
+		last_hp=after
+		return true
+	if not _hits:
+		_hit_time=0.
+		_display_hp=before
+		trail_hp=before
+		trail_age=delay+TRAIL_SECONDS
+		set_process(true)
+	_hits.append(Vector2(_hit_time+delay,after))
+	return true
+
+func has_pending_hp() -> bool:
+	return not _hits.is_empty() and _display_hp>0. and not SettingsManager.reduced_fx
+
+func _clear_hits() -> void:
+	_hits.clear()
+	trail_age=0.
+
+func _advance_hp(dt:float) -> void:
+	if SettingsManager.reduced_fx:
+		_clear_hits()
+		if _faded:hide()
 		return
-	var w := size.x
-	var h := size.y
-	var me := player.player_id == self_id
-	var ink := S.JADE if me or ally else S.RUBY
-	if selection and valid:
-		ink = S.GOLD
-	elif focus:
-		ink = Color("#ffca55")
-	var highlighted := focus or (selection and valid) or _inside
-	var ground := Vector2(w/2,h-2)
-	draw_set_transform(ground,0,Vector2(1,.2))
-	draw_circle(Vector2.ZERO,w*.32,Color("#080f262d"),true,-1,true)
-	draw_circle(Vector2.ZERO,w*.239,Color("#0d103a58"),true,-1,true)
-	if selection and valid:
-		draw_arc(Vector2.ZERO,w*.37,0.12,PI-.12,30,Color("#ffbd4a"),5,true)
-		draw_arc(Vector2.ZERO,w*.375,.16,PI-.16,30,Color("#fffcdb"),2,true)
-	draw_set_transform(Vector2.ZERO)
-	if highlighted:
-		var pulse := 0.0 if SettingsManager.reduced_fx else sin(_highlight_time*5)*2
-		for side in [-1,1]:
-			var tip := ground+Vector2(side*(w*.345+pulse),-7)
-			var line := PackedVector2Array([tip+Vector2(side*10,-8),tip,tip+Vector2(side*10,5)])
-			draw_polyline(line,S.NIGHT,5,true)
-			draw_polyline(line,ink,2.4,true)
-	if actor.identity == "mightgai_gate" and not SettingsManager.reduced_fx:
-		for i in 19:
-			var t := fmod(_highlight_time*0.84+i*0.176,1.0)
-			var p := ground+Vector2(sin(i*7.4+t)*w*0.34,-t*(h-39))
-			var drift := sin(_highlight_time*3+i)*5
-			var pts := PackedVector2Array([p+Vector2(-6,5),p+Vector2(drift,-12),p+Vector2(-drift,-30),p+Vector2(5+drift,-11),p+Vector2(5,5)])
-			draw_colored_polygon(pts,Color(1,0.09,0.03,sin(t*PI)*0.52))
-			draw_line(p,p+Vector2(drift,-12),Color(1,0.68,0.23,sin(PI*t)),1.4,true)
-	var bar := StarStyle._cut(Rect2(w*.06,-2,w*.88,18),4)
-	draw_colored_polygon(bar,Color("#061632a6"))
-	var percent := clampf(player.hp / maxf(player.get_max_hp(),1),0,1)
-	var life := S.JADE if me or ally else Color("#ff8065")
-	if percent < 0.26: life = Color("#f34342")
-	var left := w*0.05
-	var right := w-25
-	var hull := PackedVector2Array([Vector2(left-3,27),Vector2(left+2,14),Vector2(right+5,14),Vector2(right,27)])
-	draw_colored_polygon(hull,Color("#131d32ed"))
-	var limit := left+(right-left)*percent
-	if limit > left:
-		draw_colored_polygon(PackedVector2Array([Vector2(left,26),Vector2(left+3,15),Vector2(limit+3,15),Vector2(limit,26)]),life)
-	draw_circle(Vector2(w-10,20),11,S.NIGHT,true,-1,true)
-	draw_circle(Vector2(w-10,20),10,S.GOLD,false,1.3,true)
-	if intent.visible and intent.text == "":
-		for i in 3:
-			var pos := Vector2(5+i*5,38+sin(_highlight_time*6-i)*1.6)
-			draw_circle(pos,2.3,S.NIGHT)
-			draw_circle(pos,1.4,Color.WHITE)
-	if highlighted:
-		var x := w*0.5
-		draw_colored_polygon(PackedVector2Array([Vector2(x-7,-11),Vector2(x+7,-11),Vector2(x,-3)]),ink)
+	trail_age=maxf(0.,trail_age-dt)
+	if not _hits:return
+	_hit_time+=dt
+	while _hits and _hits[0].x<=_hit_time+.00001:
+		trail_hp=trailing_hp()
+		var hit:Vector2=_hits.pop_front()
+		_display_hp=hit.y
+		trail_age=clampf(TRAIL_SECONDS-(_hit_time-hit.x),0.,TRAIL_SECONDS)
+	if _faded and not _hits and not _death_tween:_play_fall(0.)
+
+func shown_hp() -> float:
+	if SettingsManager.reduced_fx:return player.hp
+	if _hits:return _display_hp
+	return trail_hp if trail_age>TRAIL_SECONDS else player.hp
+
+func trailing_hp() -> float:
+	return lerpf(shown_hp(),trail_hp,smoothstep(0.,TRAIL_SECONDS,trail_age)) if not SettingsManager.reduced_fx else player.hp
 
 func refresh() -> void:
 	var me := GameManager.get_player(self_id)
@@ -188,13 +286,23 @@ func refresh() -> void:
 	if self_id >= 0:
 		distance = GameManager.get_distance(self_id, player.player_id)
 	var short_name := CharacterRegistry.short_name(player.character)
-	var prefix := "我 · " if player.player_id == self_id else ""
+	var prefix := "我 · " if player.player_id == self_id else ("友 · " if ally else "")
 	label.text = prefix + short_name
-	label.add_theme_color_override("font_color",S.JADE if player.player_id == self_id else S.IVORY)
-	hp.text = "HP %s/%s" % [_number(player.hp),_number(player.get_max_hp())]
+	hp.text = "HP "+Tags.Print.hp_text(player.hp,player.get_max_hp())
 	energy.text = str(player.energy)
 	actor.set_identity(player.character, player.gate_count >= 8)
-	var effects := statuses(false)
+	if _hits:
+		# 相同终值的整帧同步不重排命中。不同的权威生命值取代旧演出。
+		if not is_equal_approx(maxf(0.,player.hp),_hits[-1].y) and player.hp!=last_hp:_clear_hits()
+	elif last_hp>player.hp and not SettingsManager.reduced_fx:
+		trail_hp=maxf(last_hp,trail_hp if trail_age>0. else 0.)
+		trail_age=ArenaFX.IMPACT+TRAIL_SECONDS
+		set_process(true)
+	elif player.hp>last_hp:
+		trail_age=0.
+	last_hp=player.hp
+	badges=Tags.badges_for(player)
+	var effects:=statuses(false)
 	marks.text = " · ".join(mark_labels())
 	marks.visible = not marks.text.is_empty()
 	state.text = effects[0] if not effects.is_empty() else ""
@@ -202,17 +310,15 @@ func refresh() -> void:
 		state.text += "  +%d" % (effects.size()-1)
 	if selection:
 		state.text = ("自己" if player.player_id == self_id else ("队友 " if ally else "距离 ") + str(distance)) if valid else "不可选"
-	state.visible = state.text != ""
 	effects.append_array(mark_labels(true))
 	accessibility_name = "%s，生命 %s，%s 气，%s" % [label.text,hp.text.trim_prefix("HP "),energy.text,"，".join(effects)]
-	_place_state()
+	Tags.place_badges(self)
 	if not player.is_alive:
 		intent.hide()
-		if not _death_tween: hide()
+		if not _death_tween and not has_pending_hp():hide()
 	elif _faded or _death_tween:
-		if _death_tween:
-			_death_tween.kill()
-			_death_tween = null
+		reset_pose()
+		last_hp=player.hp
 		_faded = false
 		show()
 		mouse_filter = MOUSE_FILTER_STOP
@@ -224,6 +330,12 @@ func refresh() -> void:
 func _number(n: float) -> String:
 	return str(n).trim_suffix(".0")
 
+func source_label(id:int) -> String:
+	if id<0:return "来源未知"
+	var owner:=GameManager.get_player(id)
+	var who:="我" if id==self_id else (owner.player_name if owner else "")
+	return "%d 号 %s"%[id+1,who]
+
 func mark_labels(detailed := false) -> PackedStringArray:
 	var result := PackedStringArray()
 	for kind in ["飞雷神","解"]:
@@ -234,55 +346,41 @@ func mark_labels(detailed := false) -> PackedStringArray:
 			result.append(kind if owners.size()==1 else "%s×%d" % [kind,owners.size()])
 			continue
 		var sources := PackedStringArray()
-		for id in owners:
-			var owner := GameManager.get_player(id)
-			var who := "我" if id==self_id else (owner.player_name if owner else "")
-			sources.append("%d 号 %s" % [id+1,who])
+		for id in owners:sources.append(source_label(id))
 		result.append(("飞雷神标记" if kind=="飞雷神" else "【解】")+"　来自 "+"、".join(sources))
 	return result
 
 func statuses(include_marks := true) -> PackedStringArray:
 	var s := PackedStringArray()
-	var p := player
-	if p.paralyze_turns: s.append("麻痹 ×%d" % p.paralyze_turns)
-	if p.knockdown_turns: s.append("击飞 ×%d" % p.knockdown_turns)
-	if p.untargetable_turns: s.append("不可选 ×%d" % p.untargetable_turns)
-	if p.skill_disabled_turns: s.append("封技 ×%d" % p.skill_disabled_turns)
-	if p.invincible_turns: s.append("无敌 ×%d" % p.invincible_turns)
-	if p.shield != 0: s.append("圣盾" if p.shield < 0 else "护盾 ×%d" % p.shield)
-	if p.night_curtain_active: s.append("夜幕 · 伤害为 0")
-	if p.damage_double_next: s.append("伤害翻倍")
-	if p.clone_count: s.append("分身 ×%d" % p.clone_count)
-	if p.counter_stance: s.append("招架")
-	if p.bell_count: s.append("钟 ×%d" % p.bell_count)
-	if p.gate_count: s.append("%d 门" % p.gate_count)
-	if p.burning: s.append("燃烧")
-	if p.berserker: s.append("狂战士")
-	if p.ftg_marks: s.append("飞雷神余量 ×%d" % p.ftg_marks)
+	for badge in badges:
+		if badge[3]: s.append(badge[3])
+	if player.ftg_marks: s.append("飞雷神余量 ×%d" % player.ftg_marks)
 	if include_marks: s.append_array(mark_labels())
-	if p.nine_tails_stage: s.append("九尾 %d 阶" % p.nine_tails_stage)
-	if p.stomp_active: s.append("跺脚")
-	if p.projected_skill: s.append("投影 · " + p.projected_skill.skill_name)
-	if p.binding_field_turns: s.append("结界 ×%d" % p.binding_field_turns)
-	if p.uchiha_stance: s.append("宇智波流")
-	if p.glory_unlocked: s.append("荣耀")
-	if p.phantom_count: s.append("幻影 ×%d" % p.phantom_count)
-	if p.immortal_medal: s.append("免死金牌")
-	if p.niepan_active: s.append("涅槃")
-	if p.bati_active: s.append("霸体")
-	if p.is_ai_controlled: s.append("托管")
-	for hit in p.delayed_damages:
+	if player.is_ai_controlled: s.append("托管")
+	for hit in player.delayed_damages:
 		s.append("延迟 %s 伤 · %d 回合" % [_number(hit.damage),hit.trigger_in])
 	return s
 
 func set_intent(text_: String) -> void:
 	intent.text = text_
-	intent.visible = not text_.is_empty() and player.is_alive
-	if text_ == "思考":
-		intent.text = ""
-		intent.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+	queue_redraw()
+
+func reset_pose() -> void:
+	if _pose_tween:
+		_pose_tween.kill()
+		_pose_tween = null
+	actor.position = Vector2(0,ACTOR_TOP)
+	actor.modulate = Color.WHITE
+	_clear_hits()
+	last_hp = -1.
+	if _death_tween:
+		_death_tween.kill()
+		_death_tween = null
+	# 倒地状态留给 setup 识别，复活时再恢复缩放并播放起身动作。
+	if _faded:hide()
 	else:
-		intent.add_theme_stylebox_override("normal",S.flat(Color("#0b182ee8"),Color.TRANSPARENT,0,8))
+		scale = Vector2.ONE
+		actor.reset_motion()
 	queue_redraw()
 
 func dash(direction: Vector2, speed: float) -> void:
@@ -290,12 +388,21 @@ func dash(direction: Vector2, speed: float) -> void:
 		_pose_tween.kill()
 	actor.position = Vector2(0,ACTOR_TOP)
 	_pose_tween = create_tween().set_speed_scale(speed)
-	_pose_tween.tween_interval(0.045)
-	_pose_tween.tween_property(actor, "position", actor.position + direction,0.13).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_pose_tween.tween_property(actor,"position",actor.position-direction*.22+Vector2(0,3),.08).set_trans(Tween.TRANS_QUAD)
+	_pose_tween.tween_property(actor,"position",actor.position+direction,.129).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_pose_tween.tween_interval(.142)
 	_pose_tween.tween_property(actor,"position",Vector2(0,ACTOR_TOP),0.19).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
 
+func recoil(impulse:Vector2,speed:float) -> void:
+	if (_faded and not has_pending_hp()) or SettingsManager.reduced_fx:return
+	if _pose_tween:_pose_tween.kill()
+	var base:=Vector2(0,ACTOR_TOP)
+	_pose_tween=create_tween().set_speed_scale(speed)
+	_pose_tween.tween_property(actor,"position",base+impulse,.068).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_pose_tween.tween_property(actor,"position",base,.235).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
 func fall() -> void:
-	if _death_tween: return
+	if _faded:return
 	_faded = true
 	mouse_filter = MOUSE_FILTER_IGNORE
 	_pressed = -1
@@ -303,13 +410,19 @@ func fall() -> void:
 	selection = false
 	intent.hide()
 	if SettingsManager.reduced_fx:
+		_clear_hits()
 		hide()
 		return
 	show()
-	actor.play("fall",SettingsManager.anim_speed)
+	if not _hits or _hits[-1].y>0.:_play_fall(ArenaFX.IMPACT)
+
+func _play_fall(delay:float) -> void:
+	# 结算先移除点击目标，等弹道到达才播放倒地帧。
 	_death_tween = create_tween().set_speed_scale(SettingsManager.anim_speed)
-	_death_tween.tween_property(self,"modulate",Color("#ff857a"),.11)
-	_death_tween.tween_property(self,"scale",Vector2.ONE*1.07,.07)
-	_death_tween.tween_property(self,"scale",Vector2.ONE*.52,.38).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_death_tween.parallel().tween_property(self,"modulate",Color(.28,.31,.36,0),.38)
+	if delay>0.:_death_tween.tween_property(self,"scale",Vector2.ONE*1.045,.09).set_delay(delay-.09)
+	_death_tween.tween_callback(actor.play.bind("fall",SettingsManager.anim_speed))
+	_death_tween.tween_property(self,"modulate",Color("#ffb698"),.105)
+	if delay<=0.:_death_tween.parallel().tween_property(self,"scale",Vector2.ONE*1.045,.09)
+	_death_tween.tween_property(self,"scale",Vector2.ONE*.64,.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_death_tween.parallel().tween_property(self,"modulate",Color(.28,.31,.36,0),.32)
 	_death_tween.tween_callback(hide)

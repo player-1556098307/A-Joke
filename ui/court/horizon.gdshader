@@ -1,0 +1,33 @@
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled;
+uniform sampler2D peaks : source_color, filter_linear_mipmap;
+uniform vec2 sun_uv=vec2(.43,.21);
+uniform float warmth=0.;
+uniform float night=0.;
+uniform float clock=0.;
+varying vec3 eye;
+float hash(vec2 p){return fract(sin(dot(p,vec2(137.586,41.71)))*7315.197);}
+void vertex(){
+	eye=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz-CAMERA_POSITION_WORLD;
+}
+void fragment(){
+	vec3 ray=normalize(eye);
+	float azimuth=atan(ray.x,-ray.z);
+	vec2 uv=vec2(.462+.514*atan(azimuth),.19-1.52*ray.y);
+	uv=clamp(uv,vec2(.001),vec2(.999));
+	vec3 day=texture(peaks,uv).rgb;
+	float skyline=smoothstep(.03,.42,uv.y);
+	vec3 dusk=mix(day*vec3(.46,.33,.68)+vec3(.19,.041,.036),day*vec3(1.31,.57,.39)+vec3(.48,.114,.032),skyline);
+	vec3 dark=day*vec3(.114,.15,.4)+vec3(.011,.017,.058);
+	vec2 cell=uv*vec2(480.,140.);
+	float star=hash(floor(cell));
+	dark+=vec3(.63,.82,1.)*(1.-smoothstep(.01,.24,length(fract(cell)-.5)))*step(.918,star)*(.68+.32*sin(star*3100.+clock*1.5))*(1.-skyline);
+	vec3 rgb=mix(mix(day,dusk,warmth),dark,night);
+	vec2 rel=(uv-sun_uv)*vec2(3.02,1.);
+	float dist=length(rel);
+	vec3 light=mix(vec3(1.,.87,.56),vec3(1.,.49,.16),warmth);
+	light=mix(light,vec3(.55,.73,1.),night);
+	rgb+=light*((.38+warmth*.38)*exp(-dist*5.)+.8*exp(-dist*21.))*(1.-night*.69);
+	rgb=mix(rgb,mix(vec3(1.,.99,.85),vec3(.74,.92,1.),night),1.-smoothstep(.025,.029,dist));
+	ALBEDO=rgb;
+}

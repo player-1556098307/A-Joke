@@ -10,7 +10,37 @@ func crop(tex: Texture2D) -> Array:
 		roundi(dims.x/rect.size.x),roundi(dims.y/rect.size.y)]
 
 func _ready() -> void:
-	var catalog := {"heroes":{},"enemies":{},"icons":{},"blessings":{},"labels":SkillArt.LABELS,"moves":SkyActor.MOVES}
+	if OS.get_cmdline_user_args().size()>1:
+		preload("res://tools/court_mesh.gd").bake(self,OS.get_cmdline_user_args()[1])
+	var catalog := {"heroes":{},"enemies":{},"icons":{},"blessings":{},"labels":SkillArt.LABELS,"moves":SkyActor.MOVES,"seats":{}}
+	if OS.get_cmdline_user_args().size()>1:
+		catalog.rig=preload("res://tools/court_motion.gd").bake(self,OS.get_cmdline_user_args()[1])
+	catalog.rush=SkyArena.RUSH_SKILLS
+	catalog.conditions=ArenaUnit.Tags.schema
+	catalog.skills={}
+	catalog.portraits={}
+	for id in ProfileArt.IDS:
+		var eye:=SkillCutin.eye(id)
+		catalog.portraits[id]=["stand_%02d"%(1+ProfileArt.IDS.find(id)/2),eye.x/1254.,eye.y/1254.,eye.z/1254.]
+	catalog.cast = Soundscape.CAST
+	catalog.impact=roundi(ArenaFX.IMPACT*1000)
+	catalog.interval=roundi(ArenaFX.INTERVAL*1000)
+	catalog.volumes = SFXManager._VOLUMES
+	catalog.elements = {}
+	catalog.signatures=ArenaFX.SIGNATURES
+	catalog.colors={}
+	for family in ArenaFX.COLORS:catalog.colors[family]="#"+ArenaFX.COLORS[family].to_html(false)
+	catalog.limited=[]
+	catalog.heavy=[]
+	for file in DirAccess.get_files_at("res://resources/characters/skills"):
+		if file.ends_with(".tres"):
+			var skill:=load("res://resources/characters/skills/"+file) as SkillData
+			if skill:register_skill(catalog,skill)
+	for family in ArenaFX.ELEMENTS:
+		for skill_name in ArenaFX.ELEMENTS[family]:
+			catalog.elements[skill_name] = family
+	for count in BattleCourt.SEATS:
+		catalog.seats[count] = BattleCourt.SEATS[count].map(func(v: Vector3): return [v.x,v.y,v.z])
 	var names := ["聚气","飞雷神拔除","花树界降临","木龙之术","回春","斩魂"]
 	names.append_array(CharacterRegistry.EXTRA_OWNERS.keys())
 	for cd in CharacterRegistry.ENTRIES:
@@ -20,8 +50,9 @@ func _ready() -> void:
 		var c: CharacterData = cd.resource
 		var entry := {"name":c.character_name,"short":CharacterRegistry.short_name(c),"grade":c.grade,
 			"hp":c.max_hp,"role":cd.role,"tags":c.tags,"skills":[],"portrait":c.portrait.resource_path,
-			"profile":ProfileArt.IDS.find(cd.id),"sprite":ResourceLoader.exists(SkyActor.ART+cd.id+".png")}
+			"profile":ProfileArt.IDS.find(cd.id),"sprite":ResourceLoader.exists(SkyActor.sheet_path(cd.id))}
 		for sk in c.skills:
+			register_skill(catalog,sk)
 			entry.skills.append({"name":sk.skill_name,"description":sk.description,"cost":sk.energy_cost,
 				"passive":sk.is_passive,"min":sk.min_range,"max":sk.max_range,"limited":sk.is_limited})
 		catalog.heroes[cd.id] = entry
@@ -43,3 +74,9 @@ func _ready() -> void:
 	out.store_string(JSON.stringify(catalog,"",false))
 	out.close()
 	get_tree().quit()
+
+func register_skill(catalog:Dictionary,skill:SkillData) -> void:
+	if skill.resource_path:catalog.skills[skill.resource_path]=skill.skill_name
+	if skill.is_limited and skill.skill_name not in catalog.limited:catalog.limited.append(skill.skill_name)
+	if (skill.energy_cost>=4 or skill.is_limited) and skill.skill_name not in catalog.heavy:
+		catalog.heavy.append(skill.skill_name)

@@ -5,15 +5,15 @@ extends Button
 signal inspected(card: SkillCard)
 
 const S = preload("res://ui/sky_theme.gd")
+const Print = preload("res://ui/battle_print.gd")
+var court: BattleCourt
+var _summary := ""
 var art: Texture2D
 var caption := ""
 var price := ""
-var accent := S.GOLD
 var _hover := 0.0
-var _age := 0.0
 var _limited := false
 var _charge := false
-var _special := false
 var _press_time := -1
 var _point := Vector2.ZERO
 var held := false
@@ -24,11 +24,9 @@ func _ready() -> void:
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	custom_minimum_size = Vector2(104,105)
 	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	for key in ["normal","pressed","hover","focus","disabled","hover_pressed"]:
-		add_theme_stylebox_override(key,StyleBoxEmpty.new())
+	S.clear_button_surface(self)
 	visibility_changed.connect(func():
 		if is_visible_in_tree():
-			_age = 0.0
 			_press_time = -1
 			held = false
 			_hover = 0.0
@@ -40,20 +38,26 @@ func set_skill(skill: SkillData, actor: PlayerState, active: bool) -> void:
 	price = SkillArt.cost(actor,skill)
 	disabled = not active
 	_limited = skill.is_limited
-	_special = skill.energy_cost >= 4 or _limited
-	accent = S.RUBY if price.contains("血") else (S.GOLD if _special else Color("#9cdeff"))
 	var reason := ActionRules.cost_issue(actor,skill)
 	if not active and reason.is_empty():
 		reason = "没有合法目标"
+	_summary = price.replace(" + ","+")
+	if _summary.length()<5:
+		if ActionRules.targets_all(skill): _summary += " · 全体"
+		elif ActionRules.needs_target(skill): _summary += " · "+SkillArt.reach(skill,"距")
+	if not active:
+		_summary = reason if reason.length()<=6 else "条件未满足"
+	accessibility_name = caption+" "+_summary
 	tooltip_text = skill.skill_name + "\n" + SkillArt.description(actor,skill) + ("\n" + reason if reason else "")
 	queue_redraw()
 
 func set_charge(actor: PlayerState, gain: int) -> void:
 	_charge = true
-	caption = "聚气  +%d" % gain if actor.gate_count != 7 else "开启八门"
 	art = SkillArt.icon(actor.character,null,actor.gate_count>=7)
-	accent = Color("#ffe990")
 	tooltip_text = "获得 %d 气" % gain
+	caption = "聚气" if actor.gate_count!=7 else "开启八门"
+	_summary = "+%d 气"%gain
+	accessibility_name = caption+" "+_summary
 	if actor.gate_count == 7:
 		tooltip_text = "聚气后开启第八门，恢复生命并持续燃烧"
 	queue_redraw()
@@ -78,74 +82,39 @@ func _process(delta: float) -> void:
 		_press_time = -1
 		held = true
 		inspected.emit(self)
-	var step := int(_age*25)
-	_age += delta
 	var goal := 1.0 if is_hovered() and not disabled else 0.0
-	_hover = move_toward(_hover,goal,delta*8.0)
-	if _age < .36 or _hover != goal or (not disabled and step != int(_age*25)):
+	if _hover!=goal:
+		_hover = move_toward(_hover,goal,delta*8.0)
 		queue_redraw()
 
-static func _corners(r: Rect2, tilt: float) -> PackedVector2Array:
-	var x := r.position.x
-	var y := r.position.y
-	var w := r.size.x
-	var h := r.size.y
-	return PackedVector2Array([Vector2(x+tilt+7,y), Vector2(x+w,y),Vector2(x+w-tilt,y+h-8),
-		Vector2(x+w-tilt-7,y+h),Vector2(x,y+h),Vector2(x+tilt,y+8)])
-
 func _draw() -> void:
-	if size.x < 2:
-		return
-	var lift := 0.0 if SettingsManager.reduced_fx else (13*pow(1.0-minf(1.0,_age*5),3)-_hover*4.0)
-	if button_pressed:
-		lift += 4
-	var box := Rect2(4,7+lift,size.x-9,90)
-	var ink := S.MIST if disabled else accent
-	draw_colored_polygon(_corners(box.grow(3),10),Color("#09172bd6"))
-	draw_colored_polygon(_corners(box.grow(1.6),10),ink)
-	draw_colored_polygon(_corners(box,10),S.INK)
-	var bounds := box.grow(-1.5)
-	var shape := _corners(bounds,10)
+	if size.x<2 or not court:return
+	var lift := (3.0 if button_pressed else -4.0*_hover) if not SettingsManager.reduced_fx else 0.0
+	var width := size.x
+	var gold := S.MIST if disabled else Print.accent(court.scene_id)
+	var tint := Color("#414652") if disabled else Print.pigment(court.scene_id)
+	var dark := Color("#212532") if disabled else Print.plate(court.scene_id)
+	draw_set_transform(Vector2(0,lift))
+	var bounds := Rect2(1,13,width-2,87)
+	var shape := Print.slant(bounds,8)
+	draw_colored_polygon(Transform2D(0,Vector2(-2,3))*shape,Print.INK)
+	draw_polygon(shape,PackedColorArray([tint,dark,dark,tint]))
+	draw_line(Vector2(1,99),Vector2(width-9,99),gold,2)
+	var center := Vector2(width*.5+3,34)
 	if art:
-		var atlas := art as AtlasTexture
-		var texture: Texture2D = atlas.atlas if atlas else art
-		var region := atlas.region if atlas else Rect2(Vector2.ZERO,texture.get_size())
-		var sq := Vector2.ONE*minf(region.size.x,region.size.y)
-		var uv := PackedVector2Array()
-		for p in shape:
-			var rel := (p-bounds.position)/bounds.size
-			uv.append((region.get_center()+(rel-Vector2.ONE*.5)*sq*.99)/texture.get_size())
-		var shade := Color("#7c8292") if disabled else Color.WHITE
-		draw_colored_polygon(shape,shade,uv,texture)
-	else:
-		S.compass(self,box.get_center(),26,ink)
-	var y := box.end.y-5
-	var w := size.x-5
-	var plate := PackedVector2Array([Vector2(1,y+10),Vector2(8,y-10),Vector2(w+2,y-10),Vector2(w-4,y+10)])
-	draw_colored_polygon(plate,Color("#f3cf88") if _charge else Color("#0c1932f4"))
-	plate.append(plate[0])
-	draw_polyline(plate,ink,1.15,true)
-	var txt := S.INK if _charge else (S.MIST if disabled else S.IVORY)
-	var font_size := clampi(floori((w-6)/maxi(caption.length(),1)),11,14)
-	draw_string(S.font(700),Vector2(3,y+5),caption,HORIZONTAL_ALIGNMENT_CENTER,w-5,font_size,txt)
-	if not price.is_empty():
-		var tag := price.replace(" + ","+")
-		var points := 10 if size.x < 80 and tag.length() > 5 else (11 if tag.length() > 5 else 12)
-		var span := maxf(33, S.font(700).get_string_size(tag,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x+12)
-		var badge := PackedVector2Array([Vector2(5,2),Vector2(span+5,2),Vector2(span-1,22),Vector2(0,22),Vector2(5,2)])
+		draw_set_transform(center+Vector2(0,lift),-.07)
+		draw_rect(Rect2(-24,-21,45,45),gold)
+		draw_texture_rect(art,Rect2(-22,-23,45,45),false,Color("#8b8e99") if disabled else Color.WHITE)
 		draw_set_transform(Vector2(0,lift))
-		draw_colored_polygon(badge,Color("#0b1c36f7"))
-		draw_polyline(badge,ink,1.3,true)
-		draw_string(S.font(700),Vector2(3,16),tag,HORIZONTAL_ALIGNMENT_CENTER,span-2,points,ink)
-		draw_set_transform(Vector2.ZERO)
+	var tag := Rect2(0,15,31 if _charge else 18,18)
+	var key := "空格" if _charge else str(get_index()+1)
+	if _charge or get_index()<9:
+		draw_colored_polygon(Print.slant(tag,2),gold)
+		Print.label(self,key,tag,11,Print.INK,900)
 	if _limited:
-		var corner := Vector2(box.end.x-9,box.position.y+7)
-		draw_circle(corner,10,S.NIGHT,true,-1,true)
-		draw_circle(corner,9,S.GOLD,false,1.2,true)
-		draw_string(S.font(700),corner+Vector2(-8,4),"限",HORIZONTAL_ALIGNMENT_CENTER,16,11,S.GOLD)
-	if not disabled:
-		var p := Vector2(box.end.x-4,box.position.y+4)
-		if (_special and not _limited) or _charge:
-			S.compass(self,p,7+sin(_age*3),S.GOLD,_age*.3)
-		if _hover > 0:
-			draw_line(box.position+Vector2(24,0),box.position+Vector2(box.size.x,0),Color(1,1,1,_hover),2.3,true)
+		var badge := Rect2(width-22,14,21,18)
+		draw_colored_polygon(Print.slant(badge,3),Color("#af2142"))
+		Print.label(self,"限",badge,12,Print.PAPER)
+	Print.label(self,caption,Rect2(7,57,width-16,21),14,S.MIST if disabled else Print.PAPER,900)
+	Print.label(self,_summary,Rect2(4,77,width-16,20),12,S.RUBY if price.contains("血") and not disabled else gold)
+	draw_set_transform(Vector2.ZERO)

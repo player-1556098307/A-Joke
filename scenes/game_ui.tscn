@@ -23,15 +23,6 @@ offset_bottom = 540.0
 mouse_filter = 2
 color = Color(1, 0.992157, 0.960784, 1)
 
-[node name="TopBarBg" type="ColorRect" parent="." unique_id=1086491701]
-layout_mode = 0
-offset_left = 4.0
-offset_top = 4.0
-offset_right = 956.0
-offset_bottom = 48.0
-mouse_filter = 2
-color = Color(0.172549, 0.172549, 0.164706, 1)
-
 [node name="RoundLabel" type="Label" parent="." unique_id=888668750]
 layout_mode = 0
 offset_left = 16.0
@@ -54,15 +45,6 @@ theme_override_font_sizes/font_size = 13
 horizontal_alignment = 1
 vertical_alignment = 1
 
-[node name="TimerBadge" type="ColorRect" parent="." unique_id=1298775489]
-layout_mode = 0
-offset_left = 840.0
-offset_top = 10.0
-offset_right = 948.0
-offset_bottom = 34.0
-mouse_filter = 2
-color = Color(0.32549, 0.227451, 0.717647, 0.85)
-
 [node name="TimerLabel" type="Label" parent="." unique_id=642646816]
 layout_mode = 0
 offset_left = 840.0
@@ -81,15 +63,6 @@ offset_top = 52.0
 offset_right = 196.0
 offset_bottom = 532.0
 mouse_filter = 2
-
-[node name="LogHeaderBg" type="ColorRect" parent="." unique_id=2118455902]
-layout_mode = 0
-offset_left = 8.0
-offset_top = 52.0
-offset_right = 196.0
-offset_bottom = 80.0
-mouse_filter = 2
-color = Color(0.172549, 0.172549, 0.164706, 1)
 
 [node name="LogHeaderLabel" type="Label" parent="." unique_id=75309743]
 layout_mode = 0
@@ -114,35 +87,6 @@ offset_bottom = 532.0
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/separation = 4
-
-[node name="RightPanelBg" type="Panel" parent="." unique_id=1962276742]
-layout_mode = 0
-offset_left = 764.0
-offset_top = 52.0
-offset_right = 956.0
-offset_bottom = 532.0
-mouse_filter = 2
-
-[node name="RightHeaderBg" type="ColorRect" parent="." unique_id=1635943250]
-layout_mode = 0
-offset_left = 764.0
-offset_top = 52.0
-offset_right = 956.0
-offset_bottom = 80.0
-mouse_filter = 2
-color = Color(0.172549, 0.172549, 0.164706, 1)
-
-[node name="RightHeaderLabel" type="Label" parent="." unique_id=428458724]
-layout_mode = 0
-offset_left = 764.0
-offset_top = 52.0
-offset_right = 956.0
-offset_bottom = 80.0
-theme_override_colors/font_color = Color(0.980392, 0.780392, 0.458824, 1)
-theme_override_font_sizes/font_size = 12
-text = "选择手势"
-horizontal_alignment = 1
-vertical_alignment = 1
 
 [node name="GesturePanel" type="Control" parent="." unique_id=145830324]
 visible = false
@@ -208,12 +152,4 @@ script = ExtResource("2_arena")
 anchors_preset = 0
 offset_right = 960.0
 offset_bottom = 540.0
-mouse_filter = 2
-
-[node name="BorderFrame" type="Panel" parent="." unique_id=863666053]
-layout_mode = 0
-offset_left = 4.0
-offset_top = 4.0
-offset_right = 956.0
-offset_bottom = 536.0
 mouse_filter = 2

@@ -1,5 +1,5 @@
 ## SFXManager 战斗音效系统测试
-## 覆盖：程序合成音效生成、外部音频优先、开关控制、信号触发路径、播放器池复用
+## 校验打包音频、角色语音映射、开关和技能事件。
 extends Node
 
 var _pass_count: int = 0
@@ -15,22 +15,60 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 
-# ── 1. 合成流生成 ──
-	var keys := [
-		SFXManager.KEY_GESTURE, SFXManager.KEY_ATTACK, SFXManager.KEY_SKILL,
-		SFXManager.KEY_CHARGE, SFXManager.KEY_SHIELD, SFXManager.KEY_DODGE,
-		SFXManager.KEY_CHARGED, SFXManager.KEY_VICTORY, SFXManager.KEY_HEAL,
-		SFXManager.KEY_GATE, SFXManager.KEY_BELL, SFXManager.KEY_KNOCKDOWN,
-		SFXManager.KEY_ROAR, SFXManager.KEY_TELEPORT, SFXManager.KEY_ELIMINATE,
-	]
 	_assert(sm._players.size() >= 8, "1a: 播放器>=8（实际=%d）" % sm._players.size())
-	for key in keys:
-		var stream: AudioStream = sm._resolve_stream(key)
-		_assert(stream != null, "1b[%s]: 合成流生成" % key)
-		_assert(stream is AudioStreamWAV, "1c[%s]: 合成流为 WAV" % key)
-		if stream is AudioStreamWAV:
-			var w := stream as AudioStreamWAV
-			_assert(w.data.size() > 0, "1d[%s]: PCM 数据非空（%d字节）" % [key, w.data.size()])
+	for key in sm._VOLUMES:
+		var stream: AudioStream = sm._external.get(key)
+		_assert(stream != null and stream.get_length() > 0, "已加载音效 " + key)
+	for key in ["crossing","arena","spire","zeus","arena_rise","spire_rise","breeze","hall"]:
+		var music := load("res://assets/audio/score/%s.ogg" % key) as AudioStreamOggVorbis
+		_assert(music != null and music.get_length() >= 29, "循环曲 " + key)
+	for entry in CharacterRegistry.ENTRIES:
+		var actor: String = Soundscape.CAST.get(entry.id,entry.id)
+		var cues := ["intro","cast","win"]
+		if actor != "sakura": cues.append("lose")
+		for cue in cues:
+			var voice := load("res://assets/audio/voice/%s_%s.ogg" % [actor,cue]) as AudioStreamOggVorbis
+			_assert(voice != null and voice.get_length() > .15 and not voice.loop, entry.id + " " + cue)
+	_assert(sm.skill_cue([{"skill_name":"千鸟"}]) == "spark","雷系特效匹配")
+	_assert(sm.skill_cue([{"effect_type":SkillEffect.EffectType.CLONE_SHIELD}]) == "shield","分身盾")
+	_assert(sm.skill_cue([{"skill_name":"普攻","result":{"knockdown_turns":1}}]) == "knockdown","击飞生效")
+	_assert(sm.skill_cue([{"skill_name":"普攻","result":{"knockdown_turns":1,"counter_immune":true}}]) == "attack","击飞被抵挡")
+	_assert(AudioServer.get_bus_index("Voice") >= 0,"语音有独立音量")
+	var enabled := Soundscape._enabled
+	var volume: float = SettingsManager.volumes.voice
+	Soundscape._enabled = true
+	SettingsManager.volumes.voice = .5
+	Soundscape.apply_levels()
+	Soundscape.select("spire")
+	var boss := PlayerState.new(0,"测试",CharacterRegistry.get_character("naruto"),false)
+	GameManager._players.append(boss)
+	Soundscape.update_pressure()
+	_assert(Soundscape.current == "spire" and Soundscape._pressure == 1,"尖塔终盘")
+	boss.is_zeus_boss = true
+	Soundscape.update_pressure()
+	_assert(Soundscape._voice.stream.resource_path.ends_with("zeus_intro.ogg"),"首领登场语音")
+	boss.is_zeus_phase2 = true
+	Soundscape.update_pressure()
+	_assert(Soundscape.current == "zeus" and Soundscape._bed.stream.loop and not Soundscape._pulse,"二阶段切换并循环")
+	_assert(Soundscape._voice.stream.resource_path.ends_with("zeus_phase.ogg"),"二阶段语音")
+	_assert(not Soundscape.line("naruto","cast"),"技能不打断登场")
+	_assert(Soundscape.line("zeus","cast",true) and Soundscape.line("zeus","lose",true),"神罚与落败")
+	_assert(not Soundscape.line("naruto","win",true),"结算不抢首领台词")
+	for id in ["naruto_fy","sasuke2"]:
+		_assert(Soundscape.line(id,"intro",true) and Soundscape._voice.stream.resource_path.ends_with(id+"_intro.ogg"),"疾风传独立语音 "+id)
+	_assert(not Soundscape.line("unknown","cast",true),"缺失语音安全跳过")
+	await Soundscape._duck.finished
+	_assert(is_equal_approx(Soundscape._attenuation,-5.0),"语音期间压低音乐")
+	SettingsManager.volumes.voice = 0.0
+	Soundscape.apply_levels()
+	_assert(not Soundscape._voice.playing and not Soundscape.line("herta","intro",true),"静音立即生效")
+	await Soundscape._duck.finished
+	_assert(is_zero_approx(Soundscape._attenuation),"静音恢复音乐")
+	GameManager._players.erase(boss)
+	SettingsManager.volumes.voice = volume
+	Soundscape.apply_levels()
+	Soundscape.stop_audio()
+	Soundscape._enabled = enabled
 
 	# ── 2. 播放器池 & 播放 ──
 	sm.play(SFXManager.KEY_ATTACK)
@@ -47,6 +85,9 @@ func _ready() -> void:
 
 	# ── 4. 信号连接触发 ──
 	_assert(GameManager.gesture_submitted.get_connections().size() > 0, "4a: 已连接信号")
+	# 停止混音后给音频线程释放上一帧中的战场循环。
+	sm.stop_audio()
+	await get_tree().create_timer(.32,true,false,true).timeout
 
 	print("=== SFXManager 测试结束：PASS=" + str(_pass_count) + " FAIL=" + str(_fail_count) + " ===")
 	get_tree().quit(0 if _fail_count == 0 else 1)

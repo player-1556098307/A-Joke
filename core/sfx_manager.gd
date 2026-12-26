@@ -47,6 +47,7 @@ var sfx_enabled: bool = true
 
 ## 播放器池
 var _players: Array[AudioStreamPlayer] = []
+var _last_play := {}
 
 ## 各音效音量倍率
 const _VOLUMES := {
@@ -55,6 +56,9 @@ const _VOLUMES := {
 	KEY_HEAL: 0.7, KEY_GATE: 0.9, KEY_BELL: 0.85, KEY_KNOCKDOWN: 0.8,
 	KEY_ROAR: 0.9, KEY_TELEPORT: 0.7, KEY_ELIMINATE: 0.85,
 	"ui_tick":0.5, "ui_click":0.68, "ui_back":0.68, "reward":0.8, "reveal":0.65, "defeat":0.8,
+	"aim":0.7, "target":0.7, "lock":0.72, "select":0.76, "reject":0.76, "timer":0.65,
+	"hit":0.78, "draw":0.72, "rewind":0.72, "revive":0.7, "transition":0.58,
+	"vortex":0.7, "spark":0.62, "bloom":0.7, "ember":0.7, "flash":0.68, "phase":0.72, "nova":0.7,
 }
 
 func _ready() -> void:
@@ -77,13 +81,11 @@ func _connect_signals() -> void:
 	gm.energy_gathered.connect(func(_p: int, _e: int): _play(KEY_CHARGE))
 	gm.player_shielded.connect(func(_p: int, _s: float): _play(KEY_SHIELD))
 	gm.player_eliminated.connect(func(_p: int): _play(KEY_ELIMINATE))
-	gm.game_over.connect(_on_game_over)
 	gm.bell_gained.connect(func(_p: int, _c: int): _play(KEY_BELL))
 	gm.player_invincible.connect(func(_p: int, _t: int): _play(KEY_GATE))
 	gm.eighth_gate_opened.connect(func(_p: int): _play(KEY_GATE))
 	gm.player_burning.connect(func(_p: int): _play(KEY_ROAR))
 	gm.player_berserker.connect(func(_p: int): _play(KEY_ROAR))
-	gm.player_knocked_down.connect(func(_p: int, _t: int): _play(KEY_KNOCKDOWN))
 	gm.ftg_swap_triggered.connect(func(_a: int, _b: int, _c: int): _play(KEY_TELEPORT))
 	gm.ftg_dodge_triggered.connect(func(_p: int, _a: int): _play(KEY_DODGE))
 	gm.phantom_dodge_triggered.connect(func(_p: int, _a: int): _play(KEY_DODGE))
@@ -95,38 +97,41 @@ func on_network_event(data: Dictionary) -> void:
 	match data.get("type",""):
 		"gather": _play(KEY_CHARGE)
 		"eliminated": _play(KEY_ELIMINATE)
-		"counter_triggered", "shield": _play(KEY_SHIELD)
+		"counter_triggered", "shield", "pilgrimage_shield_gained": _play(KEY_SHIELD)
 		"ftg_swap": _play(KEY_TELEPORT)
 		"ftg_dodge": _play(KEY_DODGE)
 		"bell_gained": _play(KEY_BELL)
 		"invincible", "eighth_gate": _play(KEY_GATE)
 		"burning", "berserker": _play(KEY_ROAR)
+		"tower_blessing_triggered":
+			if data.get("blessing_name","") in ["免死金牌","涅槃"]: _play("revive")
 		"skill": _on_skill_applied(data.get("logs",[]))
 
-## 技能命中音效：普攻 vs 技能区分
+## 施放跟随技能特效。伤害撞击由战场在动作落点触发。
 func _on_skill_applied(logs: Array) -> void:
 	if logs.is_empty():
 		return
+	_play(skill_cue(logs))
+
+func skill_cue(logs: Array) -> String:
+	for entry in logs:
+		var result: Dictionary = entry.get("result",{})
+		if result.get("knockdown_turns",0) > 0 and not result.get("counter_immune",false):
+			return KEY_KNOCKDOWN
 	var first: Dictionary = logs[0]
 	var skill_name: String = first.get("skill_name", "")
-	if first.get("effect_type") == SkillEffect.EffectType.HEAL:
-		_play(KEY_HEAL)
-	elif skill_name == "" or skill_name == "普攻":
-		_play(KEY_ATTACK)
-	else:
-		_play(KEY_SKILL)
-		var who := GameManager.get_player(first.get("attacker_id",-1))
-		if who and who.is_human and who.player_id == SceneManager.last_game_config.get("my_player_id",0):
-			Soundscape.speak("守护你。" if skill_name=="Around Caliburn" else skill_name)
+	match first.get("effect_type",-1):
+		SkillEffect.EffectType.HEAL: return KEY_HEAL
+		SkillEffect.EffectType.SHIELD,SkillEffect.EffectType.CLONE_SHIELD: return KEY_SHIELD
+	if skill_name in ["","普攻"]:
+		return KEY_ATTACK
+	var family := ArenaFX.element(skill_name)
+	return KEY_SKILL if family == "strike" else family
 
-func _on_game_over(winner_id: int, _record) -> void:
-	var local := GameManager.get_player(0)
-	var winner := GameManager.get_player(winner_id)
-	var victory := local != null and (winner == local or (winner and local.team_id != 0 and local.team_id == winner.team_id))
-	if GameManager._is_tower_mode:
-		victory = GameManager.get_alive_players().any(func(p): return p.team_id == 1)
+func result(victory: bool, player: PlayerState) -> void:
 	_play(KEY_VICTORY if victory else "defeat")
-	Soundscape.speak("胜利了。" if victory else "下次再来。")
+	if player:
+		Soundscape.line(CharacterRegistry.id_for(player.character),"win" if victory else "lose",true)
 
 ## ── 对外 API ───────────────────────────────────────────────────────────────
 func play(key: String, volume_scale: float = 1.0) -> void:
@@ -144,6 +149,11 @@ func _play(key: String, volume_scale: float = 1.0) -> void:
 	# 录制实机演示时 MovieWriter 使用 Dummy 驱动，仍需混入交互音效。
 	if not sfx_enabled or DisplayServer.get_name() == "headless" or OS.has_feature("dedicated_server"):
 		return
+	# 群伤同帧只响一次。开八门同时触发无敌、开门、燃烧和狂战。
+	var now := Time.get_ticks_msec()
+	if now - _last_play.get(key,-1000) < (48 if key == "hit" else 75):
+		return
+	_last_play[key] = now
 	var stream := _resolve_stream(key)
 	if stream == null:
 		return

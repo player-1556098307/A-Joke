@@ -9,10 +9,8 @@ extends Control
 var _floor_label: Label
 var _transition: TowerFloorTransition
 var _dialogue_box: DialogueBox
-var _portrait: TextureRect
-var _glow: ColorRect
-var _glow_base_a: float = 0.0  ## 光晕基础透明度
-var _glow_timer: float = 0.0
+const Keeper = preload("res://scenes/tower/gatekeeper.gd")
+var _keeper: Keeper
 var _phase: String = "idle"  ## "idle", "transition", "entry_dialogue", "battle", "exit_dialogue", "reward", "result"
 
 ## 跨层战报统计累积器：每层结束时从 MatchRecord 收集 team_id=1 的玩家统计
@@ -52,8 +50,6 @@ var _player_eliminated_triggered: bool = false  ## 玩家队有人被淘汰
 var _zeus_phase_transition_triggered: bool = false  ## 宙斯阶段转换对话
 var _zeus_transition_prev_phase: String = "battle"  ## 转换前的phase，对话结束后恢复
 var _enemy_name: String = ""
-## 二阶段BGM播放器
-var _bgm_player: AudioStreamPlayer
 
 func _ready() -> void:
 	_rng.randomize()
@@ -86,29 +82,7 @@ func _ready() -> void:
 	_transition.transition_finished.connect(_on_transition_finished)
 	add_child(_transition)
 
-	# 梅塔特隆立绘（全屏背景，半透明，退场/战斗中叙事对话时淡入淡出）
-	_portrait = TextureRect.new()
-	var portrait_tex: Texture2D = load("res://assets/sky/gatekeeper.png")
-	if portrait_tex:
-		_portrait.texture = portrait_tex
-	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_portrait.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_portrait.self_modulate = Color(1, 1, 1, 0)
-	_portrait.z_index = 0
-	_portrait.visible = false
-	add_child(_portrait)
-
-	# 金色光晕（全屏背景，脉冲呼吸）
-	_glow = ColorRect.new()
-	_glow.color = Color("#FAC775")
-	_glow.self_modulate = Color(1, 1, 1, 0)
-	_glow.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_glow.z_index = 0
-	_glow.visible = false
-	add_child(_glow)
+	_keeper = Keeper.new(self)
 
 	# 退场/战斗中叙事 DialogueBox
 	_dialogue_box = DialogueBox.new()
@@ -125,15 +99,10 @@ func _ready() -> void:
 	_reward_ui.visible = false
 	add_child(_reward_ui)
 
-	# 祝福册与战场名牌同列。
-	_buff_btn = Button.new()
-	_buff_btn.text = "祝福"
-	SkyTheme.button_surface(_buff_btn,SkyTheme.Plate.Kind.SLOT,true,14)
-	SkyTheme.place(_buff_btn,16,85,99,42)
-	_buff_btn.z_index = 4
-	_buff_btn.visible = false
+	# 与倍速、战报共用安全区，避开后排名牌。
+	_ui.apply_tower_theme()
+	_buff_btn = _ui.hud.blessings
 	_buff_btn.pressed.connect(_toggle_buff_panel)
-	add_child(_buff_btn)
 
 	# buff 浮窗面板（默认隐藏，点击按钮切换）
 	_buff_panel = _build_buff_panel()
@@ -158,18 +127,7 @@ func _ready() -> void:
 	GameManager.tower_blessing_triggered.connect(_on_tower_blessing_triggered)
 	GameManager.backtrack_performed.connect(_restore_passives.unbind(2))
 
-	# 二阶段BGM播放器（默认静音，仅在阶段转换时播放）
-	_bgm_player = AudioStreamPlayer.new()
-	var bgm_audio: AudioStream = load("res://assets/audio/bgm/zeus_phase2_bgm.mp3")
-	if bgm_audio:
-		_bgm_player.stream = bgm_audio
-	_bgm_player.bus = "Music"
-	_bgm_player.volume_db = -6.0
-	add_child(_bgm_player)
-
-	# 应用塔模式暗色主题
-	_ui.apply_tower_theme()
-	_floor_label.hide() # 楼层由战场左上星盘显示。
+	_floor_label.hide() # 楼层由战场左上角显示。
 
 	# 联机模式：接网络客户端，等待服务器事件驱动（不本地启动第1层）
 	_is_net = SceneManager.last_game_config.get("mode", "") == "tower" \
@@ -237,7 +195,6 @@ func _setup_net_mode() -> void:
 	# 本地镜像与服务器保持一致的输入策略（出拳由真人提交，AI 由服务器代打）
 
 func _exit_tree() -> void:
-	_stop_bgm()
 	GameManager.player_eliminated.disconnect(_on_player_eliminated)
 	GameManager.round_resolved.disconnect(_on_round_resolved)
 	GameManager.zeus_phase_transition_required.disconnect(_on_zeus_phase_transition)
@@ -293,6 +250,7 @@ func _on_net_floor_start(floor_num: int, enemy_name: String, seed_val: int, enem
 	_begin_floor_battle(floor_num)
 
 func _on_net_floor_cleared(_floor_num: int) -> void:
+	Soundscape.set_pressure(0)
 	_hide_buff_panel()
 	_buff_btn.hide()
 	_phase = "reward_wait"
@@ -329,6 +287,11 @@ func _on_net_reward_picked(player_index: int, buff: Dictionary) -> void:
 func _on_net_run_ended(victory: bool, _floor_num: int) -> void:
 	_tower_stats = _net_client.tower_stats.duplicate(true)
 	_hide_net_waiting()
+	if not fast_mode:
+		var shot=_ui.players_container.stage.finish(-1,1 if victory else 2)
+		if shot:
+			await shot.completed
+			if not is_inside_tree():return
 	if victory:
 		_on_tower_victory()
 	else:
@@ -509,10 +472,7 @@ func _refresh_buff_panel() -> void:
 			row.offset_left = 12
 			SkillArt.framed(row,TowerRewardUI.illustration(reward.id),38)
 			SkyTheme.label(row,reward.name,13,SkyTheme.IVORY,650).custom_minimum_size.x = 70
-			var desc := SkyTheme.label(row,reward.desc,12,SkyTheme.MIST)
-			desc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			desc.clip_text = false
+			SkyTheme.wrapped_label(row,reward.desc,12,SkyTheme.MIST).size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			_buff_panel_box.add_child(row)
 	if not has_any_buff:
 		SkyTheme.label(_buff_panel_box,"尚未获得祝福",13,SkyTheme.MIST,500,HORIZONTAL_ALIGNMENT_CENTER)
@@ -547,6 +507,7 @@ func _on_floor_changed(floor_num: int, enemy_name: String) -> void:
 func _on_floor_cleared(floor_num: int, _label: String) -> void:
 	if _is_net:
 		return
+	Soundscape.set_pressure(0)
 	if _dialogue_box.is_active():
 		_dialogue_box.force_finish()
 	_cleanup_consumed_limited_buffs()
@@ -558,6 +519,11 @@ func _on_floor_cleared(floor_num: int, _label: String) -> void:
 	_hide_buff_panel()
 	_buff_btn.visible = false
 	_phase = "exit_dialogue"
+	if floor_num==TowerManager.MAX_FLOORS:
+		var shot=_ui.players_container.stage.finish(-1,1)
+		if shot:
+			await shot.completed
+			if not is_inside_tree() or _phase!="exit_dialogue":return
 	var remaining: float = _ui.players_container.shift_remaining()
 	if not _is_net and remaining>0.0:
 		await get_tree().create_timer(remaining).timeout
@@ -574,7 +540,7 @@ func _on_floor_cleared(floor_num: int, _label: String) -> void:
 ## 退场对话结束 → 弹出奖励选择（或直接推进）
 func _on_dialogue_generic_finished() -> void:
 	_dialogue_box.visible = false
-	_fade_portrait(false)
+	_keeper.fade(false)
 	# 确保对话结束后恢复自动出拳（防止暂停标记残留）
 	GameManager.tower_dialogue_paused = false
 	if _phase == "exit_dialogue":
@@ -647,6 +613,7 @@ func _on_reward_selected(buff: Dictionary) -> void:
 		_net_client.submit_reward_pick(_my_player_index,buff)
 		return
 	_grant_reward(_reward_player_index,buff)
+	if not fast_mode and not buff.is_empty(): SFXManager.play("reward")
 	_reward_player_index += 1
 	if _reward_player_index < _party_size:
 		_show_reward_for_current_player()
@@ -687,7 +654,8 @@ func _build_tower_stats_array() -> Array:
 func _on_tower_victory() -> void:
 	_finish_checkpoint()
 	_phase = "result"
-	_stop_bgm()
+	Soundscape.select("spire")
+	SFXManager.result(true,GameManager.get_player(_my_player_index))
 	if fast_mode:
 		_go_to_victory_result()
 		return
@@ -700,7 +668,7 @@ func _on_tower_victory() -> void:
 		_go_to_victory_result()
 
 func _on_victory_dialogue_finished() -> void:
-	_fade_portrait(false)
+	_keeper.fade(false)
 	_go_to_victory_result()
 
 func _go_to_victory_result() -> void:
@@ -712,7 +680,8 @@ func _go_to_victory_result() -> void:
 	SceneManager.go_to("res://scenes/tower/tower_result.tscn")
 
 func _on_tower_defeat() -> void:
-	_stop_bgm()
+	Soundscape.select("spire")
+	SFXManager.result(false,GameManager.get_player(_my_player_index))
 	SceneManager.tower_death_count += 1
 	_finish_checkpoint()
 	SceneManager.last_tower_config["failed_floor"] = tower_mgr.get_current_floor()
@@ -793,10 +762,10 @@ func _on_player_eliminated(player_id: int) -> void:
 
 ## 宙斯一阶段→二阶段转换：弹出过渡对话 + 播放二阶段BGM
 func _on_zeus_phase_transition(_zeus_id: int) -> void:
+	Soundscape.update_pressure()
 	if fast_mode:
 		return
 	_zeus_phase_transition_triggered = true
-	_play_bgm()
 	var data := TowerDialogueData.new().get_zeus_phase_transition_dialogue()
 	if data.is_empty():
 		return
@@ -807,24 +776,10 @@ func _on_zeus_phase_transition(_zeus_id: int) -> void:
 	_dialogue_box.visible = true
 	_dialogue_box.start(data)
 
-## 播放二阶段BGM（幂等：已在播放则跳过）
-func _play_bgm() -> void:
-	if _bgm_player == null or _bgm_player.stream == null:
-		return
-	if not _bgm_player.playing:
-		Soundscape.duck_boss(true)
-		_bgm_player.play()
-
-## 停止二阶段BGM
-func _stop_bgm() -> void:
-	if _bgm_player != null and _bgm_player.playing:
-		_bgm_player.stop()
-		Soundscape.duck_boss(false)
-
 ## 宙斯阶段转换对话结束 → 恢复战斗 phase + 刷新UI
 func _on_zeus_transition_dialogue_finished() -> void:
 	_dialogue_box.visible = false
-	_fade_portrait(false)
+	_keeper.fade(false)
 	_phase = _zeus_transition_prev_phase
 	# 对话已结束，恢复自动出拳（若当前处于出拳阶段）
 	GameManager.resume_auto_rps()
@@ -841,26 +796,8 @@ func _process(delta: float) -> void:
 		var local := GameManager.get_player(_my_player_index)
 		var member := CharacterRegistry.short_name(local.character) if local else "队员"
 		_reward_ui.set_subtitle("%s    ·    第 %d 层通关    ·    %d 秒后自动选择" % [member,tower_mgr.get_current_floor(),left])
-	# 光晕脉冲呼吸
-	if _glow != null and is_instance_valid(_glow) and _glow.visible:
-		_glow_timer += delta
-		var pulse := _glow_base_a + 0.04 * sin(_glow_timer * 2.0)
-		_glow.self_modulate.a = pulse
+	if _keeper.glow.visible:
+		_keeper.pulse(delta)
 
-## 对话行显示时：梅塔特隆说话→立绘淡入，其他（旁白/敌人）→淡出
 func _on_line_shown(speaker: String, _text: String, _index: int) -> void:
-	if speaker == "神官 · 梅塔特隆":
-		_fade_portrait(true)
-	else:
-		_fade_portrait(false)
-
-## 立绘淡入/淡出
-func _fade_portrait(visible_in: bool) -> void:
-	if _portrait == null or not is_instance_valid(_portrait):
-		return
-	_portrait.visible = true
-	_glow.visible = true
-	var target_a := 0.8 if visible_in else 0.0
-	_glow_base_a = 0.15 if visible_in else 0.0
-	var tw := create_tween()
-	tw.tween_property(_portrait, "self_modulate:a", target_a, 0.5).set_trans(Tween.TRANS_SINE)
+	_keeper.fade(speaker == "神官 · 梅塔特隆")

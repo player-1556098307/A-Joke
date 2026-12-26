@@ -6,6 +6,10 @@
 .claude/
 .md/
 
+# Third-party reference audio (local only)
+voice_refs/wav/
+voice_refs/mp3/
+
 # Agent intermediate artifacts
 .temp/
 .zcode/

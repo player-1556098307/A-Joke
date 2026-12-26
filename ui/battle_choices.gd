@@ -4,6 +4,31 @@ extends RefCounted
 
 const S = preload("res://ui/sky_theme.gd")
 
+static func prompt(panel: PanelContainer, owner: PlayerState, key: String, title: String, hint: String, gap := 9) -> VBoxContainer:
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation",gap)
+	panel.add_child(body)
+	header(body,owner,key,title,hint)
+	return body
+
+# 普通按钮的样式与尺寸由 GameUI._center_overlay 统一应用。
+static func answer(parent: Control, caption: String, submit: Callable) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.pressed.connect(submit)
+	parent.add_child(button)
+	return button
+
+static func confirm(parent: Control, accept: String, decline: String, submit: Callable, horizontal := false) -> void:
+	if horizontal:
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation",20)
+		parent.add_child(row)
+		parent = row
+	answer(parent,accept,submit.bind(true))
+	answer(parent,decline,submit.bind(false))
+
 static func header(parent: Control, owner: PlayerState, key: String, title: String, hint: String) -> void:
 	var row := HBoxContainer.new()
 	row.custom_minimum_size.x = 394
@@ -18,9 +43,8 @@ static func header(parent: Control, owner: PlayerState, key: String, title: Stri
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_child(body)
-	for line in [S.label(body,title,20,S.GOLD,720), S.label(body,hint,14,S.IVORY)]:
-		line.clip_text = false
-		line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	S.wrapped_label(body,title,20,S.GOLD,720)
+	S.wrapped_label(body,hint,14,S.IVORY)
 	S.rule(parent)
 
 class Target extends Button:

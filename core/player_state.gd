@@ -374,41 +374,27 @@ func reset_round_data() -> void:
 	if untargetable_turns > 0:
 		untargetable_turns -= 1
 
-## 返回角色固有技能 + 运行时解锁技能的合并列表
-## 过滤掉：1.被禁用的技能 2.已使用的限定技 3.招架（END_PHASE主动技能）4.被动技 5.已失去的技能
+# 固有和解锁技能共用行动筛选，仅固有的普攻豁免封技、圣剑锻造需要巡礼解锁。
+func _append_actions(result: Array[SkillData], skills: Array[SkillData], innate: bool) -> void:
+	for skill in skills:
+		if skill.is_passive or skill.is_end_phase_only() or skill.skill_name in lost_skills:
+			continue
+		if skill.is_limited and skill.skill_name in limited_skills_used:
+			continue
+		var label := skill.rule_name()
+		if label == "宇智波的荣耀":
+			continue
+		if innate and label == "圣剑锻造" and not sword_forge_unlocked:
+			continue
+		if skill_disabled_turns <= 0 or (innate and label == "普攻"):
+			result.append(skill)
+
+## 返回顺序决定原生、AI 和联机提交的技能下标。
 func get_all_skills() -> Array[SkillData]:
 	var all: Array[SkillData] = []
-	for skill in character.skills:
-		if skill_disabled_turns > 0 and skill.rule_name() != "普攻":
-			continue  # 失去技能时仅保留普攻
-		if skill.is_limited and skill.skill_name in limited_skills_used:
-			continue  # 限定技已使用过
-		if skill.is_end_phase_only():
-			continue  # 招架仅END_PHASE阶段触发
-		if skill.is_passive:
-			continue  # 被动技/锁定技不在操作阶段显示
-		if skill.skill_name in lost_skills:
-			continue  # 已永久失去的技能
-		if skill.rule_name() == "宇智波的荣耀":
-			continue  # 荣耀：仅准备阶段触发，不进入常规技能列表
-		# 圣剑锻造：巡礼升级后才可用，未解锁时不显示
-		if skill.rule_name() == "圣剑锻造" and not sword_forge_unlocked:
-			continue
-		all.append(skill)
-	for skill in unlocked_skills:
-		if skill_disabled_turns > 0:
-			continue  # 失去技能时解锁技能也被禁用
-		if skill.is_limited and skill.skill_name in limited_skills_used:
-			continue
-		if skill.is_end_phase_only():
-			continue
-		if skill.is_passive:
-			continue
-		if skill.skill_name in lost_skills:
-			continue
-		if skill.rule_name() == "宇智波的荣耀":
-			continue  # 荣耀：仅准备阶段触发，不进入常规技能列表
-		all.append(skill)
+	_append_actions(all,character.skills,true)
+	if skill_disabled_turns <= 0:
+		_append_actions(all,unlocked_skills,false)
 	# 飞雷神拔除：任何被飞雷神标记的玩家都可消耗行动权拔除标记
 	# 波风水门自身不会标记自己，且水门的技能列表已含该技能（UI 过滤逻辑会跳过重复）
 	if ftg_marked_by.size() > 0 and not _has_skill(all, "飞雷神拔除"):

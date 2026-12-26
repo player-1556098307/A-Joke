@@ -52,6 +52,11 @@ const LABELS := {"genjutsu":"幻术","Around Caliburn":"圣盾加护","伪·螺�
 static func short_name(skill: SkillData) -> String:
 	return LABELS.get(skill.skill_name,skill.skill_name)
 
+static func reach(skill: SkillData, prefix := "") -> String:
+	if skill.max_range >= 999: return "全场"
+	var distance := str(skill.max_range) if skill.min_range==skill.max_range else "%d–%d" % [skill.min_range,skill.max_range]
+	return prefix+distance
+
 static func description(actor: PlayerState, skill: SkillData) -> String:
 	var bonus := actor.damage_bonus_basic
 	if bonus > 0:
