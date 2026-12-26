@@ -45,6 +45,7 @@ for(const [shield,visible] of [[-1,3],[1,2]]){
   check((badges.match(/<i /g)||[]).length===visible && badges.includes(`<small>+${4-visible}</small>`),'overflow accounts for shield digits and every hidden status')
 }
 check(run('sigils({shield:32}).includes("<b>32</b>") && !sigils({shield:-1}).includes("<b>")'),'shield stacks and invulnerability stay distinct')
+check(run('flags({glory_charge:2,energy:0}).includes("荣耀 · 2/4") && flags({glory_charge:4,glory_unlocked:true}).includes("荣耀 · 已解锁")'),'glory progress is independent of energy')
 check(run('meter({hp:15.75,max_hp:16}).includes("15.75/16")'),'fractional health keeps its denominator')
 check(run('flags({delayed_dmg:[{damage:2,trigger_in:1,attacker_id:0},{damage:1,trigger_in:2}]},true).includes("来源未知")'),'delayed damage preserves missing origin')
 check(run('!sigils({ftg_marks:3}) && !!sigils({ftg_marked_by:[1]})'),'inventory and hostile marks use separate positions')

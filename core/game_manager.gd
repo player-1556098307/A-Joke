@@ -875,7 +875,7 @@ func _waiting_for_preparation(pid: int, move: String) -> bool:
 ## 准备阶段轮询和实际夺权共用资格判断，麻痹期间保留荣耀和气。
 func _available_glory(player: PlayerState) -> SkillData:
 	if player.paralyze_turns > 0 or player.player_id == _sole_winner_id \
-	or not player.glory_unlocked or player.glory_used_this_round or player.energy < 4:
+	or not player.glory_unlocked or player.glory_used_this_round:
 		return null
 	return _get_skill_by_name(player, "宇智波的荣耀")
 
@@ -1191,8 +1191,10 @@ func _apply_charge(winner: PlayerState) -> void:
 		gain += winner.charge_bonus
 		var before := winner.energy
 		winner.add_energy(gain)
+		var gathered := winner.energy - before
+		_process_glory_unlock(winner, gathered)
 		player_charged.emit(_sole_winner_id, winner.energy)
-		energy_gathered.emit(winner.player_id, winner.energy-before)
+		energy_gathered.emit(winner.player_id, gathered)
 	else:
 		# 宙斯被击飞或无可用行动时，聚气代表放弃本轮剩余行动。
 		winner.action_points = 0
@@ -1202,8 +1204,6 @@ func _apply_charge(winner: PlayerState) -> void:
 		cs.charge_count += 1
 	# 八门遁甲：聚气后自动开门
 	_process_gate_open(winner)
-	# 泉奈·荣耀解锁：聚气达到4时自动解锁（消耗4气；使用后需再次聚气4解锁）
-	_process_glory_unlock(winner)
 	# ── 宙斯·神怒：其他玩家聚气时宙斯+1气（宙斯自己不聚气）──
 	if not _is_zeus(winner):
 		_process_zeus_divine_wrath(winner.player_id, true, false)
@@ -1733,25 +1733,13 @@ func _process_gate_open(player: PlayerState) -> void:
 
 
 ## ── 宇智波泉奈：荣耀解锁 ─────────────────────────────────────────────────────
-## 泉奈聚气达到4气时自动解锁荣耀（解锁不消耗气，解锁后需持有4气才能释放）
-## 释放荣耀时消耗4气并清空解锁状态；需再次聚气4气重新解锁
-func _process_glory_unlock(player: PlayerState) -> void:
-	if player == null or not player.is_alive:
+func _process_glory_unlock(player: PlayerState, gathered: int) -> void:
+	if gathered <= 0 or player.glory_unlocked or CharacterRegistry.id_for(player.character) != "izuna":
 		return
-	# 泉奈专属被动：只有角色技能包含"宇智波的荣耀"才处理
-	if not _has_glory_skill(player):
-		return
-	# 已解锁则无需重复解锁
+	player.glory_charge = mini(PlayerState.GLORY_REQUIRED, player.glory_charge + gathered)
 	if player.glory_unlocked:
-		return
-	# 达到4气：解锁荣耀（不消耗气）
-	if player.energy >= 4:
-		player.glory_unlocked = true
 		glory_unlocked_changed.emit(player.player_id, true)
 		skill_unlocked.emit(player.player_id, "宇智波的荣耀")
-
-func _has_glory_skill(player: PlayerState) -> bool:
-	return player != null and CharacterRegistry.id_for(player.character) == "izuna"
 
 ## 荣耀夺取核心：在目标（回合主）的准备阶段触发
 ## 效果：目标本回合失去所有技能（即使其自身有无敌也生效，无敌不免疫封技）+ 对目标造成2点伤害
@@ -1761,9 +1749,8 @@ func _apply_glory_takeover(caster: PlayerState, target: PlayerState) -> void:
 		return
 	if _available_glory(caster) == null:
 		return
-	# 荣耀消耗与解锁状态复位：使用后荣耀不再解锁（需重新聚气4解锁）
-	caster.energy = max(0, caster.energy - 4)
-	caster.glory_unlocked = false
+	# 发动只重置荣耀进度，保留当前气量。
+	caster.glory_charge = 0
 	glory_unlocked_changed.emit(caster.player_id, false)
 	# 消耗荣耀：标记本回合已使用（防同一回合重复触发）
 	caster.glory_used_this_round = true

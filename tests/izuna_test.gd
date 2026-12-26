@@ -48,7 +48,7 @@ func _ready() -> void:
 	_assert(stance != null and stance.effects[0].value == 1.5, "2f: 宇智波流突进1.5伤")
 	_assert(stance != null and stance.effects[1].effect_type == SkillEffect.EffectType.UCHIHA_STANCE, "2g: 宇智波流含UCHIHA_STANCE(%d)效果（实际=%d）" % [SkillEffect.EffectType.UCHIHA_STANCE, stance.effects[1].effect_type if stance else -1])
 
-	_assert(glory != null and glory.energy_cost == 4, "2h: 荣耀耗气4（实际=%s）" % str(glory.energy_cost if glory else -1))
+	_assert(glory != null and glory.energy_cost == 0, "2h: 荣耀不耗气（实际=%s）" % str(glory.energy_cost if glory else -1))
 	_assert(glory != null and glory.is_passive, "2i: 荣耀为被动技")
 	_assert(glory != null and glory.effects[0].effect_type == SkillEffect.EffectType.GLORY_TAKEOVER, "2j: 荣耀效果=GLORY_TAKEOVER")
 
@@ -64,13 +64,24 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var izuna: PlayerState = gm.get_player(0)
 
-	izuna.energy = 3
-	gm.call("_process_glory_unlock", izuna)
-	_assert(not izuna.glory_unlocked, "3a: 3气不解锁荣耀")
 	izuna.energy = 4
-	gm.call("_process_glory_unlock", izuna)
-	_assert(izuna.glory_unlocked, "3b: 4气自动解锁荣耀")
-	_assert(izuna.energy == 4, "3c: 解锁不消耗气（仍4气）")
+	izuna.charge_bonus = 2
+	gm._sole_winner_id = 0
+	gm._apply_charge(izuna)
+	_assert(izuna.energy == 7 and izuna.glory_charge == 3 and not izuna.glory_unlocked, "3a: 初始气不计进度，聚气加成计入进度")
+	var saved := izuna.capture_backtrack_snapshot()
+	var replay := PlayerStateSnapshot.from_player(izuna)
+	var frame := NetworkProtocol.serialize_player_state(izuna)
+	gm._apply_charge(izuna)
+	_assert(izuna.energy == 10 and izuna.glory_unlocked, "3b: 超过4点解锁，不扣气")
+	gm._apply_charge(izuna)
+	_assert(izuna.glory_charge == 4, "3c: 已解锁时继续聚气不叠加荣耀")
+	izuna.restore_from_backtrack_snapshot(saved)
+	_assert(izuna.glory_charge == 3 and not izuna.glory_unlocked, "3d: 回溯还原聚气进度")
+	_assert(PlayerStateSnapshot.from_dict(replay.to_dict()).glory_charge == 3, "3e: 战报保留聚气进度")
+	izuna.glory_charge = 0
+	ClientStateSync.apply_full_sync([frame],{0:izuna})
+	_assert(izuna.glory_charge == 3 and not izuna.glory_unlocked, "3f: 联机同步还原独立进度")
 
 	# ═════════ 测试4：荣耀触发（他人回合）+ 行动权转移 ═══════════
 	# 重新 setup，避免上一场 HP 残留
@@ -86,7 +97,7 @@ func _ready() -> void:
 	var nar := gm.get_player(1)
 	var sas := gm.get_player(2)
 	iz.energy = 4
-	gm.call("_process_glory_unlock", iz)
+	iz.glory_charge = 4
 
 	var glory_sigs: Array = []
 	gm.glory_takeover.connect(func(c, t, d, a, cb): glory_sigs.append([c, t, d]))
@@ -106,8 +117,8 @@ func _ready() -> void:
 	_assert(gm.get("_sole_winner_id") == 0, "4a: 荣耀夺取后回合主=泉奈（实际=%d）" % gm.get("_sole_winner_id"))
 	_assert(nar.hp == nar_hp_before - 2, "4b: 荣耀对鸣人造成2伤（HP %d→%d）" % [nar_hp_before, nar.hp])
 	_assert(nar.skill_disabled_turns >= 1, "4c: 鸣人本回合失去技能（skill_disabled=%d）" % nar.skill_disabled_turns)
-	_assert(iz.energy == 0, "4d: 荣耀消耗4气（4→0，实际=%d）" % iz.energy)
-	_assert(not iz.glory_unlocked, "4e: 使用后解锁状态清空")
+	_assert(iz.energy == 4, "4d: 荣耀发动后仍有4气（实际=%d）" % iz.energy)
+	_assert(not iz.glory_unlocked and iz.glory_charge == 0, "4e: 使用后进度清零")
 	_assert(iz.glory_used_this_round, "4f: 本回合荣耀已使用标记")
 	_assert(glory_sigs.size() >= 1, "4g: glory_takeover信号已发射（实际=%d）" % glory_sigs.size())
 	_assert(gm.get("_current_phase") == GameManager.GamePhase.ACTION_INPUT, "4h: 荣耀后进入行动阶段（行动权=泉奈，实际=%d）" % gm.get("_current_phase"))
@@ -123,8 +134,9 @@ func _ready() -> void:
 	_assert(nar_stats != null and nar_stats.total_damage_taken >= 2.0, "4k: 荣耀伤害计入鸣人承受伤害统计（实际=%.1f）" % (nar_stats.total_damage_taken if nar_stats else -1))
 
 	# ═════════ 测试5：荣耀重新解锁 + 二次触发 ═══════════════════
-	# 泉奈 1 气（上回合聚+1）。每轮泉胜聚气，3 轮后到 4 气 → 重新解锁
+	_assert(iz.energy == 5 and iz.glory_charge == 1, "5: 夺权后聚气只计入新获得的1点")
 	for i in range(3):
+		_assert(not iz.glory_unlocked, "5-%d: 新进度不足4点，即使持有足够的气也不解锁" % [i + 1])
 		# 泉必胜：泉=ROCK, 鸣=SCISSORS, 佐=SCISSORS → ROCK 胜（泉）
 		iz.current_gesture = PlayerState.Gesture.ROCK
 		nar.current_gesture = PlayerState.Gesture.SCISSORS
@@ -132,8 +144,8 @@ func _ready() -> void:
 		gm.call("_resolve_round")
 		_assert(gm.get("_sole_winner_id") == 0, "5-%d: 泉奈回合主（实际=%d）" % [i + 1, gm.get("_sole_winner_id")])
 		gm.submit_action(0, PlayerState.ActionType.CHARGE, -1, -1)
-	_assert(iz.energy == 4, "5a: 聚气后4气（实际=%d）" % iz.energy)
-	_assert(iz.glory_unlocked, "5b: 再次达到4气重新解锁荣耀")
+	_assert(iz.energy == 8, "5a: 再聚4点后持有8气（实际=%d）" % iz.energy)
+	_assert(iz.glory_unlocked, "5b: 重新累计4点解锁荣耀")
 
 	# 再次触发：鸣人回合 → 泉奈荣耀夺取
 	iz.current_gesture = PlayerState.Gesture.SCISSORS
@@ -141,13 +153,13 @@ func _ready() -> void:
 	sas.current_gesture = PlayerState.Gesture.SCISSORS
 	gm.call("_resolve_round")
 	_assert(gm.get("_sole_winner_id") == 0, "5c: 二次荣耀夺取回合权（实际=%d）" % gm.get("_sole_winner_id"))
-	_assert(iz.energy == 0, "5d: 二次荣耀消耗4气（实际=%d）" % iz.energy)
+	_assert(iz.energy == 8 and iz.glory_charge == 0, "5d: 二次荣耀仍不耗气，进度再次清零")
 	gm.submit_action(0, PlayerState.ActionType.CHARGE, -1, -1)
 
 	# ═════════ 测试6：荣耀不会在自己回合触发 ═══════════════════
 	# 泉奈聚到4气解锁 → 自己回合获胜 → 不应触发荣耀（直接进入行动阶段）
 	iz.energy = 4
-	gm.call("_process_glory_unlock", iz)
+	iz.glory_charge = 4
 	iz.current_gesture = PlayerState.Gesture.ROCK
 	nar.current_gesture = PlayerState.Gesture.SCISSORS
 	sas.current_gesture = PlayerState.Gesture.SCISSORS

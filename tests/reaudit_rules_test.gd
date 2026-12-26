@@ -37,6 +37,7 @@ func test_fatal_hits() -> void:
 	check(p(1).last_hit_by_id == 2 and gm._koto_pending.is_empty() and not p(1).is_alive,"反击致死不沿用止水的旧命中")
 	await start(["izuna","naruto","shisui"])
 	p(0).energy = 3
+	p(0).glory_charge = 3
 	p(1).hp = 3
 	p(2).energy = 1
 	p(2).has_kotoamatsukami_skill = true

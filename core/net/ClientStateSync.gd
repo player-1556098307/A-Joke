@@ -275,6 +275,7 @@ static func apply_full_sync(players: Array, session_players: Dictionary = _nativ
 		gm.damage_double_next = ps_data.get("double", false)
 		gm.sword_forge_unlocked = ps_data.get("forge_unlocked", false)
 		gm.pilgrimage_count = ps_data.get("pilgrimage", 0)
+		gm.glory_charge = ps_data.get("glory_charge", PlayerState.GLORY_REQUIRED if ps_data.get("glory_unlocked",false) else 0)
 		gm.night_curtain_active = ps_data.get("night", false)
 		gm.untargetable_turns = ps_data.get("untargetable", 0)
 		gm.max_hp_bonus = ps_data.get("max_hp", gm.character.max_hp) - gm.character.max_hp

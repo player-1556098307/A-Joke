@@ -101,7 +101,7 @@ func _counter(t: PlayerState) -> void:
 			"mightgai":
 				if t.gate_count>=6 and not t.burning: value += 1.6
 			"izuna":
-				if t.energy>=3: value += 1.2
+				if t.glory_charge>=PlayerState.GLORY_REQUIRED-1: value += 1.2
 			"minato":
 				if t.energy>=4 or t.player_id in actor.ftg_marked_by: value += 1.2
 			"emiya":
@@ -348,10 +348,11 @@ func _emiya() -> void:
 		bias[actor.projected_skill.rule_name()] = .55
 
 func _izuna() -> void:
-	if not actor.glory_unlocked and not endgame and not (team and enemies.size()==1) and (not advanced or melee or actor.energy==3):
-		_save(4,4.0)
-	else:
-		_save(2,2.2)
+	_save(2,2.2)
+	if safe and not actor.glory_unlocked and not endgame and not (team and enemies.size()==1):
+		var next_charge := actor.glory_charge+1+actor.clone_count+actor.charge_bonus
+		if next_charge>=PlayerState.GLORY_REQUIRED or ((not advanced or melee) and actor.energy<2):
+			charge = maxf(charge,4.0)
 	if actor.hp<=actor.get_max_hp()*.5 or (advanced and lethal) or tower:
 		bias["宇智波流"] = 2.4
 	elif opening or focus.counter_stance or rival=="shisui_new" or advanced:

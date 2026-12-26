@@ -218,14 +218,14 @@ func test_other_sources() -> void:
 	await begin(["izuna","naruto"])
 	var owner := gm.get_player(0)
 	owner.energy = 4
-	owner.glory_unlocked = true
+	owner.glory_charge = 4
 	gm.get_player(1).shield = 1
 	win(1)
 	gm.submit_glory_decision(0,true)
 	trace("glory")
 	check(events == [["glory",1.0,0.0,1.0]],"荣耀信号发出前记录进攻和抵挡")
 	var book := gm._match_record.player_stats
-	check(book[0].total_damage_dealt == 1 and book[1].total_damage_blocked == 1 and owner.energy == 0,"荣耀记扣气和吸收")
+	check(book[0].total_damage_dealt == 1 and book[1].total_damage_blocked == 1 and owner.energy == 4,"荣耀不扣气，正常记录伤害与吸收")
 	await begin(["naruto","mightgai"])
 	var gai := gm.get_player(1)
 	gai.hp = 2

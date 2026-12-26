@@ -29,7 +29,9 @@ var max_energy: int = 999          ## 气上限
 var stomp_active: int = 0          ## 跺脚激活回合数
 var force_win_next_round: bool = false ## 下回合强制判胜
 ## ── 泉奈专属快照字段 ──
-var glory_unlocked: bool = false    ## 荣耀是否已解锁
+var glory_charge: int = 0
+var glory_unlocked: bool:
+	get: return glory_charge >= PlayerState.GLORY_REQUIRED
 var untargetable_turns: int = 0    ## 无法选择剩余回合数
 
 static func from_player(player: PlayerState) -> PlayerStateSnapshot:
@@ -57,7 +59,7 @@ static func from_player(player: PlayerState) -> PlayerStateSnapshot:
 	ss.max_energy = player.max_energy
 	ss.stomp_active = player.stomp_active
 	ss.force_win_next_round = player.force_win_next_round
-	ss.glory_unlocked = player.glory_unlocked
+	ss.glory_charge = player.glory_charge
 	ss.untargetable_turns = player.untargetable_turns
 	return ss
 
@@ -86,7 +88,7 @@ static func from_dict(sd: Dictionary) -> PlayerStateSnapshot:
 	ss.max_energy = sd.get("max_energy",999)
 	ss.stomp_active = sd.get("stomp_active",0)
 	ss.force_win_next_round = bool(sd.get("force_win_next_round",false))
-	ss.glory_unlocked = bool(sd.get("glory_unlocked",false))
+	ss.glory_charge = sd.get("glory_charge", PlayerState.GLORY_REQUIRED if sd.get("glory_unlocked",false) else 0)
 	ss.untargetable_turns = sd.get("untargetable_turns",0)
 	return ss
 
@@ -116,6 +118,7 @@ func to_dict() -> Dictionary:
 		"max_energy": max_energy,
 		"stomp_active": stomp_active,
 		"force_win_next_round": 1 if force_win_next_round else 0,
+		"glory_charge": glory_charge,
 		"glory_unlocked": 1 if glory_unlocked else 0,
 		"untargetable_turns": untargetable_turns,
 	}

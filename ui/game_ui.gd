@@ -155,7 +155,6 @@ func _ready() -> void:
 	GameManager.projected_skill_gained.connect(_on_projected_skill_gained)
 	GameManager.projected_skill_lost.connect(_on_projected_skill_lost)
 	# ── 宇智波泉奈专属信号 ──
-	GameManager.glory_unlocked_changed.connect(_on_glory_unlocked_changed)
 	GameManager.glory_takeover.connect(_on_glory_takeover)
 	GameManager.glory_required.connect(_on_glory_required)
 	GameManager.kotoamatsukami_required.connect(_on_takeover_required)
@@ -1797,24 +1796,21 @@ func _on_clone_destroyed(player_id: int) -> void:
 
 func _on_skill_unlocked(player_id: int, skill_name: String) -> void:
 	if player_id == _human_player_id: SFXManager.play("charged")
+	if skill_name == "宇智波的荣耀":
+		_log_status(player_id,"🏮 %s的【宇智波的荣耀】已解锁！可在其他玩家回合的准备阶段发动，不消耗气。" % _player_name(player_id),LT_WIN)
+		return
 	_log_status(player_id,"✦ %s 永久解锁技能【%s】" % [_player_name(player_id),skill_name], LT_WIN)
 
 func _on_bell_gained(player_id: int, bell_count: int) -> void:
 	_log_status(player_id,"🔔 %s 获得一个钟（共%d个）" % [_player_name(player_id),bell_count], LT_WIN)
 
 # ── 宇智波泉奈专属日志处理 ──
-func _on_glory_unlocked_changed(player_id: int, unlocked: bool) -> void:
-	if unlocked:
-		_log_status(player_id,"🏮 %s 的【宇智波的荣耀】已解锁！持有4气时可在他人回合夺取行动权" % _player_name(player_id),LT_WIN)
-	else:
-		_log_status(player_id,"🏮 %s 的【宇智波的荣耀】已消耗，需重新聚满4气解锁" % _player_name(player_id))
-
 func _on_glory_takeover(caster_id: int, target_id: int, damage: float, absorbed: float, clone_broken: bool) -> void:
 	var caster := GameManager.get_player(caster_id)
 	var target := GameManager.get_player(target_id)
 	var c_name := caster.player_name if caster else str(caster_id)
 	var t_name := target.player_name if target else str(target_id)
-	_append_log("🏮 %s 触发【宇智波的荣耀】！%s 本回合失去所有技能并受到 %d 伤，本回合行动权归 %s！" % [c_name, t_name, int(damage), c_name], LT_WIN, caster_id)
+	_append_log("🏮 %s 发动【宇智波的荣耀】并夺取行动权！%s 本回合失去所有技能并受到 %d 伤。荣耀需重新累计聚气 4 点。" % [c_name, t_name, int(damage)], LT_WIN, caster_id)
 	_refresh_player_card(caster_id)
 	if target:
 		_refresh_player_card(target_id)
@@ -1826,7 +1822,7 @@ func _on_glory_required(player_id: int, target_id: int) -> void:
 		return
 	_glory_decision_dialog = _replace_dialog(_glory_decision_dialog)
 	var vbox := BattleChoices.prompt(_glory_decision_dialog,GameManager.get_player(player_id),"宇智波的荣耀","宇智波的荣耀",
-		"消耗 4 气，夺取 %s 的本回合行动权并造成 2 点伤害。" % GameManager.get_player(target_id).character.character_name)
+		"夺取%s的本回合行动权，使其本回合失去所有技能并受到 2 点伤害。发动不耗气，之后需重新累计聚气 4 点。" % GameManager.get_player(target_id).character.character_name)
 	var choose := func(use: bool):
 		if net_client:
 			net_client.submit_glory_decision(use)
@@ -1835,7 +1831,7 @@ func _on_glory_required(player_id: int, target_id: int) -> void:
 		if _glory_decision_dialog:
 			_glory_decision_dialog.queue_free()
 			_glory_decision_dialog = null
-	BattleChoices.confirm(vbox,"释放荣耀","跳过",choose,true)
+	BattleChoices.confirm(vbox,"释放荣耀","保留荣耀",choose,true)
 	_center_overlay(_glory_decision_dialog)
 
 func _on_uchiha_stance_entered(player_id: int) -> void:

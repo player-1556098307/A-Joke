@@ -50,11 +50,25 @@ func test_counter() -> void:
 	check(seals.is_empty() and defender.energy == 1 and not defender.counter_stance, "螺旋的封技不能抢先阻止招架")
 
 func test_glory() -> void:
+	await start(["izuna","naruto","sasuke"])
+	var actor := gm.get_player(0)
+	for target in [1,2]:
+		for i in 2:
+			win(0)
+			gm.submit_action(0,Action.CHARGE,-1,-1)
+		check(actor.glory_unlocked == (target == 2), "累计聚气4点解锁，途中耗气不影响进度")
+		win(0)
+		cast(0,"火遁·豪火球",target)
+	check(actor.energy == 0 and actor.glory_unlocked, "解锁后耗尽气仍保留荣耀")
+	win(1)
+	check(turns.submit(0,turns.ticket,"glory",[true]) and gm._sole_winner_id == 0 and actor.energy == 0,
+		"零气也能发动荣耀夺权")
 	for automated in [false,true]:
 		await start(["sasuke","naruto","izuna"])
 		var izuna := gm.get_player(2)
-		izuna.energy = 4
-		gm._process_glory_unlock(izuna)
+		for i in 4:
+			win(2)
+			gm.submit_action(2,Action.CHARGE,-1,-1)
 		gm.get_player(0).energy = 2
 		win(0)
 		check(turns.submit(2,turns.ticket,"glory",[false]), "泉奈先保留荣耀")
@@ -69,8 +83,10 @@ func test_glory() -> void:
 		gm.submit_action(1,Action.CHARGE,-1,-1)
 		izuna.is_ai_controlled = false
 		win(1)
-		check(turns.submit(2,turns.ticket,"glory",[true]) and izuna.energy == 0 and gm._sole_winner_id == 2,
-			"麻痹解除后仍可消耗四气夺权")
+		check(turns.submit(2,turns.ticket,"glory",[true]) and izuna.energy == 4 and gm._sole_winner_id == 2,
+			"麻痹解除后可免费夺权")
+		cast(2,"火遁·豪火球",1)
+		check(izuna.energy == 2 and not izuna.glory_unlocked, "夺权后可用保留的气继续施放豪火球")
 
 func test_copy() -> void:
 	await start(["emiya","caster","oberon"])

@@ -120,7 +120,7 @@ func _threat(enemy: PlayerState) -> float:
 				incoming[enemy] = worst
 	if enemy.night_curtain_active:
 		peak = 0
-	if enemy.glory_unlocked and enemy.energy>=4:
+	if enemy.glory_unlocked:
 		peak += 2
 	if enemy.force_win_next_round:
 		peak += 3

@@ -108,8 +108,11 @@ var binding_field_force_win: bool = false
 var binding_field_skills: Array[SkillData] = []
 
 ## ── 宇智波泉奈专属字段 ─────────────────────────────────────────────
-## 荣耀已解锁标记（聚4个气自动解锁，使用后清空需重新聚气解锁）
-var glory_unlocked: bool = false
+## 只累计聚气行动实际获得的气，解锁后不叠加，发动后归零。
+const GLORY_REQUIRED := 4
+var glory_charge: int = 0
+var glory_unlocked: bool:
+	get: return glory_charge >= GLORY_REQUIRED
 ## 无法选择剩余回合数（>0时其他玩家任何技能无法指定该玩家为目标）
 var untargetable_turns: int = 0
 ## 荣耀是否已在本回合使用过（每回合至多一次，准备阶段结算）
@@ -266,7 +269,7 @@ const TAKEOVER_FIELDS := [
 	"delayed_damages", "binding_field_turns", "binding_field_targets", "binding_field_skills",
 	"projected_skill", "projected_used_this_round", "nine_tails_stage", "nine_tails_release_round",
 	"nine_tails_invincible", "gate_count", "burning", "berserker", "consecutive_rounds",
-	"stomp_active", "force_win_next_round", "max_energy", "can_crit_next", "glory_unlocked",
+	"stomp_active", "force_win_next_round", "max_energy", "can_crit_next", "glory_charge",
 	"susanoo_spiral_unlocked", "has_kotoamatsukami_skill", "night_curtain_active",
 	"damage_double_next", "immune_next_attack", "pilgrimage_count", "sword_forge_unlocked",
 	"ftg_marked_by", "last_hit_by_id", "phantom_count", "binding_field_force_win", "glory_used_this_round",

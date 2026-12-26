@@ -125,12 +125,16 @@ async function skillRules() {
   const glory = await duel('izuna','sasuke')
   await glory.play(1)
   await glory.play(1)
-  for (let i=0;i<4;i++) await glory.play(0)
+  for (let i=0;i<4;i++) {
+    if (i===2) await glory.play(0,{skill:'普攻'})
+    const state = (await glory.play(0)).players[0]
+    assert.equal(state.glory_charge,i)
+  }
   await glory.play(1,{skill:'千鸟',glory:false})
   const locked = (await glory.play(1)).players[0]
-  assert.deepEqual([locked.energy,locked.paralyze],[4,1])
+  assert.deepEqual([locked.energy,locked.paralyze,locked.glory_unlocked],[3,1,true])
   const taken = await glory.play(1,{glory:true})
-  assert.deepEqual([taken.winner_id,taken.players[0].energy,taken.players[1].hp],[0,0,4])
+  assert.deepEqual([taken.winner_id,taken.players[0].energy,taken.players[0].glory_charge,taken.players[1].hp],[0,3,0,3])
   glory.close()
   console.log('Web glory OK')
 

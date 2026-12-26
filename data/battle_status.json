@@ -29,7 +29,7 @@
     {"field":"immortal_medal","web":"immortal_medal","icon":16,"tone":"gold","label":"免死金牌","value":"flag","effect":"抵消一次致命伤害，用后消失。"},
     {"field":"niepan_active","web":"niepan_active","icon":17,"tone":"red","label":"涅槃","value":"flag","effect":"死亡时以一半生命复活，只触发一次。"},
     {"field":"bati_active","web":"bati_active","icon":18,"tone":"jade","label":"霸体","value":"flag","effect":"免疫麻痹、击飞、封技等控制效果。"},
-    {"field":"glory_unlocked","web":"glory_unlocked","icon":25,"tone":"gold","label":"荣耀","value":"flag","effect":"准备阶段可使用荣耀，消耗后需重新解锁。"},
+    {"field":"glory_charge","web":"glory_charge","icon":25,"tone":"gold","label":"荣耀","value":"glory","effect":"累计聚气 4 点解锁，中途耗气不影响进度。可在其他玩家回合的准备阶段发动，不消耗气，发动后进度归零。"},
     {"field":"berserker","web":"berserker","icon":26,"tone":"red","label":"狂战士","value":"flag","effect":"本回合受过伤时，回合末额外失去 1 生命。"},
     {"field":"stomp_active","web":"stomp_active","icon":19,"tone":"gold","label":"跺脚","value":"turns","effect":"受击时获得气，触发下回合判胜。"},
     {"field":"fury_marks","web":"fury_marks","icon":27,"tone":"red","label":"怒","value":"count","effect":"普攻附加等同层数的真实伤害并清空怒。"}

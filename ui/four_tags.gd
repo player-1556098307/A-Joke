@@ -164,6 +164,9 @@ static func badges_for(p:PlayerState) -> Array:
 			"count":
 				n=int(raw)
 				title+=" ×%d"%n
+			"glory":
+				n=int(raw)
+				title+=" · 已解锁" if p.glory_unlocked else " · %d/%d"%[n,PlayerState.GLORY_REQUIRED]
 			"phase":
 				n=int(raw)
 				title+=" · 第 %d 阶段"%n

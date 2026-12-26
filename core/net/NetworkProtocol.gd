@@ -93,7 +93,7 @@ static func compute_state_hash(players: Array[PlayerState]) -> int:
 
 # 快照与接收端共用公开特性表，精简帧缺失的特性恢复为新玩家的初值。
 const TRAITS := {
-	"uchiha_stance":false, "glory_unlocked":false, "glory_used_this_round":false,
+	"uchiha_stance":false, "glory_used_this_round":false,
 	"takeover_active":false, "kotoamatsukami_used":false, "has_kotoamatsukami_skill":false,
 	"susanoo_spiral_unlocked":false, "can_crit_next":false, "crit_checked_this_round":false,
 	"dealt_damage_this_round":false, "took_damage_this_round":false,
@@ -125,6 +125,8 @@ static func serialize_player_state(p: PlayerState) -> Dictionary:
 		"double": p.damage_double_next,
 		"pilgrimage": p.pilgrimage_count,
 		"forge_unlocked": p.sword_forge_unlocked,
+		"glory_charge": p.glory_charge,
+		"glory_unlocked": p.glory_unlocked,
 		"night": p.night_curtain_active,
 		"max_hp": p.get_max_hp(),
 		"unlocked_skills": p.unlocked_skills.map(func(s: SkillData): return s.resource_path),

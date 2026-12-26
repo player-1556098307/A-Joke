@@ -337,6 +337,7 @@ function statusList(p,details=false){
         break
       case 'turns':n=v;label+=' · 剩 '+n+' 回合';break
       case 'count':n=v;label+='×'+n;break
+      case 'glory':n=v;label+=p.glory_unlocked?' · 已解锁':' · '+n+'/4';break
       case 'shield':
         if(v<0){tone='gold';label=db.singleShield.label;effect=db.singleShield.effect}
         else{n=v;label+='×'+n}
@@ -933,8 +934,8 @@ function promptChoice(d){
     title=label
     if(d.kind==='curtain')help='开启后获得 1 气，本回合伤害归零，可发动梦之终结。'
     if(d.kind==='bell')help='首次受击减伤并反击，免疫同次攻击附带的控制。纯控制不触发招架。'
-    if(d.kind==='glory')help='消耗 4 气，夺取本回合行动权并对原回合主造成 2 点伤害。'
-    list=[[yes,[true]],[d.kind==='curtain'?'保持进攻':'放弃',[false]]]
+    if(d.kind==='glory')help='夺取本回合行动权，使原回合主本回合失去所有技能并受到 2 点伤害。发动不耗气，之后需重新累计聚气 4 点。'
+    list=[[yes,[true]],[d.kind==='curtain'?'保持进攻':d.kind==='glory'?'保留荣耀':'放弃',[false]]]
   }else if(d.kind==='ftg'){
     title='飞雷神 · 拦截'
     help=(a+1)+' 号 '+esc(who(a))+' 向你发动攻击。'+(c?'可移除对方身上的飞雷神标记，免费闪避。':'')
