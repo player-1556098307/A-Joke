@@ -16,7 +16,7 @@ var _left: Panel
 var _right: Panel
 var _header := HBoxContainer.new()
 var _list := VBoxContainer.new()
-var _empty: TextureRect
+var _empty := Control.new()
 var _message: Label
 var _page_label: Label
 var _prev: Button
@@ -27,7 +27,19 @@ var _filter := 0
 var _page := 0
 
 func _ready() -> void:
-	S.backdrop(self,"res://assets/sky/atlas_land.png",Color("#485275"))
+	var scenery := S.backdrop(self,"res://assets/sky/interface/cloud_bridge.png")
+	scenery.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# 屋檐下保留昵称和状态文字的对比度，中间让出云桥。
+	var wash := GradientTexture2D.new()
+	wash.fill_to = Vector2.DOWN
+	wash.gradient = Gradient.new()
+	wash.gradient.offsets = PackedFloat32Array([0.,.21,.55,.85,1.])
+	wash.gradient.colors = PackedColorArray([Color("#07162fdb"),Color("#07162f00"),Color("#07162f00"),Color("#07162fce"),Color("#07162ff2")])
+	var shade := TextureRect.new()
+	shade.texture = wash
+	shade.mouse_filter = MOUSE_FILTER_IGNORE
+	scenery.add_child(shade)
+	shade.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(_header)
 	_header.add_theme_constant_override("separation",16)
 	var back := S.button(_header,"返回")
@@ -36,7 +48,7 @@ func _ready() -> void:
 	S.label(_header,"联机对战",22,S.IVORY,700).size_flags_horizontal = SIZE_EXPAND_FILL
 	S.label(_header,"昵称",14,S.GOLD).custom_minimum_size.x = 33
 	_nickname = S.input(_header,"玩家昵称",14)
-	_nickname.custom_minimum_size.x = 190
+	_nickname.custom_minimum_size.x = 246
 	_nickname.text = SceneManager.last_game_config.get("player_name","")
 	if _nickname.text.is_empty():
 		_nickname.text = NetworkManager._session.username if NetworkManager.is_authenticated() else "玩家%d" % randi_range(1000,9999)
@@ -89,12 +101,13 @@ func _ready() -> void:
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	S.place(tip,18,352,272,51)
 	_right = S.frame(self)
+	_right.add_theme_stylebox_override("panel",S.flat(Color("#09183224"),Color("#fff1ce42"),1,6))
 	_search = S.input(_right,"搜索房间名或房间码",40)
 	_search.text_changed.connect(func(_value):
 		_page = 0
 		_render_rooms())
 	_mode_btn = S.button(_right,"全部模式")
-	S.button_surface(_mode_btn,S.Plate.Kind.TAB,true)
+	S.button_surface(_mode_btn,S.Plate.Kind.SLOT,true)
 	_mode_btn.pressed.connect(func():
 		_filter = (_filter+1)%4
 		_mode_btn.text = "全部模式" if _filter==0 else MODES.values()[_filter-1]
@@ -102,8 +115,8 @@ func _ready() -> void:
 		_render_rooms())
 	_refresh = S.button(_right,"刷新列表")
 	_refresh.pressed.connect(_refresh_rooms)
-	_empty = S.backdrop(_right,"res://assets/sky/interface/lobby_portal.png")
-	_empty.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_empty.mouse_filter = MOUSE_FILTER_IGNORE
+	_right.add_child(_empty)
 	_message = S.label(_empty,"",17,S.IVORY,700,HORIZONTAL_ALIGNMENT_CENTER)
 	_message.add_theme_color_override("font_shadow_color",S.NIGHT)
 	_message.add_theme_constant_override("shadow_offset_y",2)
@@ -145,7 +158,7 @@ func _layout() -> void:
 	S.place(_refresh,w-118,15,102,42)
 	S.place(_list,16,70,w-32,h-132)
 	S.place(_empty,16,70,w-32,h-132)
-	S.place(_message,8,_empty.size.y*.79-19,_empty.size.x-16,38)
+	S.place(_message,8,_empty.size.y-42,_empty.size.x-16,38)
 	S.place(_prev,16,h-53,98,40)
 	S.place(_next,w-114,h-53,98,40)
 	S.place(_page_label,116,h-53,w-232,40)
@@ -182,7 +195,7 @@ func _render_rooms() -> void:
 		var row := S.button(_list,"")
 		row.custom_minimum_size.y = 49
 		row.disabled = not open
-		S.button_surface(row,S.Plate.Kind.ROW)
+		S.button_surface(row,S.Plate.Kind.SLOT)
 		var cols := HBoxContainer.new()
 		row.add_child(cols)
 		cols.set_anchors_and_offsets_preset(PRESET_FULL_RECT,PRESET_MODE_MINSIZE,6)

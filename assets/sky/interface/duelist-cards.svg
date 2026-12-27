@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="336" viewBox="0 0 240 84">
+  <defs>
+    <linearGradient id="amber" x1="0" x2=".88" y1=".98" y2=".22">
+      <stop stop-color="#921d28"/><stop offset=".56" stop-color="#cf4126"/><stop offset="1" stop-color="#ec872e"/>
+    </linearGradient>
+    <linearGradient id="celadon" x1=".13" x2=".88" y1=".95" y2=".13">
+      <stop stop-color="#12517b"/><stop offset=".53" stop-color="#138095"/><stop offset="1" stop-color="#3bb9ac"/>
+    </linearGradient>
+  </defs>
+  <g>
+    <path fill="#09172a" d="M12 4 120 2 109 83 0 84Z"/>
+    <path fill="url(#amber)" d="M13 2 120 0 109 77 1 81Z"/>
+    <path fill="#ffb342" d="M14 2 120 0 119 3 62 3 76 4 20 6 11 26ZM8 35 30 15 17 32 21 31 5 50Z"/>
+    <path fill="#ffe289" d="M12 4 13 2 79 1 21 4ZM9 30 18 8 26 8ZM95 5 109 4 104 7Z"/>
+    <path fill="#ffcc70" d="M18 58C15 39 24 19 41 12L33 18Q49 6 73 8L65 10C99 10 108 38 101 57L99 46 94 58C98 33 82 19 61 18 37 17 23 32 24 56L21 46ZM23 24 35 14 28 17Z"/>
+    <path fill="#ffe7ae" d="M27 26 Q43 2 77 10 Q49 7 27 26ZM79 10 Q102 17 105 44 L101 29 97 25ZM110 11 112 16 116 18 111 19 108 24 108 19 104 17 108 16Z"/>
+    <path fill="#982e29" d="M4 59 26 41 23 47 44 36 97 41 113 30 99 47 112 40 110 55 90 65 8 72Z"/>
+    <path fill="#ffc153" d="M5 54 22 42 13 51 28 47 8 59ZM87 51 113 35 103 44 112 41 109 46Z"/>
+  </g>
+  <g transform="translate(120 0)">
+    <path fill="#08182d" d="M12 4 120 2 109 83 0 84Z"/>
+    <path fill="url(#celadon)" d="M13 2 120 0 109 77 1 81Z"/>
+    <path fill="#63e4d0" d="M13 2 120 0 119 3 62 3 76 4 20 6 11 26ZM8 35 30 15 17 32 21 31 5 50Z"/>
+    <path fill="#c8fbec" d="M12 4 13 2 79 1 21 4ZM9 30 18 8 26 8ZM95 5 109 4 104 7Z"/>
+    <path fill="#82efdb" d="M15 51Q15 26 36 15L27 23C43 5 70 4 86 12L76 11Q101 19 104 40L101 36 104 55 98 45 98 55C92 26 80 17 59 17 39 17 21 32 21 55L18 43Z"/>
+    <path fill="#ddfff6" d="M15 44Q22 11 57 8L40 13Q22 22 15 44ZM74 10Q90 9 101 28L94 21 96 26ZM109 10 111 15 115 17 110 18 107 23 107 18 103 16 107 15Z"/>
+    <path fill="#15587c" d="M5 56 24 43 17 51 43 38 85 46 113 31 97 48 112 41 109 55 92 65 2 72Z"/>
+    <path fill="#54dcca" d="M5 54 22 42 13 51 28 47 8 59ZM87 51 113 35 103 44 112 41 109 46Z"/>
+  </g>
+</svg>

@@ -183,6 +183,7 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
       this.goal=null
       this.view=0
       this.tilt=0
+      this.clearance=0
       this.eclipse=0
       this.events=[]
       this.drift=[]
@@ -325,7 +326,11 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
     draw(w,dt){
       const gl=this.gl,u=this.u, clock=this.age
       gl.useProgram(this.program)
-      const aspect=w/540, radius=Math.max(.46,Math.min(1.1,(1.67-.15*smooth((aspect-2.25)/.69))/aspect))*12.615
+      const aspect=w/540
+      // 七八席后排离树丛更近。召唤补位时逐步靠近，减员时保持构图。
+      if(this.crowded&&this.clearance<1)this.clearance=Math.min(1,this.clearance+dt*pref.speed/.46)
+      const framing=1-.10*(1-this.tilt)*smooth(this.clearance/.9)
+      const radius=Math.max(.46,Math.min(1.1,(1.67-.15*smooth((aspect-2.25)/.69))/aspect))*12.615*framing
       const yaw=this.tilt*.105+.015*Math.sin(clock*.19),pitch=.439+.088*this.tilt
       const forward=[-Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)]
       const right=normalize(cross(forward,up)),rise=cross(right,forward)
@@ -333,7 +338,10 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
       const phase=this.day*tau
       const height=Math.cos(phase)
       const warmth=1-smooth((Math.abs(height)-.04)/.78)
-      const night=Math.max(1-smooth((height+.68)/.66),smooth((this.mask-clock)/.7))
+      const curtain=smooth((this.mask-clock)/.7), time=this.day-Math.floor(this.day)
+      const night=Math.max(1-smooth((height+.68)/.66),curtain)
+      // 与 Godot Garden.period() 同步，切换天色时不重建状态按钮。
+      this.canvas.classList.toggle('night',!this.tower&&(time>=.316&&time<.684||curtain>=.5))
       const sun=normalize(this.tower?[-4+2.1*Math.sin(clock*.125),9,-10]:
         [11*Math.sin(phase)-4,4.3+Math.abs(height)*8.4,-4.4-2*height])
       const xlight=normalize(cross(up,sun)),ylight=cross(sun,xlight)
@@ -463,8 +471,13 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
       scene=new Stage(canvas,fx,tower,rig)
     },
     exit(){scene?.stop();scene=null},
-    setStage(name){
-      if(!scene||scene.state===name)return
+    setStage(name,seats){
+      if(!scene)return
+      if(!scene.tower&&seats>=7){
+        scene.crowded=true
+        if(!scene.state)scene.clearance=1
+      }
+      if(scene.state===name)return
       const phase={sun_court:.06,dusk_court:.25,stellar_court:.5}[name]
       if(phase!=null){
         if(!scene.state)scene.day=phase

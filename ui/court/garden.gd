@@ -310,7 +310,8 @@ func _garden() -> void:
 		_tree(trunk,foliage,Vector3(10.38*side,0,5.28),side,.89,2 if side<0 else 0)
 		_tree(trunk,foliage,Vector3(12.8*side,-1.8,-9.23),side,1.19,1)
 		for i in 22:
-			var point:=Vector3(side*rng.randf_range(8.04,9.8),-.16,rng.randf_range(-6.,6.))
+			# 最内侧叶片也应避开后排角色，矮灌木从侧栏杆外沿起种。
+			var point:=Vector3(side*rng.randf_range(9.30,10.1),-.16,rng.randf_range(-6.,6.))
 			for j in 3:
 				var end:=point+Vector3(rng.randf_range(-.35,.35),rng.randf_range(.27,.82),rng.randf_range(-.3,.3))
 				_spray(foliage,end,Vector2(rng.randf_range(.85,1.91),rng.randf_range(.6,1.2)),3)

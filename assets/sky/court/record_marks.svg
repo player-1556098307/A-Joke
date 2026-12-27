@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="384" height="192" viewBox="0 0 128 64">
+  <g id="hit">
+    <path fill="#ff795e" d="M6 19 9 16 17 24 13 27 11 24 6 30 2 26 9 21ZM11 15 23 4 31 1 28 10 17 21Z"/>
+    <path fill="#ffe7c1" d="M11 15 23 4 31 1 14 18ZM6 19 9 16 16 23 13 22Z"/>
+    <path fill="#be3440" d="M15 19 31 1 28 10 17 21Z"/>
+    <path fill="#ffb553" d="M3 10 11 12 3 13ZM19 23 29 25 20 26ZM5 4 9 5 10 10Z"/>
+  </g>
+  <g id="heal" transform="translate(32 0)">
+    <path fill="#62e8cd" d="M10 4 16 1 22 4 20 12 28 10 31 16 27 22 20 20 22 28 16 31 10 27 12 20 4 22 1 16 5 10 12 12Z"/>
+    <path fill="#229e93" d="M1 16 13 17 16 31 10 27 12 20 4 22ZM17 17 31 16 27 22 20 20 22 28 16 31Z"/>
+    <path fill="#effff5" d="M10 4 16 1 22 4 16 5 14 11ZM16 9 18 14 23 16 18 18 16 24 14 18 8 16 14 14Z"/>
+  </g>
+  <g id="energy" transform="translate(64 0)">
+    <path fill="#ffcb55" d="M14 2H27L17 13 26 12 6 31 12 19 4 20Z"/>
+    <path fill="#fff4c5" d="M14 2H27L17 6 4 20Z"/>
+    <path fill="#df7824" d="M6 31 21 14 26 12Z"/>
+  </g>
+  <g id="initiative" transform="translate(96 0)">
+    <path fill="#ffca52" d="M1 8 10 14 16 2 22 14 31 8 26 23 16 25 6 23ZM6 25 16 27 26 25 25 28 16 30 7 28Z"/>
+    <path fill="#dc7922" d="M1 8 12 20 16 25 6 23ZM20 20 31 8 26 23 16 25Z"/>
+    <path fill="#fff5c4" d="M10 14 16 2 22 14 16 10ZM1 8 10 14 7 16ZM31 8 25 16 22 14Z"/>
+    <path fill="#352438" d="M16 12 19 17 16 21 13 17Z"/>
+  </g>
+  <g id="out" transform="translate(0 32)">
+    <path fill="#ff7059" fill-rule="evenodd" d="M2 2 10 9 18 5 15 15 20 14 12 30 6 26 4 19 5 15ZM7 15 9 20 14 21 13 18ZM30 1 27 15 28 19 24 26 15 31 21 21 25 19 26 15 22 17 24 12 19 12 22 6 24 8Z"/>
+    <path fill="#ffd9ae" d="M2 2 10 9 18 5 14 11 8 13ZM30 1 27 12 24 8ZM7 23 12 25 12 28Z"/>
+    <path fill="#bf3143" d="M4 19 12 27 12 30 6 26ZM15 31 24 23 28 19 24 26Z"/>
+  </g>
+  <g id="guard" transform="translate(32 32)">
+    <path fill="#6aead2" d="M2 6 16 1 30 6 27 19 16 31 5 19Z"/>
+    <path fill="#194567" d="M8 9 16 6 24 9 22 17 16 24 10 17Z"/>
+    <path fill="#e3fff2" d="M2 6 16 1 30 6 16 5 8 9ZM16 6 24 9 22 17 16 24Z"/>
+    <path fill="#149d9e" d="M30 6 27 19 16 31 16 24 22 17Z"/>
+  </g>
+  <g id="effect" transform="translate(64 32)">
+    <path fill="#c4afff" d="M16 1 29 9 27 22 16 31 3 23 4 9ZM16 6 8 11 8 20 16 25 24 20 24 11Z" fill-rule="evenodd"/>
+    <path fill="#8965d1" d="M4 9 8 11 8 20 16 25 16 31 3 23Z"/>
+    <path fill="#f7efff" d="M16 7 18 14 25 16 18 18 16 25 14 18 7 16 14 14ZM4 9 16 1 29 9 16 5Z"/>
+  </g>
+  <g id="to" transform="translate(96 32)">
+    <path fill="#a4b9d2" d="M1 15 19 13 14 5 31 16 14 27 19 19 1 17Z"/>
+  </g>
+</svg>

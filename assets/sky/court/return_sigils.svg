@@ -1,0 +1,240 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="1024" viewBox="0 0 128 256">
+  <g id="ftg_marked_by" transform="translate(0 0)">
+    <path d="M16 1.7 20 12 18.3 16 23 12 25 5Q33 13 26 22L20 26 22 20 18 22 19 27 16 30 13 27 14 22 10 20 12 26 6 22Q-1 13 7 5L9 12 13.7 16 12 12Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M16 1.7 20 12 18.3 16 23 12 25 5Q33 13 26 22L20 26 22 20 18 22 19 27 16 30 13 27 14 22 10 20 12 26 6 22Q-1 13 7 5L9 12 13.7 16 12 12Z" fill="#ffcb55" fill-rule="evenodd"/>
+    <path d="M16 2V21L20 12ZM4 13Q6 20 11 21L12 26Q4 21 4 13ZM27 10Q30 19 20 26L22 20Z" fill="#c76b25"/>
+    <path d="M16 2V18L12 12ZM7 5 9 12 14 17Q8 15 6 11L4 14ZM25 5 22 14 18 16 23 11Z" fill="#fff3b3"/>
+    <path d="M6 14 14 20 10 19ZM26 14 18 20 22 19Z" fill="#0c182c"/>
+    <path d="M16 21 18.7 26 16 29 13.3 26Z" fill="#ffedd5"/>
+  </g>
+  <g id="jiedu_by" transform="translate(32 0)">
+    <path d="M2 8 12 11 16 14 20 11 30 8 29 24 20 26 16 30 11 26 3 24ZM16 2 18 6 23 7 18 9 16 13 14 9 9 7 14 6Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 8 12 11 16 14 20 11 30 8 29 24 20 26 16 30 11 26 3 24ZM16 2 18 6 23 7 18 9 16 13 14 9 9 7 14 6Z" fill="#c6afff" fill-rule="evenodd"/>
+    <path d="M16 16 30 8 28 23 19 26 16 30ZM3 18 13 23 15 27 4 23Z" fill="#8157bf"/>
+    <path d="M2 8 13 12 16 16 5 13ZM17 16 21 12 30 8 28 13ZM16 2 18 6 23 7 18 9 16 13 14 9 9 7 14 6Z" fill="#fff3ff"/>
+    <path d="M14.5 15 17.5 15 16 29 14.5 24ZM6 15 12 17 12 20 6 18Z" fill="#0c182c"/>
+    <path d="M20 18 26 15 26 18 20 21Z" fill="#fff8db"/>
+  </g>
+  <g id="shield" transform="translate(64 0)">
+    <path d="M16 2 29 7 27 19Q24 26 16 30 7 25 5 19L3 7Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M16 2 29 7 27 19Q24 26 16 30 7 25 5 19L3 7Z" fill="#63e8cb" fill-rule="evenodd"/>
+    <path d="M16 3 29 7 27 19 21 26 16 30Z" fill="#218d9d"/>
+    <path d="M16 2 29 7 26 10 16 7 7 10 6 17 3 7Z" fill="#e0fff3"/>
+    <path d="M16 7 25 10 23 18 16 25 9 18 7 10 14 12 16 19Z" fill="#0c182c"/>
+    <path d="M16 7V24L22 18 24 11Z" fill="#a7fff0"/>
+  </g>
+  <g id="counter_stance" transform="translate(96 0)">
+    <path d="M2 3Q12 5 18 14L22 18 26 15 28 18 25 21 30 26 26 30 21 25 18 28 15 26 18 22 6 11Z M30 3 26 11 18 18 14 22 17 26 14 28 11 25 6 30 2 26 7 21 4 18 6 15 10 18 14 14Q20 6 30 3Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 3Q12 5 18 14L22 18 26 15 28 18 25 21 30 26 26 30 21 25 18 28 15 26 18 22 6 11Z M30 3 26 11 18 18 14 22 17 26 14 28 11 25 6 30 2 26 7 21 4 18 6 15 10 18 14 14Q20 6 30 3Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M3 26 9 20 13 23 6 29ZM29 26 23 20 19 23 26 29ZM12 18 22 8 26 11 15 22Z" fill="#b52d43"/>
+    <path d="M2 3 9 5 22 19 19 22 6 10ZM30 3 24 6 16 14 19 16Z" fill="#ffe3ad"/>
+    <path d="M9 13 12 14 19 21 18 23ZM14 9 20 12 24 17 22 18Z" fill="#0c182c"/>
+    <path d="M5 17 7 15 16 24 14 26ZM16 24 25 15 27 17 18 26Z" fill="#ffd571"/>
+  </g>
+  <g id="paralyze_turns" transform="translate(0 32)">
+    <path d="M4 6 10 8 16 3 17 7 25 3 24 10 30 13 26 17 29 24 21 23 16 30 13 25 5 28 7 20 2 17 6 14Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M4 6 10 8 16 3 17 7 25 3 24 10 30 13 26 17 29 24 21 23 16 30 13 25 5 28 7 20 2 17 6 14Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M2 17 16 17 26 11 25 17 29 24 21 23 16 30 13 25 5 28 7 20Z" fill="#b52d43"/>
+    <path d="M4 6 10 8 16 3 12 11 8 14ZM25 4 23 12 20 12ZM24 20 29 24 22 23 16 30Z" fill="#ffe3ad"/>
+    <path d="M10 9 14 12 21 6 19 13 26 15 13 26 14 19 6 17Z" fill="#0c182c"/>
+    <path d="M22 3 17 14 23 15 11 28 15 18 9 17Z" fill="#fff8db"/>
+  </g>
+  <g id="delayed_damages" transform="translate(32 32)">
+    <path d="M6 3H29L26 8H23Q24 13 19 16 24 19 23 24H27L24 29H2L5 24H9Q8 19 13 16 8 13 9 8H4Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M6 3H29L26 8H23Q24 13 19 16 24 19 23 24H27L24 29H2L5 24H9Q8 19 13 16 8 13 9 8H4Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M19 5 24 5 23 12 19 16 23 20 23 25 27 24 24 29H8L13 25Z" fill="#b52d43"/>
+    <path d="M6 3H29L24 6H5ZM6 24H22L17 27H4Z" fill="#ffe3ad"/>
+    <path d="M11 8H21Q20 13 16 15 12 13 11 8ZM11 24Q13 18 16 17 19 18 21 24Z" fill="#0c182c"/>
+    <path d="M12 10H20L16 14ZM12 24 16 20 20 24Z" fill="#ffcd63"/>
+  </g>
+  <g id="knockdown_turns" transform="translate(64 32)">
+    <path d="M16 2 28 13 21 11 24 20 18 14 16 30 12 15 6 21 10 11 3 14ZM3 23 10 20 7 28ZM29 20 26 28 22 21Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M16 2 28 13 21 11 24 20 18 14 16 30 12 15 6 21 10 11 3 14ZM3 23 10 20 7 28ZM29 20 26 28 22 21Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M16 3V29L18 14 24 20 21 11 28 13ZM3 23 9 20 7 28Z" fill="#b52d43"/>
+    <path d="M16 2 16 7 7 12ZM16 10 15 24 12 15ZM29 20 26 26 22 21Z" fill="#ffe3ad"/>
+  </g>
+  <g id="skill_disabled_turns" transform="translate(96 32)">
+    <path d="M4 5 23 2 29 8 24 30 16 27 11 30 5 25 9 10 2 12Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M4 5 23 2 29 8 24 30 16 27 11 30 5 25 9 10 2 12Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M23 2 29 8 24 30 18 25 24 10 19 10ZM5 25 14 23 11 30Z" fill="#b52d43"/>
+    <path d="M4 5 23 2 19 7 5 10ZM6 24 10 9 13 9 9 24Z" fill="#ffe3ad"/>
+    <path d="M10 10 14 9 18 13 22 9 25 12 21 16 24 21 20 24 17 20 12 25 9 21 14 16Z" fill="#0c182c"/>
+  </g>
+  <g id="invincible_turns" transform="translate(0 64)">
+    <path d="M16 2 20 7 25 5 25 11 30 16 25 20 26 26 19 25 16 30 12 25 6 26 7 20 2 16 7 12 6 6 12 7Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M16 2 20 7 25 5 25 11 30 16 25 20 26 26 19 25 16 30 12 25 6 26 7 20 2 16 7 12 6 6 12 7Z" fill="#ffcb55" fill-rule="evenodd"/>
+    <path d="M2 16H30L25 20 26 26 19 25 16 30 12 25 6 26 7 20Z" fill="#c76b25"/>
+    <path d="M16 2 20 7 25 5 21 11 16 9 9 12 6 6 12 7Z" fill="#fff3b3"/>
+    <path d="M16 6 19 12 26 16 19 19 16 26 13 19 6 16 13 12Z" fill="#0c182c"/>
+    <path d="M16 10 18 14 22 16 18 17 16 22 14 17 10 16 14 14Z" fill="#fff8db"/>
+  </g>
+  <g id="clone_count" transform="translate(32 64)">
+    <path d="M2 9 10 3 22 5 19 9 6 14 7 20 3 17ZM9 14 17 8 30 10 28 22 18 29 10 24Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 9 10 3 22 5 19 9 6 14 7 20 3 17ZM9 14 17 8 30 10 28 22 18 29 10 24Z" fill="#63e8cb" fill-rule="evenodd"/>
+    <path d="M2 9 10 3 22 5 17 9 8 13 3 17ZM18 10 30 10 28 22 18 29Z" fill="#218d9d"/>
+    <path d="M9 14 17 8 30 10 19 14 13 18ZM11 22 17 25 18 29 10 24Z" fill="#e0fff3"/>
+    <path d="M12 17 18 19 18 22 13 21ZM26 14 25 19 20 21 20 18Z" fill="#0c182c"/>
+  </g>
+  <g id="burning" transform="translate(64 64)">
+    <path d="M11 30Q-2 25 5 11L9 17Q8 6 19 2 16 10 23 13L26 8Q35 23 21 30C15 32 14 30 11 30Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M11 30Q-2 25 5 11L9 17Q8 6 19 2 16 10 23 13L26 8Q35 23 21 30C15 32 14 30 11 30Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M5 11Q4 23 12 23L17 30Q0 30 5 11ZM20 12 26 16 26 9Q34 24 20 30L17 23Z" fill="#b52d43"/>
+    <path d="M18 3Q11 10 15 16L10 14Q10 7 18 3ZM5 11 9 17 7 20Z" fill="#ffe3ad"/>
+    <path d="M11 29Q6 24 11 19L14 21 17 14Q26 22 21 29L16 31Z" fill="#0c182c"/>
+    <path d="M11 26Q10 23 13 21L15 24 18 18Q24 27 16 30Z" fill="#ffcf55"/>
+  </g>
+  <g id="night_curtain_active" transform="translate(96 64)">
+    <path d="M17 2C-4 6 -1 31 18 30Q27 29 30 19C15 27 6 11 17 2ZM23 3 25 9 30 11 25 13 23 18 21 13 16 11 21 9Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M17 2C-4 6 -1 31 18 30Q27 29 30 19C15 27 6 11 17 2ZM23 3 25 9 30 11 25 13 23 18 21 13 16 11 21 9Z" fill="#c6afff" fill-rule="evenodd"/>
+    <path d="M3 13Q9 30 27 21L30 19C27 33 3 35 3 13Z" fill="#8157bf"/>
+    <path d="M17 2Q5 7 8 18L4 15 5 10Q9 3 17 2ZM23 3 25 9 30 11 25 13 23 18 21 13 16 11 21 9Z" fill="#fff3ff"/>
+  </g>
+  <g id="bell_count" transform="translate(0 96)">
+    <path d="M12 7V3L17 2 20 4 19 7Q26 9 26 18L30 22 28 25H4L2 22 6 18Q6 10 12 7ZM12 27H20Q17 33 12 27Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M12 7V3L17 2 20 4 19 7Q26 9 26 18L30 22 28 25H4L2 22 6 18Q6 10 12 7ZM12 27H20Q17 33 12 27Z" fill="#ffcb55" fill-rule="evenodd"/>
+    <path d="M17 7Q24 8 26 18L30 22 27 25H9L12 21 20 20Z" fill="#c76b25"/>
+    <path d="M8 17Q8 10 15 9L12 17ZM6 20 25 19 28 22H5Z" fill="#fff3b3"/>
+    <path d="M8 17H24L24 19 6 20Z" fill="#0c182c"/>
+    <path d="M16 10 19 13 16 17 14 14Z" fill="#9c4c33"/>
+  </g>
+  <g id="gate_count" transform="translate(32 96)">
+    <path d="M2 3Q16 7 30 3L28 10H24V14H27V17H24L26 29H20L19 17H13L12 29H6L8 17H5V14H8V10H4ZM13 10V14H19V10Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 3Q16 7 30 3L28 10H24V14H27V17H24L26 29H20L19 17H13L12 29H6L8 17H5V14H8V10H4ZM13 10V14H19V10Z" fill="#63e8cb" fill-rule="evenodd"/>
+    <path d="M5 8H28L26 11H23L25 29H20L19 17 16 14H20V10H9L10 25 6 29 8 10H5Z" fill="#218d9d"/>
+    <path d="M2 3Q16 7 30 3L27 7Q13 10 4 7ZM8 10 11 10 9 22 7 23ZM5 14H27L26 16H6Z" fill="#e0fff3"/>
+    <path d="M14 10H18V14H14Z" fill="#0c182c"/>
+    <path d="M16 18 19 23 16 28 13 23Z" fill="#ffc963"/>
+  </g>
+  <g id="phantom_count" transform="translate(64 96)">
+    <path d="M2 29 8 20 9 10 14 5 13 11Q20 3 30 2L26 12 20 14 25 15 19 21 12 22Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 29 8 20 9 10 14 5 13 11Q20 3 30 2L26 12 20 14 25 15 19 21 12 22Z" fill="#63e8cb" fill-rule="evenodd"/>
+    <path d="M3 29 29 3 26 12 20 14 25 15 19 21 12 22Z" fill="#218d9d"/>
+    <path d="M29 2Q15 8 10 19L14 11ZM9 10 14 5 11 17Z" fill="#e0fff3"/>
+    <path d="M5 28Q12 16 25 8L13 20Z" fill="#0c182c"/>
+    <path d="M19 23 24 22 21 27Z" fill="#94fff1"/>
+  </g>
+  <g id="damage_double_next" transform="translate(96 96)">
+    <path d="M3 3 13 7 21 16 9 27 2 30 10 16ZM16 3 25 7 30 15 23 25 13 30 23 16Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M3 3 13 7 21 16 9 27 2 30 10 16ZM16 3 25 7 30 15 23 25 13 30 23 16Z" fill="#ffcb55" fill-rule="evenodd"/>
+    <path d="M2 30 11 16H21L9 27ZM14 30 23 16H30L23 25Z" fill="#c76b25"/>
+    <path d="M3 3 13 7 21 16 12 12ZM16 3 25 7 30 15 24 11Z" fill="#fff3b3"/>
+  </g>
+  <g id="immortal_medal" transform="translate(0 128)">
+    <path d="M4 2H12L16 7 20 2H28L23 11 28 16 26 25 16 30 6 25 4 16 9 11Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M4 2H12L16 7 20 2H28L23 11 28 16 26 25 16 30 6 25 4 16 9 11Z" fill="#ffcb55" fill-rule="evenodd"/>
+    <path d="M4 2H12L16 7 20 2H28L22 12H10ZM6 18 16 27 27 19 26 25 16 30 6 25Z" fill="#c76b25"/>
+    <path d="M4 16 10 10 20 10 9 15 6 21ZM20 2H25L19 8Z" fill="#fff3b3"/>
+    <path d="M8 18 12 13 20 13 24 18 22 23 16 26 10 23Z" fill="#0c182c"/>
+    <path d="M11 17 14 15 16 17 19 15 22 17 21 20 16 24 12 20Z" fill="#ffa765"/>
+  </g>
+  <g id="niepan_active" transform="translate(32 128)">
+    <path d="M2 4 10 9 14 15 16 8 22 4 29 7 23 10 20 17 30 12 27 19 17 25 10 30 12 23 6 26 10 19 4 17Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 4 10 9 14 15 16 8 22 4 29 7 23 10 20 17 30 12 27 19 17 25 10 30 12 23 6 26 10 19 4 17Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M3 10 14 17 19 14 17 21 29 15 26 20 17 25 10 30 12 23 6 26 10 19 4 17Z" fill="#b52d43"/>
+    <path d="M2 4 10 9 14 15 6 10 7 13 3 11ZM16 8 22 4 29 7 21 7 16 12ZM20 17 30 12 27 16Z" fill="#ffe3ad"/>
+    <path d="M20 8 24 7 22 10ZM10 18 14 18 14 20Z" fill="#0c182c"/>
+    <path d="M13 23 23 13 20 18 23 18Z" fill="#ffce53"/>
+  </g>
+  <g id="bati_active" transform="translate(64 128)">
+    <path d="M2 11 7 5 12 7 16 11 20 7 25 5 30 11 28 19 24 16 25 26 16 29 7 26 8 16 4 19Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 11 7 5 12 7 16 11 20 7 25 5 30 11 28 19 24 16 25 26 16 29 7 26 8 16 4 19Z" fill="#63e8cb" fill-rule="evenodd"/>
+    <path d="M16 11 24 9 29 13 28 19 24 16 25 26 16 29ZM7 22 16 24V29L7 26Z" fill="#218d9d"/>
+    <path d="M2 11 7 5 12 7 15 12 8 9 3 13ZM30 11 25 9 17 12 20 7 25 5Z" fill="#e0fff3"/>
+    <path d="M8 12 16 16 24 12 20 20 16 23 12 20ZM7 21 15 24 12 26 7 24ZM25 21 17 24 20 26 25 24Z" fill="#0c182c"/>
+    <path d="M16 13 19 17 16 21 13 17Z" fill="#fff8db"/>
+  </g>
+  <g id="stomp_active" transform="translate(96 128)">
+    <path d="M13 2 24 4 21 13 25 21H4L5 15 12 12ZM2 23 12 25 16 30 21 26 30 23 23 30 11 30ZM27 13 30 15 27 20Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M13 2 24 4 21 13 25 21H4L5 15 12 12ZM2 23 12 25 16 30 21 26 30 23 23 30 11 30ZM27 13 30 15 27 20Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M18 4H24L21 13 25 21H4L7 18 17 16ZM9 26 16 28 23 26 21 30H13Z" fill="#b52d43"/>
+    <path d="M13 2 24 4 21 7 12 6ZM5 15 12 12 14 15 6 17ZM2 23 11 25 13 28ZM27 13 30 15 27 20Z" fill="#ffe3ad"/>
+    <path d="M13 9 22 10 21 13 12 12Z" fill="#0c182c"/>
+    <path d="M13 22 16 24 20 22 16 29Z" fill="#ffde75"/>
+  </g>
+  <g id="uchiha_stance" transform="translate(0 160)">
+    <path d="M2 17Q6 5 18 5L15 2Q27 5 29 13L25 11 30 17Q25 27 14 27L17 30Q6 28 3 22L8 23Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 17Q6 5 18 5L15 2Q27 5 29 13L25 11 30 17Q25 27 14 27L17 30Q6 28 3 22L8 23Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M3 17Q16 26 30 17 25 27 14 27L17 30Q7 28 3 22L8 23Z" fill="#b52d43"/>
+    <path d="M3 15Q9 5 19 7L24 11Q13 8 3 15Z" fill="#ffe3ad"/>
+    <path d="M4 17Q14 5 28 16 16 27 4 17Z" fill="#0c182c"/>
+    <path d="M16 10A6 6 0 1 1 15.99 10M16 14A2.5 2.5 0 1 0 16.01 14" fill="#ff6553"/>
+  </g>
+  <g id="nine_tails_invincible" transform="translate(32 160)">
+    <path d="M2 3 13 9 16 6 20 9 30 3 27 17 29 21 21 25 16 30 11 25 3 21 5 17Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 3 13 9 16 6 20 9 30 3 27 17 29 21 21 25 16 30 11 25 3 21 5 17Z" fill="#ffcb55" fill-rule="evenodd"/>
+    <path d="M2 3 11 12 6 16ZM30 3 22 11 26 16ZM16 7 20 9 22 23 16 29Z" fill="#c76b25"/>
+    <path d="M4 8 12 13 14 17 6 15ZM28 8 20 13 18 17 26 15ZM6 20 13 22 16 28Z" fill="#fff3b3"/>
+    <path d="M6 15 13 17 14 21 9 19ZM26 15 19 17 18 21 23 19ZM13 23H19L16 26Z" fill="#0c182c"/>
+    <path d="M16 9 19 13 16 17 13 13Z" fill="#e84438"/>
+  </g>
+  <g id="projected_skill" transform="translate(64 160)">
+    <path d="M29 2 26 12 16 21 18 25 14 26 11 23 6 30 2 26 9 20 5 17 7 13 11 16 21 5ZM4 12 6 6 11 4 14 6 9 8 7 13ZM20 27 24 23 29 20 28 25 24 29Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M29 2 26 12 16 21 18 25 14 26 11 23 6 30 2 26 9 20 5 17 7 13 11 16 21 5ZM4 12 6 6 11 4 14 6 9 8 7 13ZM20 27 24 23 29 20 28 25 24 29Z" fill="#63e8cb" fill-rule="evenodd"/>
+    <path d="M29 2 26 12 16 21 12 19ZM2 26 10 20 11 23 6 30Z" fill="#218d9d"/>
+    <path d="M29 2 12 19 11 16 21 5ZM4 12 6 6 12 4 7 9ZM21 26 29 20 26 25Z" fill="#e0fff3"/>
+    <path d="M9 15 18 23 16 25 6 17Z" fill="#0c182c"/>
+    <path d="M6 15 10 16 17 23 15 23Z" fill="#ffcf62"/>
+  </g>
+  <g id="binding_field_turns" transform="translate(96 160)">
+    <path d="M4 8 16 2 28 8 29 22 16 30 3 22ZM8 11 7 20 16 25 25 20 24 11 16 7Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M4 8 16 2 28 8 29 22 16 30 3 22ZM8 11 7 20 16 25 25 20 24 11 16 7Z" fill="#c6afff" fill-rule="evenodd"/>
+    <path d="M16 2 28 8 24 11 16 7ZM3 22 7 20 16 25 25 20 29 22 16 30Z" fill="#8157bf"/>
+    <path d="M4 8 16 2 10 9 7 16ZM24 11 28 8 29 22 25 20Z" fill="#fff3ff"/>
+    <path d="M10 17 16 9 22 17 16 23Z" fill="#0c182c"/>
+    <path d="M10 16 15 14 16 9 18 14 22 16 18 18 16 23 14 18Z" fill="#ead8ff"/>
+  </g>
+  <g id="untargetable_turns" transform="translate(0 192)">
+    <path d="M2 16Q12 3 23 9L19 12Q11 10 7 16L10 19 7 22ZM30 16Q20 29 9 23L13 20Q21 22 25 16L22 13 25 10ZM15 11Q21 11 21 16 21 21 16 21 11 21 11 16 11 11 15 11Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 16Q12 3 23 9L19 12Q11 10 7 16L10 19 7 22ZM30 16Q20 29 9 23L13 20Q21 22 25 16L22 13 25 10ZM15 11Q21 11 21 16 21 21 16 21 11 21 11 16 11 11 15 11Z" fill="#d7e7f5" fill-rule="evenodd"/>
+    <path d="M3 16 7 20 10 19 7 22ZM14 20Q23 21 30 16 21 27 11 23Z" fill="#738fae"/>
+    <path d="M3 16Q13 4 23 9L19 12Q12 9 3 16Z" fill="#fffcde"/>
+    <path d="M1 26 25 1 31 6 7 31Z" fill="#0c182c"/>
+    <path d="M3 27 26 3 29 5 7 29Z" fill="#ff906e"/>
+  </g>
+  <g id="glory_charge" transform="translate(32 192)">
+    <path d="M2 10 8 5 16 3 24 5 30 10 21 22 17 22 19 28 16 30 13 28 15 22 11 22Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 10 8 5 16 3 24 5 30 10 21 22 17 22 19 28 16 30 13 28 15 22 11 22Z" fill="#ffcb55" fill-rule="evenodd"/>
+    <path d="M2 10 12 12 16 22H11ZM30 10 20 13 16 22H21ZM16 22 19 28 16 30Z" fill="#c76b25"/>
+    <path d="M2 10 8 5 16 3 24 5 30 10 22 8 16 7 11 8Z" fill="#fff3b3"/>
+    <path d="M7 17 13 16 15 22 10 19ZM25 17 20 20 17 22 19 16ZM8 6 14 13 11 14ZM24 6 21 14 18 13Z" fill="#0c182c"/>
+    <path d="M16 7 20 12 16 19 12 12Z" fill="#f05a37"/>
+  </g>
+  <g id="berserker" transform="translate(64 192)">
+    <path d="M3 2 10 10 16 7 22 10 29 2 29 14 26 19 28 26 20 23 16 30 12 23 4 26 6 19 3 14Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M3 2 10 10 16 7 22 10 29 2 29 14 26 19 28 26 20 23 16 30 12 23 4 26 6 19 3 14Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M16 8 22 10 27 6 25 19 28 26 20 23 16 30ZM6 19 12 21 4 26Z" fill="#b52d43"/>
+    <path d="M3 2 12 13 6 11 6 15 3 12ZM29 2 29 10 22 13ZM16 7 21 10 16 13 11 10Z" fill="#ffe3ad"/>
+    <path d="M6 14 15 17 14 23 11 20ZM26 14 17 17 18 23 21 20ZM14 25 16 22 18 25 16 28Z" fill="#0c182c"/>
+    <path d="M7 15 13 17 12 19ZM25 15 19 17 20 19Z" fill="#ffd473"/>
+  </g>
+  <g id="fury_marks" transform="translate(96 192)">
+    <path d="M2 23 5 13 13 5 11 13 5 21ZM7 27 12 14 23 2 19 13 12 24ZM14 30 23 15 30 10 25 23Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 23 5 13 13 5 11 13 5 21ZM7 27 12 14 23 2 19 13 12 24ZM14 30 23 15 30 10 25 23Z" fill="#ff6851" fill-rule="evenodd"/>
+    <path d="M2 23 6 15 11 13ZM7 27 14 16 19 13 12 24ZM14 30 23 19 28 16 25 23Z" fill="#b52d43"/>
+    <path d="M5 13 13 5 10 11ZM12 14 23 2 18 11ZM23 15 30 10 24 19Z" fill="#ffe3ad"/>
+  </g>
+  <g id="immune_next_attack" transform="translate(0 224)">
+    <path d="M2 6 9 9 12 25 4 20 8 20 3 15ZM30 6 23 9 20 25 28 20 24 20 29 15ZM16 2 22 13 16 30 10 13Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 6 9 9 12 25 4 20 8 20 3 15ZM30 6 23 9 20 25 28 20 24 20 29 15ZM16 2 22 13 16 30 10 13Z" fill="#63e8cb" fill-rule="evenodd"/>
+    <path d="M2 9 8 15 12 25 4 20 8 20 3 15ZM16 2 22 13 16 30Z" fill="#218d9d"/>
+    <path d="M2 6 9 9 10 14ZM30 6 23 9 22 14ZM16 2 16 21 10 13Z" fill="#e0fff3"/>
+    <path d="M16 8 20 13 16 21 13 13Z" fill="#0c182c"/>
+    <path d="M16 11 18 14 16 17 15 14Z" fill="#fff4c4"/>
+  </g>
+  <g id="nine_tails_stage" transform="translate(32 224)">
+    <path d="M3 12Q6 4 16 3L11 7 24 2 21 7 28 6 25 10Q36 22 20 29C5 34 0 21 6 14L2 19Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M3 12Q6 4 16 3L11 7 24 2 21 7 28 6 25 10Q36 22 20 29C5 34 0 21 6 14L2 19Z" fill="#ffcb55" fill-rule="evenodd"/>
+    <path d="M3 12 13 8Q4 16 9 24 15 30 26 24 18 34 8 28 3 24 6 14L2 19ZM21 8 28 6 25 10 29 16Z" fill="#c76b25"/>
+    <path d="M3 12Q6 4 16 3L11 7 24 2 21 7 16 6Q6 9 3 16ZM24 11Q33 19 22 25 27 19 24 11Z" fill="#fff3b3"/>
+    <path d="M21 23Q13 30 9 21C6 13 17 7 22 15Q24 19 19 20L15 18Q14 24 21 23Z" fill="#0c182c"/>
+    <path d="M14 11Q22 8 25 15C29 24 15 28 13 19Q16 23 20 20 23 16 14 11Z" fill="#ff7252"/>
+  </g>
+  <g id="holy" transform="translate(64 224)">
+    <path d="M2 6Q9 9 16 2 23 9 30 6L27 15 30 12Q30 19 24 21L26 22 16 30 6 22 8 21Q2 19 2 12L5 15Z" fill="none" stroke="#0c182c" stroke-width="3.5" stroke-linejoin="round" fill-rule="evenodd"/>
+    <path d="M2 6Q9 9 16 2 23 9 30 6L27 15 30 12Q30 19 24 21L26 22 16 30 6 22 8 21Q2 19 2 12L5 15Z" fill="#ffcb55" fill-rule="evenodd"/>
+    <path d="M16 3 24 8 30 6 24 19 26 22 16 30ZM5 17 15 25 16 30Z" fill="#c76b25"/>
+    <path d="M2 6 12 10 7 14ZM16 3 23 8 16 10 9 8ZM30 6 25 13 20 11Z" fill="#fff3b3"/>
+    <path d="M16 7 23 14 16 26 9 14Z" fill="#0c182c"/>
+    <path d="M16 10 18 14 23 15 18 17 16 22 14 17 9 15 14 14Z" fill="#fff8db"/>
+  </g>
+</svg>

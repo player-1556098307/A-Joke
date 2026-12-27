@@ -5,16 +5,21 @@ const elements = {}, handlers = {}, timers = new Map()
 let now = 0, nextId = 0
 const localStorage = {getItem() {return null}}
 const context = vm.createContext({localStorage, sessionStorage:{}, Audio:class {}, performance:{now:()=>now},
-  document:{querySelector:s=>elements[s]??={style:{setProperty(){}},addEventListener(k,fn){handlers[k]=fn},replaceChildren(){}}},
-  innerWidth:960,innerHeight:540,setInterval(){},addEventListener(){},
+  document:{documentElement:{clientWidth:844,clientHeight:390},head:{insertAdjacentHTML(){}},addEventListener(){},querySelector:s=>elements[s]??={style:{setProperty(k,v){this[k]=v}},addEventListener(k,fn){handlers[k]=fn},replaceChildren(){},removeAttribute(){}}},
+  innerWidth:926,innerHeight:428,setInterval(){},addEventListener(k,fn){handlers[k]=fn},
   setTimeout(fn,ms){timers.set(++nextId,{fn,ms});return nextId},clearTimeout(id){timers.delete(id)}})
 const run = code=>vm.runInContext(code,context)
-run(readFileSync(new URL('../browser/game.js',import.meta.url),'utf8'))
+run('window=globalThis')
+for(const file of ['record.js','return_order.js','return_ink.js','ink_health.js','game.js'])run(readFileSync(new URL('../browser/'+file,import.meta.url),'utf8'))
 run('const renderControls=controls,playMove=animate;track=sound=drawField=controls=animate=float=()=>{}')
 const receive = (event,data)=>run('receive('+JSON.stringify([event,data])+')')
 function check(ok,label) {
   if(!ok){console.error('FAIL:',label);process.exitCode=1}
 }
+check(run('Math.abs(parseFloat(root.style.width)*root.style["--scale"]-844)<.01 && root.style["--scale"]===390/540'),'phone layout ignores the unscaled board overflowing the viewport')
+Object.assign(context.document.documentElement,{clientWidth:960,clientHeight:540})
+handlers.resize()
+check(run('root.style.width==="960px" && root.style["--scale"]===1'),'resizing restores the desktop layout')
 receive('start',{seat:0,mode:'tower',save:'shared',save_owner:'current'})
 run('game.players=[{id:0,label:"凯",hp:2,energy:0},{id:1,label:"卡斯特",shield:-1}]')
 const actor={style:{left:'34%'}},target={style:{left:'16%'}}
@@ -40,15 +45,61 @@ run('animate=()=>{};logs=[]')
 check(run('flags(player(1)).includes("圣盾")'),'23: one-hit shield visible')
 check(run('flags({shield:0})==="" && flags({shield:2}).includes("盾×2")'),'23: normal shield states')
 check(run('defense({invincible:true,shield_absorbed:2})==="无敌" && defense({clone_destroyed:true})==="分身挡伤"'),'guard outcome precedence')
-for(const [shield,visible] of [[-1,3],[1,2]]){
-  const badges=run(`sigils({ftg_marked_by:[1],jiedu_by:[2],paralyze:2,shield:${shield}})`)
-  check((badges.match(/<i /g)||[]).length===visible && badges.includes(`<small>+${4-visible}</small>`),'overflow accounts for shield digits and every hidden status')
+run(`function testSeals(p){
+  const state={querySelectorAll:()=>[]}
+  drawBadges(state,p,statusList(p))
+  return state
+}`)
+for(const [shield,visible] of [[-1,3],[1,3],[12,3],[123,2]]){
+  const {innerHTML,items}=run(`testSeals({ftg_marked_by:[1],jiedu_by:[2],paralyze:2,shield:${shield}})`)
+  check((innerHTML.match(/data-i="\d+"/g)||[]).length===visible && innerHTML.includes('data-i="more"') && innerHTML.includes(`>+${4-visible}</span>`),'footprint overflow count for shield '+shield)
+  check(items.slice(0,visible).some(it=>it.field==='paralyze_turns') && items[visible].field===(visible===2?'ftg_marked_by':'jiedu_by'),'control and shield precede overflow without losing the first hidden status')
 }
-check(run('sigils({shield:32}).includes("<b>32</b>") && !sigils({shield:-1}).includes("<b>")'),'shield stacks and invulnerability stay distinct')
+for(const [x,y,w,n,top,gap] of [[.39,.367,94,8,64,2],[.38,.7,109,8,230,2],[.5,.704,118,7,228,2],[.338,.367,100,6,62,2],[.337,.694,150,4,178,5]]){
+  const a=run(`badgeLayout([${x},${y},${w}],960,${n})`)
+  check(Math.abs(a.tag+y*540-w-47-top)<.01&&a.gap===gap,'nameplate and foot have separate anchors for '+n+' players')
+  check(a.dx+x*960===Math.round(x*960-w/2)+Math.round(w/2)&&a.dy+y*540===Math.round(y*540),'foot aligned to native pixel grid for '+n+' players')
+}
+check(run('statusList({shield:-1})[0].icon===30 && statusList({shield:2})[0].icon===2'),'holy and ordinary shields use different colored sigils')
+const ink=readFileSync(new URL('../assets/sky/court/return_sigils.svg',import.meta.url),'utf8')
+for(const {field,icon} of [...context.conditions.items,{...context.conditions.singleShield,field:'holy'}]){
+  const x=icon%context.conditions.columns*32,y=Math.floor(icon/context.conditions.columns)*32
+  const badge=run('sigil('+JSON.stringify({field,icon})+')')
+  check(badge.includes(`viewBox="${x} ${y} 32 32"`)&&badge.includes('return_sigils.svg#'+field+'"')&&ink.includes(`id="${field}" transform="translate(${x} ${y})"`),'matched vector tile '+field)
+}
+check(run('statusList({ftg_marked_by:[0,1]})[0].amount==="2 名施术者" && statusList({fury_marks:3})[0].amount==="3 层"'),'meter units distinguish sources from stacks')
+check(run('InkHealth.meter(.5,8).includes("--hp:6.25%") && InkHealth.meter(2,8).includes("meter low") && !InkHealth.meter(2.25,8).includes("meter low")'),'exact life fraction and inclusive critical threshold')
+check(run('InkHealth.meter(.25,16,152).includes("--hp:1.5625%") && InkHealth.meter(15.75,16,152).includes("15.75<small><i>/</i>16</small>")'),'quarter health and double digit totals stay exact')
+check(run('InkHealth.meter(8,20,152).includes("--step:25%") && InkHealth.meter(8,20,186).includes("--step:5%") && InkHealth.meter(8,20).includes("--step:5%")'),'use five-point ticks only on crowded bars')
+check(run('[15.75,15.5,10,.25,0].every(hp=>InkHealth.meter(hp,16,152).includes("--reserve:54px")) && InkHealth.meter(0,8,152).includes("--reserve:54px") && InkHealth.meter(0,16,152).includes("low empty")'),'changing fractions keep the same track length and zero leaves no fill')
+check(run('InkHealth.meter(8,16,152).includes("--tick:3px") && InkHealth.meter(8,8,152).includes("--tick:4px")'),'crowded tracks use shorter minor ticks')
+check(run('InkHealth.meter(8,16,152,.7).includes("--step:31.25%") && InkHealth.meter(8,16,152,1.4).includes("--step:6.25%")'),'high density screens keep individual marks at the same viewport size')
+check(run('InkHealth.label("宇智波佐助",12,"友",152).includes("ally") && InkHealth.label("<敌人>",101,"敌",186).includes("&lt;敌人&gt;")'),'team badges remain distinct and names remain text')
+run('player(0).hero="minato";player(0).max_hp=8;player(0).control=0')
+for(const marks of [0,1,3,12]){
+  receive('12',{type:'ftg_marks_changed',player_id:0,marks})
+  const info=run('ticket(player(0))')
+  check(info.includes('苦无<b>'+marks+'</b>') && info.includes('stock spent')===(marks===0),'stock amount and depleted state '+marks)
+}
+run('delete player(0).hero;delete player(0).ftg_marks')
+check(run('ticket({...player(0),alive:true,control:0}).includes("手动<svg") && ticket({...player(0),alive:true,control:1}).includes("自动出拳</button>")'),'the manual switch shows arrows and longer labels keep the full button')
+run('modal="peek"')
+check(run('!blocksPlay()'),'reading a status does not block a hand or targeting action')
+let charges=0
+elements['.charge']={click(){charges++}}
+function pressSpace(focus){
+  handlers.keydown({key:' ',code:'Space',target:{matches:()=>false,closest:s=>s.split(',').includes(focus)},preventDefault(){}})
+}
+for(const focus of ['.flags','.status-peek','.stock'])pressSpace(focus)
+check(charges===0,'space activates a focused seal, detail or stock without issuing a charge')
+pressSpace('body')
+check(charges===1,'space away from status controls still charges')
+run('closeDialog()')
+check(run(`testSeals({shield:32}).innerHTML.includes('data-digits="2">32</b>') && !testSeals({shield:-1}).innerHTML.includes('<b ')`),'shield stacks and invulnerability stay distinct')
 check(run('flags({glory_charge:2,energy:0}).includes("荣耀 · 2/4") && flags({glory_charge:4,glory_unlocked:true}).includes("荣耀 · 已解锁")'),'glory progress is independent of energy')
-check(run('meter({hp:15.75,max_hp:16}).includes("15.75/16")'),'fractional health keeps its denominator')
+check(run('InkHealth.meter(15.75,16).includes("15.75/16")'),'fractional health keeps its denominator')
 check(run('flags({delayed_dmg:[{damage:2,trigger_in:1,attacker_id:0},{damage:1,trigger_in:2}]},true).includes("来源未知")'),'delayed damage preserves missing origin')
-check(run('!sigils({ftg_marks:3}) && !!sigils({ftg_marked_by:[1]})'),'inventory and hostile marks use separate positions')
+check(run('!testSeals({ftg_marks:3}).innerHTML && !!testSeals({ftg_marked_by:[1]}).innerHTML'),'inventory and hostile marks use separate positions')
 receive('12',{type:'ftg_mark_applied',target_id:1,attacker_id:0})
 receive('12',{type:'ftg_mark_applied',target_id:1,attacker_id:2})
 receive('12',{type:'jiedu_applied',target_id:1,attacker_id:3})
@@ -56,9 +107,10 @@ check(run('flags(player(1)).includes("飞雷神×2") && flags(player(1)).include
 run('inspect(1)')
 check(['飞雷神标记','1 号','3 号','【解】','4 号'].every(s=>elements['#modal'].innerHTML.includes(s)),'inspect each mark source')
 run('closeDialog();aim={targets:[1]}')
-const unit={classList:{contains:k=>k==='unit'},dataset:{id:'1',do:'unit:1'}}
-handlers.click({target:{closest:s=>s==='.flags'?{}:unit}})
-check(run('modal==="inspect" && aim.targets[0]===1'),'mark inspection keeps target selection open')
+run('const showPeek=peek;peek=(p,index)=>{modal="peek";globalThis.seen=[p.id,index]}')
+handlers.click({target:{closest:()=>({dataset:{do:'badge:1',status:'1'}})}})
+check(run('modal==="peek" && aim.targets[0]===1 && seen.join()==="1,1"'),'mark inspection keeps target selection open')
+run('peek=showPeek')
 run('closeDialog();aim=null')
 receive('12',{type:'ftg_dodge',player_id:0,attacker_id:1})
 check(run('player(1).ftg_marked_by?.join()==="2" && player(1).jiedu_by?.join()==="3"'),'dodge spends one mark only')
@@ -73,9 +125,9 @@ check(run('logs.length===1 && !flags(player(1)).includes("圣盾")'),'23: consum
 receive('12',{type:'charge',player_id:0,energy:2})
 check(run('logs.length===1 && player(0).energy===2'),'23: energy sync alone is silent')
 receive('12',{type:'gather',player_id:0,amount:2})
-check(run('logs.length===2 && logs[1].includes("聚气")'),'23: actual gathering shown once')
+check(run('logs.length===2 && logs[1].text.includes("聚气") && logs[1].kind==="charge"'),'23: actual gathering shown once')
 receive('12',{type:'skill',logs:[{attacker_id:0,target_id:1,skill_name:'千鸟',result:{counter_immune:true,turns:0}}]})
-check(run('logs.at(-1).includes("免疫控制")'),'parried control is logged as immune')
+check(run('logs.at(-1).text.includes("免疫控制") && logs.at(-1).result==="免疫"'),'parried control is logged as immune')
 run('player(1).hp=6')
 receive('12',{type:'nine_tails_attack',stage:1,player_id:0,damage:.5,target_ids:[1],hp_updates:{1:5}})
 check(run('player(1).hp===5'),'nine tails uses actual HP after mitigation')
@@ -170,4 +222,17 @@ check(run('resultsCount===1 && !game.ending'),'delayed end never claims the firs
 run('game.strikes.get(1).out=true;frame.round=6')
 receive('40',{winner_id:0,match_record:{}})
 check(run('resultsCount===2 && !game.ending'),'late result cannot show a previous-round strike')
+run('logs=[];frame.round=9;game.players=[{id:0,label:"波风水门"},{id:1,label:"波风水门"},{id:2,label:"佐助"}]')
+run('skillRecord({attacker_id:1,target_id:2,skill_name:"飞雷神",result:{damage_dealt:0.5,remaining_hp:5.5,ftg_marked:true}})')
+check(run('logs[0].result==="−0.5" && logs[0].extra.includes("5.5") && logs[0].extra.includes("飞雷神标记")'),'half damage and remaining HP stay distinct')
+run('skillRecord({attacker_id:0,target_id:0,skill_name:"治疗",result:{heal_amount:.5}})')
+run('skillRecord({attacker_id:2,target_id:2,skill_name:"仲夏夜之梦",effect_type:51,result:{total_shield:3,shield_value:3}})')
+check(run('logs[1].kind==="heal" && logs[1].result==="+0.5" && logs[2].result==="+3 盾"'),'healing and effect 51 results')
+run('const makeBook=filter=>CombatReport({entries:logs,team:game.players,filter,face:()=>"",hand:()=>"",escape:esc,action:"report"})')
+check(run('!makeBook(0).includes("−0.5") && makeBook(1).includes("−0.5") && makeBook(2).includes("−0.5")'),'report filters use seats, including targets, even with two identical characters')
+run('reveal({winners:[1],choices:{0:false,1:true,2:false}},true);reveal({gestures:{0:4,1:0,2:4},result:{winners:[1]}},false)')
+check(run('logs.length===4 && logs[3].gestures.length===3 && logs[3].result==="行动权"'),'solo palm winner receives a single report row')
+check(run('makeBook(0).includes("未晋级") && !makeBook(1).includes("未晋级") && logs.at(-1).text.includes("2 号 波风水门")'),'filtered throw belongs to the selected seat, even with duplicate names')
+run('catalog.markCosts={"飞雷神":1}')
+check(run('costLabel({name:"飞雷神",cost:0})==="1标记" && costLabel({name:"普通技能",cost:2})==="2 气"'),'targeting and skill cards identify the mark resource independently of energy')
 if(!process.exitCode)console.log('Browser events OK')

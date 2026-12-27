@@ -4,6 +4,7 @@ extends Control
 
 signal activated(pid: int)
 signal inspect(pid: int)
+signal badge_pressed(pid: int, index: int)
 signal hovered(pid: int, inside: bool)
 
 const Tags = preload("res://ui/four_tags.gd")
@@ -25,8 +26,13 @@ var hp := Label.new()
 var energy := Label.new()
 var state := Label.new()
 var marks := Label.new()
+static var _ink_material: ShaderMaterial
+var badge_canvas := Node2D.new()
 var badges := []
+var badge_order := PackedInt32Array()
+var badge_widths := PackedFloat32Array()
 var visible_badges := 0
+var inspected_badge := -1
 var intent_box := Rect2()
 var advancing := false
 var last_hp := -1.
@@ -44,6 +50,7 @@ var valid := false
 var ally := false
 var distance := 0
 var _pressed := -1
+var _pressed_badge := -1
 var _inside := false
 var _press_pos := Vector2.ZERO
 var _pose_tween: Tween
@@ -51,6 +58,7 @@ var _death_tween: Tween
 var _faded := false
 
 var _hud_shift:=Vector2.ZERO
+var _foot_shift:=Vector2.ZERO
 var _hud_side:=0
 static var _offsets:Array[Vector2]=[Vector2.ZERO]
 
@@ -60,10 +68,19 @@ func setup(p: PlayerState, local_id: int) -> void:
 	self_id = local_id
 	name = "Player_%d" % p.player_id
 	mouse_default_cursor_shape = CURSOR_POINTING_HAND
-	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	texture_filter = TEXTURE_FILTER_LINEAR
 	add_child(actor)
 	actor.idle_offset = p.player_id*0.479
 	actor.setup(p.character)
+	# 印记从 128px 母版缩到 16–21px，单独采样，不改变已定稿的血条和文字。
+	if not _ink_material:
+		_ink_material = ShaderMaterial.new()
+		_ink_material.shader = preload("res://ui/return_ink.gdshader")
+	badge_canvas.material = _ink_material
+	badge_canvas.z_index = 2
+	badge_canvas.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	badge_canvas.draw.connect(Tags.draw_badges.bind(self))
+	add_child(badge_canvas)
 	label.name = "NameLabel"
 	hp.name = "HpText"
 	for field: Label in [label,hp,energy,state,marks,intent]:
@@ -86,9 +103,11 @@ func setup(p: PlayerState, local_id: int) -> void:
 	refresh()
 
 func _notification(what: int) -> void:
+	if what==NOTIFICATION_VISIBILITY_CHANGED and player and is_inside_tree():
+		Tags.place_badges(self)
 	if what==NOTIFICATION_LOCAL_TRANSFORM_CHANGED and player and player.is_alive and is_inside_tree():
-		# 等尺寸的角色换边时没有 resized 通知，色签和点击区也需跟着换边。
-		if get_parent()._teleport or get_parent().travel>=1.:
+		# 等尺寸的角色换位时没有 resized 通知，脚印和点击区也需跟着移动。
+		if get_parent().travel>=1.:
 			Tags.place_badges(self)
 			queue_redraw()
 
@@ -96,41 +115,65 @@ func _arrange() -> void:
 	pivot_offset = Vector2(size.x*.5,size.y-20)
 	actor.position = Vector2(0,ACTOR_TOP)
 	actor.size = Vector2(size.x,maxf(0,size.y-ACTOR_TOP))
-	if is_inside_tree() and (get_parent()._teleport or get_parent().travel>=1.):Tags.place_badges(self)
+	if is_inside_tree() and get_parent().travel>=1.:Tags.place_badges(self)
 
-# 只在普通补位过程中求解。触控与绘制共用同一锚点，飞雷神仍锁到终点。
+# 普通补位跟随角色，飞雷神锁定落点。头顶名牌和脚下印记分别避让。
 func _has_anchor() -> bool:
 	var field:=get_parent()
-	return _hud_side!=0 and not field._teleport and field.travel>0. and field.travel<1.
+	return _hud_side!=0 and field.travel>0. and field.travel<1.
 
 func hud_rect() -> Rect2:
-	if _has_anchor():return Rect2(position+_hud_shift,size)
 	var field:=get_parent()
-	return field._destination.get(player.player_id,get_rect()) if field.travel>0. and field.travel<1. else get_rect()
+	if field._teleport and field.travel>0. and field.travel<1.:
+		return field._destination.get(player.player_id,get_rect())
+	return get_rect()
+
+func foot_anchor() -> Vector2:
+	var seat:=hud_rect()
+	var gap:=5. if get_parent().seats.size()<=5 else 2.
+	# 尖塔圆像的圆心抬高 0.54 倍身宽，直径为 0.84 倍身宽。只采静止下沿，避免热区随呼吸跳动。
+	if not actor.sheet and actor._portrait:
+		gap=5.-(roundf(seat.size.x*.12) if get_parent().stage.active else 4.)
+	return Vector2(seat.position.x+roundf(seat.size.x*.5),seat.end.y+gap)+_foot_shift
+
+func _plate_slot(safe:Rect2) -> Rect2:
+	var seat:=hud_rect()
+	var plate:=Tags.nameplate(seat.size,safe.size.x)
+	plate.position+=seat.position
+	var count:int=get_parent().seats.size()
+	var foot:=seat.end.y-safe.position.y
+	var top:=62. if count==6 else 64.
+	if count>=6 and foot>=350.:
+		top=228. if count<=7 and foot>=379. else 230.
+	plate.position.y=maxf(plate.position.y,safe.position.y+top)
+	return plate
 
 func hud_left(default_left:bool) -> bool:
 	return _hud_side<0 if _has_anchor() else default_left
 
 static func arrange_moving_hud(field:Control) -> void:
-	if field.travel<=0.:return
-	var moving:bool=field.travel<1.
+	var moving:bool=field.travel>0. and field.travel<1.
 	if moving:
+		if _offsets.size()==1:
+			for radius in range(16,193,16):
+				for k in 12:_offsets.append((Vector2.from_angle(k*TAU/12.)*radius).round())
 		var blocked:Array[Rect2]=[]
 		var safe:=Tags.Print.S.safe_area(field.size)
-		# 先圈出所有头脸，再从本人的头顶往外试最近的完整名牌位置。
+		# 先保留头脸和脚印，再从本人的头顶往外试最近的名牌位置。
 		for id in field.seats:
 			var u:ArenaUnit=field.cards[id]
 			var w:=u.size.x
 			blocked.append(Rect2(u.position+Vector2(w*.28,42+w*.15),Vector2(w*.44,w*.28)).grow(1))
 		for id in field.seats:
-			if not field.cards[id]._fit_name(blocked,safe):
-				moving=false
-				break
+			field.cards[id]._fit_foot(blocked,safe)
+		for id in field.seats:
+			field.cards[id]._fit_name(blocked,safe)
 	for id in field.seats:
 		var u:ArenaUnit=field.cards[id]
 		if not moving:
 			u._hud_side=0
 			u._hud_shift=Vector2.ZERO
+			u._foot_shift=Vector2.ZERO
 		Tags.place_badges(u)
 		u.queue_redraw()
 
@@ -139,58 +182,65 @@ static func _blocked(rect:Rect2,occupied:Array[Rect2]) -> bool:
 		if rect.intersects(r):return true
 	return false
 
-func _fit_name(occupied:Array[Rect2],safe:Rect2) -> bool:
-	if _offsets.size()==1:
-		for radius in range(16,129,16):
-			for k in 12:_offsets.append((Vector2.from_angle(k*TAU/12.)*radius).round())
+func _fit_foot(occupied:Array[Rect2],safe:Rect2) -> void:
+	_foot_shift=Vector2.ZERO
+	if badges.is_empty():return
+	Tags.place_badges(self)
+	var base:=Rect2(position+status_box.position,status_box.size)
+	for step in _offsets:
+		var stamp:=Rect2(base.position+step,base.size)
+		stamp.position.y=minf(stamp.position.y,safe.end.y-136.-stamp.size.y)
+		if not safe.encloses(stamp) or stamp.position.y<safe.position.y+64. or _blocked(stamp,occupied):continue
+		_foot_shift=stamp.position-base.position
+		occupied.append(stamp.grow(2))
+		return
+
+func _fit_name(occupied:Array[Rect2],safe:Rect2) -> void:
 	var tag:=Tags._intent(self,player.player_id==self_id,selection and valid)
-	var span:=Tags.badge_span(badges,116.).x
-	var gap:=maxf(34.,size.x*.34)
-	var base:=Tags.nameplate(size)
+	var base:=_plate_slot(safe)
 	var t:float=get_parent().travel
 	# 沿用上一帧避让方向，接近落点时把偏移平滑还给头顶。
 	var prior:=_hud_shift*(.84*(1.-smoothstep(.61,.95,t))) if t>.08 else Vector2.ZERO
 	var previous:=_hud_side
 	for step in _offsets:
 		var p:=base
-		p.position+=position+prior+step
-		p.position.y=maxf(p.position.y,safe.position.y+62.)
+		p.position+=prior+step
+		p.position.y=maxf(p.position.y,safe.position.y+64.)
 		if not safe.encloses(p) or p.end.y>safe.end.y-148 or _blocked(p,occupied):continue
 		var c:=p.get_center().x
 		var dir:=-1 if c<safe.get_center().x else 1
 		if previous and t>.08 and t<.85:dir=previous
 		for side in [dir,-dir]:
 			_hud_side=side
-			var badge:=Rect2(c-gap-span if side<0 else c+gap,p.position.y+Tags.BADGE_TOP+3,span,Tags.BADGE_HEIGHT)
-			if span and (badge.position.x<safe.position.x+2 or badge.end.x>safe.end.x-2 or _blocked(badge,occupied)):continue
 			var stamp:=Tags._intent_box(self,p.position-position,tag)
 			stamp.position+=position
 			if tag and (stamp.intersects(p) or _blocked(stamp,occupied)):continue
-			_hud_shift=p.position-position-base.position
+			_hud_shift=p.position-base.position
 			intent_box=Rect2(stamp.position-position,stamp.size)
 			occupied.append(p.grow(2))
 			if tag:occupied.append(stamp.grow(2))
-			if span:occupied.append(badge.grow(2))
-			return true
-	return false
+			return
+	_hud_side=0
+	_hud_shift=Vector2.ZERO
 
 func plate_rect() -> Rect2:
-	var seat:=hud_rect()
-	var plate:=Tags.nameplate(seat.size)
-	plate.position+=seat.position-position
+	var plate:=_plate_slot(Tags.Print.S.safe_area(get_parent().size))
+	plate.position-=position
+	if _has_anchor():plate.position+=_hud_shift
 	return plate
 
 func _hud_hit(point:Vector2) -> bool:
 	return status_box.has_point(point) or plate_rect().has_point(point) or (selection and valid and intent_box.has_point(point))
 
 func _body_hit(point:Vector2) -> bool:
-	if point.y<ACTOR_TOP and get_parent().travel<1.:return false
+	# 六、七人前排角色头顶的透明留白可能跨到后排的脚印。
+	if point.y<ACTOR_TOP:return false
 	var offset := point-Vector2(size.x*.5,size.y-3)
 	if absf(offset.x)<=size.x*.54 and offset.y>=-size.x*.12 and offset.y<=10: return true
 	return Rect2(Vector2.ZERO,size).has_point(point)
 
 func _has_point(point: Vector2) -> bool:
-	if not player or not player.is_alive:return false
+	if not visible or not player or not player.is_alive:return false
 	if _hud_hit(point):return true
 	if not _body_hit(point):return false
 	var field:=get_parent()
@@ -207,13 +257,15 @@ func _gui_input(event: InputEvent) -> void:
 		if event.pressed:
 			_pressed = Time.get_ticks_msec()
 			_press_pos = position+event.position
+			_pressed_badge = Tags.badge_at(self,event.position)
 			set_process(true)
 		elif _pressed >= 0:
 			_pressed = -1
 			if _press_pos.distance_to(position+event.position)<=14 and _has_point(event.position):
-				if status_box.has_point(event.position):
-					inspect.emit(player.player_id)
-				else:
+				if _pressed_badge >= 0:
+					if Tags.badge_at(self,event.position)==_pressed_badge:
+						badge_pressed.emit(player.player_id,_pressed_badge)
+				elif not status_box.has_point(event.position):
 					activated.emit(player.player_id)
 		accept_event()
 	elif event is InputEventMouseMotion and _pressed >= 0 and _press_pos.distance_to(position+event.position)>14:
@@ -225,7 +277,10 @@ func _process(delta: float) -> void:
 		if trail_age<=TRAIL_SECONDS:queue_redraw()
 	if _pressed >= 0 and Time.get_ticks_msec() - _pressed >= HOLD_MS:
 		_pressed = -1
-		inspect.emit(player.player_id)
+		if _pressed_badge >= 0:
+			badge_pressed.emit(player.player_id,_pressed_badge)
+		else:
+			inspect.emit(player.player_id)
 	if _pressed<0 and not _hits and trail_age<=0.:set_process(false)
 
 func _draw() -> void:
@@ -302,6 +357,7 @@ func refresh() -> void:
 		trail_age=0.
 	last_hp=player.hp
 	badges=Tags.badges_for(player)
+	badge_order=PackedInt32Array()
 	var effects:=statuses(false)
 	marks.text = " · ".join(mark_labels())
 	marks.visible = not marks.text.is_empty()
@@ -418,6 +474,8 @@ func fall() -> void:
 
 func _play_fall(delay:float) -> void:
 	# 结算先移除点击目标，等弹道到达才播放倒地帧。
+	Tags.place_badges(self)
+	queue_redraw()
 	_death_tween = create_tween().set_speed_scale(SettingsManager.anim_speed)
 	if delay>0.:_death_tween.tween_property(self,"scale",Vector2.ONE*1.045,.09).set_delay(delay-.09)
 	_death_tween.tween_callback(actor.play.bind("fall",SettingsManager.anim_speed))

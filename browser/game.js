@@ -1,6 +1,7 @@
 'use strict'
 const $ = s => document.querySelector(s)
 const root = $('#game'), screenEl = $('#screen'), home = $('#home'), overlay = $('#modal')
+document.head.insertAdjacentHTML('beforeend','<style>'+SealDesigns.a.css+'</style>')
 const labels = {ffa:'自由混战','2v2':'2 对 2',tower:'慈悲尖塔',classic:'经典对战'}
 const modes = ['手动','自动出拳','半自动','全自动']
 const featured = ['mightgai','emiya','hashirama','caster']
@@ -76,10 +77,17 @@ function sound(key) {
   a.volume=pref.sound/100*(catalog?.volumes?.[key]??.68)
   a.play().catch(()=>{})
 }
+let pixelScale=1
 function resize(){
-  const w=Math.min(1230,Math.max(960,540*innerWidth/innerHeight))
+  // 手机初次排版时 innerWidth 可能包含尚未缩小的战场溢出。
+  const {clientWidth:width,clientHeight:height}=document.documentElement
+  const w=Math.min(1230,Math.max(960,540*width/height))
+  const scale=Math.min(width/w,height/540)
+  pixelScale=scale*(globalThis.devicePixelRatio||1)
   root.style.width=w+'px'
-  root.style.setProperty('--scale',Math.min(innerWidth/w,innerHeight/540))
+  root.style.setProperty('--scale',scale)
+  root.style.setProperty('--ink-scale',pixelScale)
+  if(page==='battle'&&frame.players)drawField()
 }
 addEventListener('resize',resize)
 resize()
@@ -91,10 +99,12 @@ function toast(message) {
   timer=setTimeout(()=>out.hidden=true,2800)
 }
 function closeDialog(){
+  if(modal==='peek')$('.flags [aria-pressed=true]')?.removeAttribute('aria-pressed')
   overlay.hidden=true
   overlay.replaceChildren()
   modal=''
 }
+const blocksPlay=()=>modal&&modal!=='peek'
 let hold
 function cancelHold(){clearTimeout(hold);hold=undefined}
 function dialog(type,title,body,actions='',wide=false,lock=false){
@@ -154,7 +164,7 @@ function prepareArt(id){
 }
 function prepareBoard(tower,players){
   prepareArt('hands')
-  if(tower||players.length>=5)prepareArt('palms')
+  if(tower||players.length>=5)prepareArt('duelist-hands')
   prepareArt(tower?'spire_nave':'sun_court')
   for(const id of players)if(hero(id)?.sprite){
     prepareArt(id)
@@ -168,7 +178,7 @@ function details(id,profile=false){
    ${profile&&h.profile>=0?btn('profile',showArt?'技能':'立绘'):''}</div>`
   if(profile && showArt && h.profile>=0) return top+`<div class="profile"><i style="background-image:url(stand_${String(1+Math.floor(h.profile/2)).padStart(2,"0")}.webp);background-position:${h.profile%2*100}% 0"></i></div>`
   return top+`<div class="scroll"><b>技能　${String(h.skills.length).padStart(2,'0')}</b>`+h.skills.map(s=>`<div class="skillrow">${thumb(id,s.name)}
-    <div class="fill"><div class="row"><strong>${esc(s.name)}</strong><small>${s.passive?'被动':(s.limited?'限定 · ':'')+s.cost+' 气'}${s.max>0&&s.max<999?'　射程 '+s.max:''}</small></div><p class="desc">${esc(s.description)}</p></div></div>`).join('')+'</div>'
+    <div class="fill"><div class="row"><strong>${esc(s.name)}</strong><small>${s.passive?'被动':(s.limited?'限定 · ':'')+costLabel(s)}${s.max>0&&s.max<999?'　射程 '+s.max:''}</small></div><p class="desc">${esc(s.description)}</p></div></div>`).join('')+'</div>'
 }
 function online(){
   count=4
@@ -250,13 +260,60 @@ const hands=['','石头','剪刀','布','手心','手背']
 const player=id=>game?.players.find(p=>p.id===Number(id))
 const who=id=>player(id)?.label || '玩家'+(Number(id)+1)
 let logs=[], aim=null, choice=null, decision=null, reward=null, pending=false, frame={}, deadline=0
-function log(msg){
-  logs.push(msg)
-  if(logs.length>220)logs.shift()
-  if(modal==='logs')showLogs()
+let reportSeat=-1
+function reportPlayer(p){
+  return {id:p.id,hero:p.hero||catalog?.enemies?.[p.char_id]?.id,gate_count:p.gate_count,
+    label:p.label,caption:`${p.id+1} 号 · ${p.label}${p.name&&p.name!==p.label?' / '+p.name:''}`}
 }
-function showLogs(){
-  dialog('logs','对战记录',logs.slice().reverse().map(m=>`<div class="log">${esc(m)}</div>`).join('')||'等待开局','',true)
+function log(text,data={}){
+  // Keep the original faces even if a character changes form or a tower seat is replaced.
+  const people=new Set([data.source,data.target,...(data.winners||[]),...(data.gestures||[]).map(g=>g[0])])
+  const actors=game.players.filter(p=>people.has(p.id)).map(reportPlayer)
+  logs.push({text,round:frame.round,actors,...data})
+  if(logs.length>220)logs.shift()
+  if(modal==='logs')showLogs(reportSeat,true)
+}
+function showLogs(seat=-1,refresh=false){
+  const team=game.players.map(reportPlayer)
+  const current=team.find(t=>t.id===seat)
+  reportSeat=current?.id??-1
+  const old=refresh&&overlay.querySelector('.br-list')
+  const top=old?.scrollTop||0
+  const height=old?.scrollHeight||0
+  const opened=old?[...old.querySelectorAll('[open]')].map(item=>item.entry):[]
+  const entries=logs.slice().reverse()
+  const face=p=>p.hero?portraitFace(p):esc(p.label?.[0])
+  const rows=CombatReport({entries,team,filter:reportSeat,face,hand:palmArt,escape:esc,action:'report'})
+  cancelHold()
+  modal='logs'
+  overlay.hidden=false
+  overlay.innerHTML=`<article class="br-web" role="dialog" aria-label="战报"><header><strong>战报<small>${current?current.id+1+' 号 · '+esc(current.label):'全部角色'}</small></strong>
+    <button data-do="close" aria-label="关闭战报">×</button></header>${rows}</article>`
+  for(const el of overlay.querySelectorAll('.br-entry')){
+    el.entry=entries[+el.dataset.entry]
+    if(opened.includes(el.entry))el.open=true
+  }
+  const list=overlay.querySelector('.br-list')
+  list.scrollTop=top?top+list.scrollHeight-height:0
+}
+function skillRecord({attacker_id:source,target_id:target,skill_name:skill,result:r={}}){
+  const move=skill||'普攻'
+  let kind='buff',result='生效'
+  if(r.counter_immune){kind='guard';result='免疫'}
+  else if(r.damage_dealt!=null){
+    kind=r.damage_dealt>0?'hit':'guard'
+    result=r.damage_dealt>0?'−'+r.damage_dealt:defense(r)||'无伤'
+  }else if(r.heal_amount!=null){kind='heal';result='+'+r.heal_amount}
+  else if(r.shield_value!=null||r.shield_gained!=null||r.total_shield!=null){
+    kind='guard'
+    const gain=r.shield_value??r.shield_gained
+    result=gain<0||r.total_shield<0?'圣盾':gain!=null?'+'+gain+' 盾':r.total_shield+' 盾'
+  }else if(r.turns>0)result=r.turns+' 回合'
+  else if(r.summon_name)result='召唤'
+  const extra=[r.shield_absorbed>0?'抵挡 '+r.shield_absorbed:'',r.remaining_hp!=null?'剩余生命 '+r.remaining_hp:'',
+    r.total_shield>0?'当前护盾 '+r.total_shield:'',r.dream_end_doubled?'伤害翻倍':'',r.ftg_marked?'飞雷神标记':''].filter(Boolean).join('　')
+  log(`${who(source)} 使用 ${move} → ${r.summon_name||who(target)}　${r.counter_immune?'免疫控制':result}`,
+    {source,target,move,kind,result,extra})
 }
 function claimCheckpoint(data){
   if(!data.save||!data.save_owner)return
@@ -288,12 +345,12 @@ function sameDecision(d){
 function updateFrame(d) {
   if(!game||page!=='battle')return
   cancelHold()
-  if(frame.round!==d.round)log(`第 ${d.round} 回合`)
+  if(frame.round!==d.round)log(`第 ${d.round} 回合`,{round:d.round,kind:'round'})
   const keep=sameDecision(d)
   frame=d
   if(!keep){
     pending=false;aim=decision=null
-    if(['confirm','decision','inspect','controls','choose'].includes(modal))closeDialog()
+    if(['confirm','decision','inspect','peek','controls','choose'].includes(modal))closeDialog()
   }
   // 选奖期重连还会补发上一场的终局帧。只更新战场，倒计时归当前手牌。
   if(!game.choosingRewards)deadline=performance.now()+d.remaining*1000
@@ -322,71 +379,87 @@ function updateFrame(d) {
   else if(!keep)controls()
 }
 // 每个状态在图形和详情间共享顺序、来源和数值。空库存不会显示为敌方标记。
-const sourceName=id=>id==null||id<0?'来源未知':(id+1)+' 号 '+(id===game.seat?'我':player(id)?.name||'')
-function statusList(p,details=false){
+function sourceName(id){
+  if(id==null||id<0)return '来源未知'
+  const p=player(id)
+  if(p?.label)return (id+1)+' 号 · '+p.label+(id===game.seat?'（我）':'')
+  return (id+1)+' 号 '+(id===game.seat?'我':p?.name||'来源未知')
+}
+function statusList(p){
   const list=[],db=catalog?.conditions
   if(!db)return list
   for(const rule of db.items){
     const v=p[rule.web]
     if(!v||Array.isArray(v)&&!v.length)continue
-    let {icon,tone,label,effect}=rule,n=0
+    let {icon,tone,label,effect}=rule,n=0,amount='',source=''
     switch(rule.value){
       case 'owners':
         n=v.length>1?v.length:0
-        label=details?(icon?'【解】':'飞雷神标记')+'　来自 '+v.map(sourceName).join('、'):label+(n?'×'+n:'')
+        amount=v.length+' 名施术者'
+        source='来自 '+v.map(sourceName).join('、')
         break
-      case 'turns':n=v;label+=' · 剩 '+n+' 回合';break
-      case 'count':n=v;label+='×'+n;break
-      case 'glory':n=v;label+=p.glory_unlocked?' · 已解锁':' · '+n+'/4';break
+      case 'turns':n=v;amount='剩 '+n+' 回合';break
+      case 'count':
+        n=v
+        amount=n+' '+({clone:'个分身',bell_count:'口钟',gate_count:'门',phantom_count:'个幻影',fury_marks:'层'}[rule.web])
+        break
+      case 'glory':n=v;amount=p.glory_unlocked?'已解锁':n+'/4';break
       case 'shield':
-        if(v<0){tone='gold';label=db.singleShield.label;effect=db.singleShield.effect}
-        else{n=v;label+='×'+n}
+        if(v<0){tone='gold';({icon,label,effect}=db.singleShield);amount='抵挡 1 次'}
+        else{n=v;amount=n+' 点'}
         break
-      case 'once':n=1;break
-      case 'double':n=2;break
-      case 'delayed':n=v[0].trigger_in;label+='　'+v.map(h=>h.damage+' 伤 · '+h.trigger_in+' 回合后 · '+sourceName(h.attacker_id)).join('、');break
-      case 'phase':n=v;label+=' · 第 '+v+' 阶段';break
-      case 'copy':label+=' · '+(catalog.skills?.[v]||String(v).split('/').pop().split('.')[0]);break
+      case 'once':n=1;amount='剩 1 次';break
+      case 'double':n=2;amount='下次 ×2';break
+      case 'delayed':
+        n=v[0].trigger_in;amount=v.length+' 段'
+        source=v.map(h=>h.damage+' 伤 · '+h.trigger_in+' 回合后 · '+sourceName(h.attacker_id)).join('、')
+        break
+      case 'phase':n=v;amount='第 '+v+' 阶段';break
+      case 'copy':amount=catalog.skills?.[v]||String(v).split('/').pop().split('.')[0];break
     }
-    list.push([icon,db.colors[tone],n,label,effect])
+    const title=rule.value==='owners'?(icon?'【解】':'飞雷神标记'):label
+    const short=label+(['owners','count','shield'].includes(rule.value)&&n?'×'+n:amount?' · '+amount:'')
+    const field=icon===db.singleShield.icon?'holy':rule.field
+    list.push({field,index:list.length,icon,tone:db.colors[tone],count:n>0?String(n):'',title,effect,amount,source,short})
   }
   return list
 }
-function sigil(icon,tint,n,width){
-  const {columns,rows}=catalog.conditions
-  return `<i style="--b:${width}px;--t:${tint};--sx:${icon%columns*100/(columns-1)}%;--sy:${Math.floor(icon/columns)*100/(rows-1)}%"><u></u>${n>0?'<b>'+Number(n)+'</b>':''}</i>`
+function sigil({icon,field}){
+  const {columns}=catalog.conditions
+  return `<svg class="sigil" aria-hidden="true" viewBox="${icon%columns*32} ${Math.floor(icon/columns)*32} 32 32"><use href="return_sigils.svg#${field}"/></svg>`
 }
-function flags(p,detailed=false,list=statusList(p,detailed)){
-  const names=list.map(s=>s[3])
-  if(p.ftg_marks)names.push('飞雷神余量×'+p.ftg_marks)
+function flags(p,detailed=false,list=statusList(p)){
+  const names=list.map(s=>detailed?[s.title,s.amount,s.source].filter(Boolean).join(' · '):s.short)
+  if(p.ftg_marks||p.hero==='minato')names.push('飞雷神余量×'+(p.ftg_marks||0))
   return names.join(detailed?'\n':' ')
 }
-function sigils(p,space=116,list=statusList(p)){
-  const cells=[]
-  let free=space
-  for(const [icon,tint,n] of list.slice(0,3)){
-    const width=n>0?29+8*String(n).length:26
-    const extra=list.length-cells.length-1
-    if(width+(extra?20+8*String(extra).length:0)>free)break
-    cells.push(sigil(icon,tint,n,width))
-    free-=width+2
-  }
-  const left=list.length-cells.length
-  return cells.join('')+(left?`<small>+${left}</small>`:'')
+// 对齐原生端的整数脚点。名牌与脚印共用水平中线，前排名牌避让后排脚印。
+function badgeLayout([x,y,w],room,count,orb=false){
+  const center=Math.round(x*room-w/2)+Math.round(w/2)
+  const foot=Math.round(y*540)
+  let minimum=count===6?62:64
+  if(count>=6&&foot>=350)minimum=count<=7&&foot>=379?228:230
+  const top=Math.max(foot-w-47,minimum)
+  const plateWidth=Math.min(178,Math.max(144,Math.floor(room*.22)-67))
+  const gap=orb?5-Math.round(w*.12):count<=5?5:2
+  return {plateWidth,dx:center-x*room,dy:foot-y*540,tag:top+w+47-y*540,gap}
 }
-function badgeSpace(layout,i,room){
-  const [x,y,w]=layout[i], side=x<.5?-1:1, edge=x*room+side*Math.max(34,w*.34)
-  const top=y*540-w+1
-  let space=Math.min(116,side<0?edge-4:room-edge-4)
-  for(const [cx,cy,cw] of layout){
-    const d=(cx*room-edge)*side
-    if(d>0&&cy*540>top&&cy*540-cw-42<top+26)space=Math.min(space,d-cw*.44)
+const badgeSlots=SealRules.badgeSlots
+function drawBadges(state,p,items){
+  const visible=badgeSlots(items,108)
+  const arranged=SealRules.arrange({items,visible})
+  for(const item of arranged.slice(0,visible)){
+    item.priority=SealRules.priority(item.field)
+    item.svg=sigil(item)
   }
-  return space
-}
-function meter(p,hp=p.hp){
-  const ratio=Math.max(0,Math.min(100,100*hp/p.max_hp))
-  return `<i class="meter" style="--hp:${ratio}%;--step:${p.max_hp>23?100:100/p.max_hp}%"></i><span>${Number(hp)}/${Number(p.max_hp)}</span>`
+  state.items=arranged
+  state.innerHTML=SealDesigns.a.render({maxWidth:108,me:p.id===game.seat,visible,items,arranged})
+  for(const [i,button] of state.querySelectorAll('button').entries()){
+    button.dataset.do='badge:'+p.id
+    button.dataset.status=i
+    button.title=i===visible?'另有 '+(items.length-i)+' 项，查看'+arranged[i].title:arranged[i].short
+    button.setAttribute('aria-label',p.label+' · '+button.title)
+  }
 }
 function holdHealth(p,amount,ms){
   if(!p||amount==null||!globalThis.Court3D?.enabled||amount>=p.hp)return
@@ -405,33 +478,47 @@ function holdHealth(p,amount,ms){
 function fitLabels(field,nodes=[...field.querySelectorAll('.unit')]){
   const area=field.getBoundingClientRect(), scale=area.height/540
   if(!scale)return
-  const busy=nodes.map(n=>{
-    const r=n.querySelector('.sprite').getBoundingClientRect()
-    return [r.left+r.width*.37,r.top+r.height*.22,r.right-r.width*.37,r.top+r.height*.35]
-  })
-  const buttons=nodes.map(n=>n.getBoundingClientRect())
-  const groups=nodes.flatMap((n,index)=>['.state,.intent:not(:empty)','.flags:not(:empty)'].map((selector,rank)=>{
-    const items=[...n.querySelectorAll(selector)]
+  const bodies=nodes.map(n=>n.querySelector('.sprite').getBoundingClientRect())
+  const busy=bodies.map(r=>[r.left+r.width*.30,r.top+r.height*.17,r.right-r.width*.30,r.top+r.height*.43])
+  const buttons=nodes.map(n=>n.querySelector('.actor-hit').getBoundingClientRect())
+  // 名牌避开脸，脚印独立跟随实际脚点。先读取全场坐标，避免读写交错触发重排。
+  const groups=nodes.flatMap((n,index)=>{
+    const r=bodies[index], b=buttons[index]
+    const moving=['running','paused'].includes(n.shift?.playState)
+    const dx=moving?(r.left+r.right-b.left-b.right)/2:0
+    const dy=moving?r.bottom-b.bottom+parseFloat(n.style.getPropertyValue('--base'))*scale:0
+    const items=[...n.querySelectorAll('.state,.intent:not(:empty)')]
     const boxes=items.map(el=>{
       const b=el.getBoundingClientRect(), x=el.hx||0, y=el.hy||0
       return [b.left-x,b.top-y,b.right-x,b.bottom-y]
     })
-    return {index,items,boxes,edge:Math.abs(parseFloat(n.style.left)-50)-rank*100}
-  })).sort((a,b)=>b.edge-a.edge)
-  for(const {index,items,boxes} of groups){
-    if(!items.length)continue
+    const edge=Math.abs(parseFloat(n.style.left)-50),rail=n.querySelector('.flags:not(:empty)')
+    const group={index,items,boxes,plate:true,edge,dx,dy}
+    if(!rail)return [group]
+    const f=rail.getBoundingClientRect(), x=rail.hx||0,y=rail.hy||0
+    const foot=[[f.left-x-4*scale,f.top-y,f.right-x+4*scale,f.bottom-y]]
+    return [group,{index,items:[rail],boxes:foot,edge:edge+100,dx,dy}]
+  }).sort((a,b)=>b.edge-a.edge)
+  for(const {index,items,boxes,plate,dx,dy} of groups){
     const n=items[0]
+    const tx=plate ? .5*(n.hx||0) : dx, ty=plate ? .5*(n.hy||0) : Math.min(dy,area.bottom-136*scale-boxes[0][3])
+    if(plate){
+      nodes[index].style.setProperty('--walk-x',dx/scale+'px')
+      nodes[index].style.setProperty('--walk-y',dy/scale+'px')
+    }
     let x=0,y=0
     const clear=([l,t,r,b])=>{
       l+=x;r+=x;t+=y;b+=y
-      if(l<area.left||r>area.right||t<area.top+59*scale||b>area.bottom-132*scale)return false
+      if(l<area.left||r>area.right||t<area.top+59*scale||b>area.bottom-135*scale)return false
       if(busy.some(([L,T,R,B])=>l<R&&r>L&&t<B&&b>T))return false
+      if(!plate)return true
       const cx=(l+r)/2,cy=(t+b)/2
       return !buttons.some((q,i)=>i!==index&&cx>q.left-3&&cx<q.right+3&&cy>q.top-3&&cy<q.bottom+q.height*.075)
     }
-    for(let j=0;j<=48;j++){
+    // 同排交错时整组需要避开两颗头，最多向外找 15 圈。
+    for(let j=0;j<=120;j++){
       const d=Math.ceil(j/8)*5*scale, a=(j-1)*Math.PI/4
-      x=Math.round(.5*(n.hx||0)+d*Math.sin(a));y=Math.round(.5*(n.hy||0)-d*Math.cos(a))
+      x=Math.round(tx+d*Math.sin(a));y=Math.round(ty-d*Math.cos(a))
       if(boxes.every(clear))break
       x=y=0
     }
@@ -450,6 +537,10 @@ function trackLabels(field){
     field.follow=requestAnimationFrame(()=>trackLabels(field))
   }else{
     field.follow=0
+    for(const u of units){
+      u.style.removeProperty('--walk-x')
+      u.style.removeProperty('--walk-y')
+    }
     for(const el of field.querySelectorAll('.state,.intent,.flags')){
       el.hx=el.hy=0
       el.style.transform=''
@@ -466,7 +557,7 @@ function drawField(blink=false){
   const court=tower?(opening?'spire_nave':'spire_eclipse'):opening?'sun_court':live.length<=2?'stellar_court':'dusk_court'
   screenEl.style.setProperty('--court',`url(${court}.webp)`)
   screenEl.dataset.stage=court
-  globalThis.Court3D?.setStage(court)
+  globalThis.Court3D?.setStage(court,Math.max(game.initial,live.length))
   $('#living').textContent=live.length+' 人存活'
   const holding=live.some(p=>!p.alive)
   const order=(holding&&game.lastSeats||game.order).filter(id=>visible(player(id)))
@@ -475,14 +566,26 @@ function drawField(blink=false){
   if(start>0)order.push(...order.splice(0,start))
   if(!holding)game.lastSeats=order
   const n=order.length
+  screenEl.dataset.seats=n
   const layout=catalog.seats[n]
   const field=$('#field')
   const roomWidth=field.clientWidth
+  let moving=false
+  const voters=frame.kind==='tiebreak'?frame.candidates:frame.participants
+  const advancing=id=>(frame.kind==='tiebreak'||frame.kind==='gesture'&&voters?.length<eligible)&&voters?.includes(id)
+  const active=id=>frame.kind==='action'&&frame.winner_id===id
+  const intents=order.map(id=>{
+    if(aim)return aim.targets.includes(id)?'可选':''
+    if(active(id))return '行动'
+    const decided=frame.decided?.includes(id)
+    return advancing(id)?(decided?'晋级·已选':'晋级出拳'):decided?'已选':''
+  })
   for(const el of [...field.children])if(el.id&&!order.includes(+el.dataset.id)){
     const falling=el.querySelector('.sprite')
     if(falling)falling.motion={name:'fall',start:performance.now(),speed:pref.speed}
     el.id=''
-    el.disabled=true
+    el.inert=true
+    el.style.zIndex='-1'
     el.className='departing'
     if(el.animate)el.animate([{opacity:1},{opacity:0,translate:'0 22px'}],{duration:410/pref.speed,fill:'forwards'}).finished.then(()=>el.remove())
     else el.remove()
@@ -491,9 +594,9 @@ function drawField(blink=false){
     const p=player(id),[x,y,width]=layout[i],mine=id===game.seat
     let node=$('#p'+id)
     if(!node){
-      node=document.createElement('button')
-      node.id='p'+id;node.dataset.id=id;node.dataset.do='unit:'+id
-      node.innerHTML='<div class="state"></div><div class="intent"></div><div class="flags"></div>'
+      node=document.createElement('div')
+      node.id='p'+id;node.dataset.id=id
+      node.innerHTML=`<button class="actor-hit" data-do="unit:${id}"><span class="state"></span><span class="intent"></span></button><div class="flags"></div>`
       node.addEventListener('pointerenter',()=>{
         const me=$('#p'+game.seat)
         if(me && aim?.targets.includes(id))face(me,me,node)
@@ -503,34 +606,39 @@ function drawField(blink=false){
       })
       field.append(node)
     }
-    node.disabled=!p.alive
+    node.inert=!p.alive
     const ally=p.team && p.team===player(game.seat)?.team
+    const enemy=catalog.enemies[p.char_id], orb=tower&&enemy&&!enemy.sprite
+    const rail=badgeLayout(layout[i],roomWidth,n,orb)
+    // 圆形敌人计入 5 像素外圈，印记离可见下沿 5 像素。
+    const base=orb?10-rail.gap:-2
     const oldX=parseFloat(node.style.left)/100,oldY=parseFloat(node.style.top)/100
     const body=node.querySelector('.sprite')
     if(aim||blink)node.shift?.cancel()
     else if(body?.animate&&Number.isFinite(oldX)&&(Math.abs(x-oldX)+Math.abs(y-oldY))>.001&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
-      // 名牌与热区立即指向真实落点，只有人物沿弧线补位。
+      // 选人热区锁到终点，脚印和状态按钮随人物补位。
       node.shift?.cancel()
-      if(!field.follow)field.follow=requestAnimationFrame(()=>trackLabels(field))
+      moving=true
       const dx=(oldX-x)*roomWidth,dy=(y-oldY)*540
       const side=Math.sign(.5-x),outer=Math.abs(dy)>75&&Math.min((.5-oldX)*side,Math.abs(.5-x))>.17
       const near=layout.find(([a,b])=>b>.58&&(.5-a)*side>.25)?.[0]??x
       const via=(near-x)*roomWidth+side*(80+width*.25)
-      const k=(x,y)=>({left:'calc(50% + '+x+'px)',bottom:y-2+'px'})
+      // 贴近操作栏的前排横移动作不能把脚点带进出拳区。
+      const k=(x,offset)=>({left:'calc(50% + '+x+'px)',bottom:Math.max(offset,y*540-380)+base+'px'})
       const turn=outer?[{...k(via,dy*.82),offset:.18},{...k(via,dy*.18),offset:.82}]:
         n===6&&dy>130&&Math.abs(dx)>roomWidth*.15?[{...k(side*105,dy-6),offset:.35},{...k(side*105,dy*.16),offset:.84}]:
         [k(dx*.5,dy*.5+((n===6&&y<.5||n===3)?19:-23))]
       node.shift=body.animate([k(dx,dy),...turn,k(0,0)],{duration:460/pref.speed,easing:'ease-in-out'})
     }
-    const active=frame.kind==='action'&&frame.winner_id===id
     const target=aim?.targets.includes(id)
-    node.className='unit'+(mine?' mine':ally?' ally':'')+(aim?(target?' target':' dim'):'')+(active?' active':'')+(x<.5?' left':'')
-    node.style.cssText=`left:${x*100}%;top:${y*100}%;--w:${width}px;--idle:${x>.5?-1:1}`
+    node.className='unit'+(mine?' mine':ally?' ally':'')+(aim?(target?' target':' dim'):'')+(active(id)?' active':'')+(x<.5?' left':'')
+    node.classList.toggle('orb',!!orb)
+    const plate=rail.plateWidth+8
+    node.style.cssText=`left:${x*100}%;top:${y*100}%;--w:${width}px;--base:${base}px;--idle:${x>.5?-1:1};--plate:${plate}px;--ring:${width/118};--tag:${rail.tag}px;--gap:${rail.gap}px;--dx:${rail.dx}px;--dy:${rail.dy}px`
     const identity=p.hero+p.char_id+(p.gate_count>=8)
     if(node.dataset.identity!==identity){
       node.querySelector('.sprite')?.remove()
       node.dataset.identity=identity
-      const enemy=catalog.enemies[p.char_id]
       const gate=p.hero==='mightgai'&&p.gate_count>=8
       const art=actor(p.hero,enemy,gate)
       if(hero(p.hero)?.sprite){
@@ -541,25 +649,32 @@ function drawField(blink=false){
       }else node.insertAdjacentHTML('afterbegin',art)
     }
     const badge=mine?'我':p.team?(ally?'友':'敌'):''
-    const list=statusList(p,true), status=flags(p,true,list)
+    const list=statusList(p), status=flags(p,true,list)
     const shown=game.heldHP?.get(id)??p.hp
     node.title=p.name+' · '+p.label+' '+status
-    node.setAttribute('aria-label',p.label+'，生命 '+shown+'/'+p.max_hp+'，'+p.energy+' 气，'+status)
+    node.querySelector('.actor-hit').setAttribute('aria-label',badge+p.label+'，生命 '+shown+'/'+p.max_hp+'，'+p.energy+' 气，'+status)
     const bar=node.querySelector('.state')
     bar.classList.toggle('critical',shown<=p.max_hp*.25)
-    bar.classList.toggle('charged',p.energy>0)
-    bar.innerHTML=`<strong>${badge?'<em>'+esc(badge)+'</em>':''}${esc(p.label)}</strong><b>${Number(p.energy)} 气</b><div class="life">${meter(p,shown)}</div>`
-    const voters=frame.kind==='tiebreak'?frame.candidates:frame.participants
-    const advancing=(frame.kind==='tiebreak'||frame.kind==='gesture'&&voters?.length<eligible)&&voters?.includes(id)
-    node.classList.toggle('advancing',!!advancing)
-    const decided=frame.decided?.includes(id)
-    node.querySelector('.intent').textContent=aim?(target?'可选':''):active?'行动':advancing?(decided?'晋级·已选':'晋级出拳'):decided?'已选':''
+    bar.innerHTML=`${InkHealth.label(p.label,p.energy,badge,plate)}<div class="life">${InkHealth.meter(shown,p.max_hp,plate,pixelScale)}</div>`
+    node.classList.toggle('advancing',!!advancing(id))
+    node.querySelector('.intent').textContent=intents[i]
     const state=node.querySelector('.flags')
-    state.innerHTML=sigils(p,badgeSpace(layout,i,roomWidth),list)
+    drawBadges(state,p,list)
     state.title=status
   })
-  const health=$('.hud .health'),me=player(game.seat)
-  if(health&&me)health.innerHTML=meter(me,game.heldHP?.get(me.id)??me.hp)
+  // 补位的首帧也要对齐脚下，下一帧才跟随会闪到新座位一次。
+  if(moving||field.follow){
+    cancelAnimationFrame(field.follow)
+    trackLabels(field)
+  }
+  const hud=$('.hud'),me=player(game.seat)
+  if(hud&&me)hud.innerHTML=ticket(me)
+  if(modal==='peek'){
+    const {pid,field}=overlay.firstElementChild.dataset
+    const index=field==='stock'?'stock':$('#p'+pid+' .flags')?.items.findIndex(item=>item.field===field)
+    if(index==='stock'||index>=0)peek(player(+pid),index,true)
+    else closeDialog()
+  }
 }
 function face(element,source,target){
   const dx=target && parseFloat(target.style.left)-parseFloat(source.style.left)
@@ -617,7 +732,7 @@ function float(id,content,slot=0){
 }
 function palmArt(i){
   const wide=i>=4
-  return `<i class="handpic" style="background-image:url(${wide?'palms':'hands'}.webp);background-size:${wide?200:300}% 100%;background-position:${wide?(i-4)*100:(i-1)*50}% 0"></i>`
+  return `<i class="handpic${wide?' duel-pick':''}" style="background-image:url(${wide?'duelist-hands':'hands'}.webp);background-size:${wide?200:300}% 100%;background-position:${wide?(i-4)*100:(i-1)*50}% 0"></i>`
 }
 function reveal(d,palm){
   const result=palm?d:d.result
@@ -629,7 +744,13 @@ function reveal(d,palm){
   }
   if(palm&&ids.length===1)battleCall(names+' 单独晋级')
   sound((palm?d.draw:result.is_draw)?'draw':'reveal')
-  log(palm?(d.draw?'黑白配平局，重新选择':names+(ids.length===1?' 单独晋级，无需出拳':' 晋级猜拳')):result.is_draw?'平局，重新出拳':names+(ids.length>1?' 进入加赛':' 获得行动权'))
+  const gestures=Object.entries(palm?d.choices:d.gestures).filter(([,g])=>palm||g>=1&&g<=3).map(([id,g])=>[+id,palm?(g?4:5):g])
+  // The host confirms a solo palm winner with an empty gesture result.
+  if(!palm&&!gestures.length&&ids.length===1&&logs.at(-1)?.move==='黑白配'&&logs.at(-1).winners?.[0]===ids[0])return
+  const draw=palm?d.draw:result.is_draw
+  const victors=ids.map(id=>(id+1)+' 号 '+who(id)).join('、')
+  log(palm?(d.draw?'黑白配平局，重新选择':victors+(ids.length===1?' 单独晋级，无需出拳':' 晋级猜拳')):result.is_draw?'平局，重新出拳':victors+(ids.length>1?' 进入加赛':' 获得行动权'),
+    {kind:'win',move:palm?'黑白配':'猜拳',winners:ids,gestures,result:draw?'平局':ids.length===1?'行动权':palm?'晋级':'加赛'})
 }
 function skillCue(logs){
   const {effect_type,skill_name}=logs[0]
@@ -696,11 +817,12 @@ function effect(d){
       const target=player(e.target_id)
       if(target && e.result){
         if(e.result.ftg_removed)target.ftg_marked_by=[]
+        if(e.result.ftg_marks!=null)target.ftg_marks=e.result.ftg_marks
         const shield=e.result.remaining_shield??e.result.total_shield??(e.effect_type===1?e.result.shield_value:null)
         if(shield!=null)target.shield=shield
         else if(e.result.shield_gained)target.shield+=e.result.shield_gained
       }
-      log(`${who(e.attacker_id)} 使用 ${e.skill_name||'技能'} → ${e.result?.summon_name||who(e.target_id)}${e.result?.counter_immune?'　免疫控制':dmg?'　−'+Number(dmg):''}`)
+      skillRecord(e)
       const r=e.result||{},id=e.target_id
       const slot=counts.get(id)||0
       const damage='damage_dealt' in r
@@ -733,7 +855,7 @@ function effect(d){
     if(p.id===game.seat)controls()
   }else if(d.type==='gather' && p){
     globalThis.Court3D?.cast(p.id,p.id,'charge',pref.speed,0)
-    log(p.label+' 聚气');animate(p.id,'charge');sound('charge')
+    log(p.label+' 聚气'+(d.amount!=null?' +'+d.amount:''),{kind:'charge',source:p.id,move:'聚气',result:d.amount!=null?'+'+d.amount+' 气':'聚气'});animate(p.id,'charge');sound('charge')
     float(p.id,'<label>聚气</label>')
   }else if(d.type==='eliminated' && p){
     if(p.is_zeus_phase2)line('zeus','lose',true)
@@ -743,8 +865,20 @@ function effect(d){
       const caster=player(strike.source)
       strike.out=!!caster&&game.players.every(q=>!q.alive||q===caster||caster.team&&caster.team===q.team)
     }
-    log(p.label+' 离场');sound('eliminate');drawField()
+    log(p.label+' 离场',{kind:'out',source:p.id,move:'淘汰',result:'离场'});sound('eliminate');drawField()
     if(game.initial>2)sound('transition')
+  }else if(d.type==='ftg_marks_changed'&&p){
+    p.ftg_marks=d.marks
+    drawField()
+  }else if(d.type==='bell_gained'&&p){
+    p.bell_count=d.bell_count
+    sound('bell');drawField()
+  }else if(d.type==='phantom_changed'&&p){
+    p.phantom_count=d.count
+    drawField()
+  }else if(d.type==='nine_tails_stage'&&p){
+    p.nine_tails_stage=d.stage
+    drawField()
   }else if(d.type==='ftg_mark_applied'||d.type==='jiedu_applied'){
     const target=player(d.target_id)
     if(!target)return
@@ -766,7 +900,7 @@ function effect(d){
     globalThis.Court3D?.cast(d.target_id,d.attacker_id,'flash',pref.speed,.24)
     float(d.target_id,'<label>招架</label>')
     const attacker=player(d.attacker_id)
-    if(attacker && d.attacker_hp!=null)attacker.hp=d.attacker_hp
+    if(attacker && d.attacker_hp!=null){attacker.hp=d.attacker_hp;drawField()}
     sound('shield')
   }else if((d.type==='burn_damage'||d.type==='delayed_damage') && p){
     p.hp=d.hp
@@ -794,7 +928,7 @@ function effect(d){
     }
     drawField()
   }else if(d.type==='tiebreak_winner'){
-    log(who(d.player_id)+' 加赛胜出')
+    log(who(d.player_id)+' 加赛胜出',{source:d.player_id,kind:'win',move:'加赛',result:'胜出'})
   }else if(d.type==='tower_blessing_triggered'){
     if(['免死金牌','涅槃'].includes(d.blessing_name))game.strikes?.delete(d.player_id)
     if(['免死金牌','涅槃'].includes(d.blessing_name))sound('revive')
@@ -819,7 +953,7 @@ function effect(d){
     }
     if(d.type==='curtain')globalThis.Court3D?.darken()
     if(d.type==='sword_forge_used'||d.type==='dream_end_used')globalThis.Court3D?.cast(d.caster_id,d.target_id,'charge',pref.speed)
-    const cue={backtrack_performed:'rewind',bell_gained:'bell',invincible:'gate',
+    const cue={backtrack_performed:'rewind',invincible:'gate',
       burning:'roar',berserker:'roar',pilgrimage_shield_gained:'shield'}[d.type]
     if(cue)sound(cue)
   }
@@ -834,6 +968,22 @@ function portraitFace(p){
   }
   return '<i class="portrait-face" style="'+paint+'"></i>'
 }
+function ticket(m){
+  const hp=game.heldHP?.get(m.id)??m.hp
+  const mode=!m.alive?'应援':m.delegated?'取回操作':modes[m.control]
+  const arrow=mode==='手动'?'<svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><path d="M5 1L1 5H15M1 9H15L11 13" fill="none" stroke="#ffcf62" stroke-width="1.6"/></svg>':''
+  const variant=m.gate_count>=8?'八门全开':catalog.heroes?.[m.hero]?.name.match(/（(.+?)）/)?.[1]
+  const stock=Number(m.ftg_marks||0)
+  const resource=m.hero==='minato'?btn('kunai',`苦无<b>${stock}</b>`,'stock'+(!stock?' spent':'')+(stock>99?' compact':'')):
+    ({mightgai:'八门 · '+Number(m.gate_count||0),hashirama:'钟 · '+Number(m.bell_count||0),shisui_new:'幻影 · '+Number(m.phantom_count||0)}[m.hero]||'')
+  return `${portraitFace(m)}<i class="halo"></i><strong>${esc(m.label)}</strong><small>${esc(variant)}</small>
+    <div class="health">${InkHealth.meter(hp,m.max_hp,0,pixelScale)}</div><b class="qi${m.energy>=100?' compact':''}">${Number(m.energy)}</b><span class="resource">${resource}</span>${btn('controls',mode+arrow,'control-mode')}`
+}
+function costLabel(skill){
+  const marks=catalog?.markCosts?.[skill.name]
+  const energy=Number(skill.cost||0)
+  return marks?(energy?energy+' 气 + ':'')+marks+'标记':energy+' 气'
+}
 function controls(){
   const m=player(game.seat)
   if(!m||page!=='battle')return
@@ -843,8 +993,11 @@ function controls(){
   let message=titlePhase[frame.phase], buttons='', hint=''
   if(aim){
     message='选择目标 · '+aim.name
-    buttons=btn('cancel','取消选择','gold')
-    hint='点击场上高亮角色'
+    const skill=catalog.heroes?.[aim.owner||m.hero]?.skills.find(s=>s.name===aim.name)
+    const range=skill?.max>=999?'不限距离':skill?.max>0?'基础射程 '+(skill.min<skill.max?skill.min+'–':'')+skill.max:''
+    const cost=costLabel(aim)+(aim.hp?' · '+Number(aim.hp)+' 生命':'')
+    buttons=`<span class="aim-cost">${esc(aim.name)}<b>${cost}</b>${range?'<small>'+range+'</small>':''}</span>`+btn('cancel','取消选择','gold')
+    hint='可选 '+aim.targets.length+' 人 · 点击高亮角色'
   }else if(['palm','gesture','tiebreak'].includes(k)){
     const palm=k==='palm'
     if(!due||pending) message=palm?'等待其他玩家选择':'等待其他玩家出拳'
@@ -858,13 +1011,12 @@ function controls(){
     message=mine?'轮到你行动':'等待 '+who(frame.winner_id)+' 行动'
     if(mine&&!pending&&!m.delegated&&m.control!==3){
       buttons=btn('charge',thumb(m.hero,'聚气')+`<span>聚气</span><b>+${1+m.clone+m.charge_bonus} 气</b>`,'skillcard charge')
-      buttons+=(frame.skills||[]).map((s,i)=>`<button class="skillcard ${s.issue?'locked':''}" data-do="skill:${i}" title="${esc(s.description)}">${thumb(s.owner||m.hero,s.name)}<span>${esc(catalog.labels[s.name]||s.name)}</span><b>${s.cost} 气</b></button>`).join('')
+      buttons+=(frame.skills||[]).map((s,i)=>`<button class="skillcard ${s.issue?'locked':''}" data-do="skill:${i}" title="${esc(s.description)}">${thumb(s.owner||m.hero,s.name)}<span>${esc(catalog.labels[s.name]||s.name)}</span><b>${costLabel(s)}</b></button>`).join('')
       hint='选择技能 · 长按查看详情'
     }
   }
   if(!m.alive)message='观战中'
-  const mode=!m.alive?'应援':m.delegated?'取回操作':modes[m.control]
-  $('#controls').innerHTML=`<div class="hud">${portraitFace(m)}<div><strong>${esc(m.label)}</strong><div class="health">${meter(m,game.heldHP?.get(m.id)??m.hp)}</div><b>ϟ ${m.energy} 气</b>${m.hero==='minato'?'<small> 苦无 '+Number(m.ftg_marks||0)+'</small>':''}${btn('controls',mode)}</div></div>
+  $('#controls').innerHTML=`<div class="hud">${ticket(m)}</div>
     <div class="fill"><div class="actions">${buttons}</div><div class="handhint">${hint}</div></div>`
   phase(message)
 }
@@ -897,13 +1049,55 @@ function cast(index,target=-1){
   if(s.confirm){
     sound(target>=0?'target':'aim')
     choice=[2,s.index,target,s.hp]
-    dialog('confirm',s.name,`<p>${esc(s.description)}</p><b>${s.cost} 气${s.hp?' · 支付 '+s.hp+' 生命':''}${target>=0?'　→ '+esc(who(target)):''}</b>`,btn('confirm','确认释放','gold'))
+    dialog('confirm',s.name,`<p>${esc(s.description)}</p><b>${costLabel(s)}${s.hp?' · 支付 '+s.hp+' 生命':''}${target>=0?'　→ '+esc(who(target)):''}</b>`,btn('confirm','确认释放','gold'))
   }else{sound('lock');submit([2,s.index,target,s.hp])}
 }
-function inspect(id,fromFlags=false){
+function statusEntry(item){
+  const {tone,title,effect,amount,source}=item
+  return `<div class="statusrow" style="--tone:${tone}">${sigil(item)}
+    <div><strong>${esc(title)}</strong><b>${esc(amount)}</b></div>${source?'<small>'+esc(source)+'</small>':''}
+    <p>${esc(effect)}</p></div>`
+}
+function peek(p,index,refresh=false){
+  const stock=index==='stock', rail=$('#p'+p.id+' .flags')
+  const list=stock?[]:rail.items
+  if(!stock&&!list.length)return
+  const field=stock?'stock':list[index].field
+  if(modal==='peek'){
+    const current=overlay.firstElementChild.dataset
+    if(!refresh&&current.pid===String(p.id)&&current.field===field)return closeDialog()
+    $('.flags [aria-pressed=true]')?.removeAttribute('aria-pressed')
+  }
+  const name=stock?'苦无余量':p.label
+  const tabs=list.map((s,i)=>`<button data-do="status:${i}" aria-label="${esc(s.title)}" title="${esc(s.title)}">${sigil(s)}</button>`).join('')
+  const info=stock?`<strong>剩余 ${Number(p.ftg_marks||0)} 枚</strong><p>飞雷神消耗 1 枚苦无，给目标施加印记。飞雷神聚消耗一次行动，补充 1 枚苦无。</p>`:list.map(statusEntry).join('')
+  cancelHold()
+  modal='peek'
+  overlay.hidden=false
+  overlay.innerHTML=`<article class="status-peek${aim?' aiming':''}" role="dialog" aria-label="${esc(name)}" data-pid="${p.id}" data-field="${field}">
+    <div class="peek-head" style="--chars:${name.length}"><strong>${esc(name)}</strong><div class="peek-tabs">${tabs}</div><b></b><button data-do="close" aria-label="关闭">×</button></div>
+    <div class="peek-list${stock?' stock-info':''}">${info}</div></article>`
+  if(stock)return
+  const scroll=$('.peek-list'), icons=$('.peek-tabs')
+  const buttons=rail.querySelectorAll('[data-status]')
+  // 多段延迟伤害或多个来源会使单项变高，按实际位置跳转。
+  scroll.onscroll=()=>{
+    const y=scroll.scrollTop+scroll.clientHeight/2
+    const i=[...scroll.children].findIndex(row=>row.offsetTop+row.offsetHeight>y)
+    if(i<0||icons.children[i].getAttribute('aria-pressed')==='true')return
+    overlay.firstElementChild.dataset.field=list[i].field
+    for(const [k,button] of buttons.entries())button.setAttribute('aria-pressed',String(k===Math.min(i,buttons.length-1)))
+    for(const tab of icons.children)tab.setAttribute('aria-pressed',String(tab===icons.children[i]))
+    $('.peek-head b').textContent=(i+1)+' / '+list.length
+    icons.children[i].scrollIntoView({block:'nearest',inline:'nearest'})
+  }
+  scroll.scrollTop=scroll.children[index].offsetTop
+  scroll.onscroll()
+}
+function inspect(id){
   const p=player(id)
   if(!p)return
-  if(aim&&!fromFlags){
+  if(aim){
     if(!aim.targets.includes(id)){sound('reject');return toast('请选择高亮目标')}
     return cast(aim.index,id)
   }
@@ -912,8 +1106,8 @@ function inspect(id,fromFlags=false){
     return `<p><b>${esc(b.name)}${spent?'（已消耗）':''}</b>　${esc(b.desc)}</p>`
   }).join('')
   dialog('inspect',p.name,`<p>${Number(p.hp)} / ${Number(p.max_hp)} 生命　${p.energy} 气</p>`+
-    statusList(p,true).map(([icon,color,,title,note])=>`<div class="statusrow"><div class="flags">${sigil(icon,color,0,26)}</div><div><strong style="color:${color}">${esc(title)}</strong><div>${esc(note)}</div></div></div>`).join('')+
-    (p.ftg_marks?`<p>飞雷神余量 ×${Number(p.ftg_marks)}</p>`:'')+buffs+
+    statusList(p).map(statusEntry).join('')+
+    (p.ftg_marks||p.hero==='minato'?`<p>飞雷神余量 ×${Number(p.ftg_marks||0)}</p>`:'')+buffs+
     (p.hero?`<div class="detail">${details(p.hero)}</div>`:''))
 }
 
@@ -1049,8 +1243,7 @@ function receive([type,d]){
       if(d.ticket!=null && d.ticket!==frame.ticket)break
       if(!frame.decided?.includes(d.player_id)){
         (frame.decided??=[]).push(d.player_id)
-        const status=$('#p'+d.player_id+' .intent')
-        if(status)status.textContent='已选'
+        drawField()
         if(d.player_id===game?.seat && !game.choosingRewards)controls()
       }
       break
@@ -1245,6 +1438,7 @@ function command(action){
     case 'remove':send('remove',{index:i});closeDialog();break
     case 'swap':swap=i;closeDialog();picker('room');break
     case 'logs':showLogs();break
+    case 'report':showLogs(i);break
     case 'controls':{
       const m=player(game.seat)
       if(!m.alive)return dialog('controls','观战应援',['漂亮的反击！','加油！','好险！','精彩！'].map(s=>btn('cheer:'+s,s)).join(''))
@@ -1255,6 +1449,12 @@ function command(action){
     case 'mode':send('control',{mode:i});closeDialog();break
     case 'hand':sound('gesture');submit([i>=4?i===4:i]);break
     case 'unit':inspect(i);break
+    case 'kunai':peek(player(game.seat),'stock');break
+    case 'status':{
+      const scroll=$('.peek-list')
+      scroll.scrollTop=scroll.children[i].offsetTop
+      break
+    }
     case 'skill':cast(i);break
     case 'charge':sound('lock');submit([1,-1,-1,0]);break
     case 'confirm':if(choice){sound('lock');submit(choice)}break
@@ -1276,12 +1476,12 @@ function command(action){
 root.addEventListener('pointerdown',event=>{
   cancelHold()
   const button=event.target.closest('[data-do^="skill:"]')
-  if(!button||modal||page!=='battle')return
+  if(!button||blocksPlay()||page!=='battle')return
   const s=frame.skills?.[button.dataset.do.split(':')[1]]
   if(!s)return
   const current=frame
   const timer=hold=setTimeout(()=>{
-    if(hold!==timer||frame!==current||modal||page!=='battle')return
+    if(hold!==timer||frame!==current||blocksPlay()||page!=='battle')return
     dialog('inspect',s.name,`<p>${esc(s.description)}</p><b>${esc(s.issue)}</b>`)
   },480)
 })
@@ -1294,12 +1494,13 @@ for(const key of ['pointerup','pointercancel','pointermove'])root.addEventListen
 addEventListener('blur',cancelHold)
 root.addEventListener('click',event=>{
   const button=event.target.closest('button[data-do]')
-  if(!button||button.disabled||(modal&&!overlay.contains(button)))return
+  if(modal==='peek'&&!overlay.contains(event.target)&&!event.target.closest('.flags,.stock'))closeDialog()
+  if(!button||button.disabled||(blocksPlay()&&!overlay.contains(button)))return
   if(!theme||[...loops.values()].some(a=>a.paused))track(theme||'crossing',pressure)
   const op=button.dataset.do.split(':')[0]
   if(!['hand','pick','skill','charge','confirm','cancel'].includes(op)&&!(op==='unit'&&aim))
     sound(['back','home','abort','close'].includes(op)?'ui_back':'ui_click')
-  if(button.classList.contains('unit')&&event.target.closest('.flags'))return inspect(Number(button.dataset.id),true)
+  if(op==='badge')return peek(player(+button.dataset.do.split(':')[1]),+button.dataset.status)
   Promise.resolve(command(button.dataset.do)).catch(e=>{console.error(e);toast('暂时无法加载，请重试')})
 })
 root.addEventListener('input',event=>{
@@ -1328,11 +1529,11 @@ addEventListener('keydown',event=>{
     if(event.key==='Enter'&&event.target.id==='text')command('send')
     return
   }
-  if(page!=='battle'||modal)return
+  if(page!=='battle'||blocksPlay())return
   if(event.code==='KeyV')globalThis.Court3D?.camera()
   if(event.code==='KeyT')globalThis.Court3D?.time()
   if(['1','2','3'].includes(event.key))document.querySelectorAll('.hand')[Number(event.key)-1]?.click()
-  else if(event.code==='Space'){event.preventDefault();$('.charge')?.click()}
+  else if(event.code==='Space'&&!event.target.closest('.flags,.status-peek,.stock')){event.preventDefault();$('.charge')?.click()}
 })
 if(sessionStorage.ajokeResume){
   dialog('resume','继续对战','<p>有一场尚未结束的联机对战。</p>',btn('home','返回主菜单')+btn('resume','重新连接','gold'))

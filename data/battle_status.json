@@ -1,7 +1,7 @@
 {
   "colors":{"gold":"#ffcc56","jade":"#70f1de","red":"#ff8568","iris":"#c7acff","white":"#fff9e9"},
-  "columns":4,"rows":7,
-  "singleShield":{"label":"圣盾","effect":"完全抵消下一次可格挡的伤害，随后消失。"},
+  "columns":4,"rows":8,
+  "singleShield":{"icon":30,"label":"圣盾","effect":"完全抵消下一次可格挡的伤害，随后消失。"},
   "items":[
     {"field":"ftg_marked_by","web":"ftg_marked_by","icon":0,"tone":"gold","label":"飞雷神","value":"owners","effect":"施术者遇袭可换位。若攻击来自被标记者，还可闪避并反击。被标记者可用一次行动拔除。"},
     {"field":"jiedu_by","web":"jiedu_by","icon":1,"tone":"iris","label":"解","value":"owners","effect":"施加者对该目标的距离视为 1，伤害增加 1。"},
@@ -10,7 +10,7 @@
     {"field":"counter_stance","web":"counter_stance","icon":3,"tone":"red","label":"招架","value":"flag","effect":"下一次受击减伤并反击。受控时不能触发。"},
     {"field":"uchiha_stance","web":"uchiha_stance","icon":20,"tone":"red","label":"宇智波流","value":"flag","effect":"受击时减伤，反击封技并暂时无法被选中。"},
     {"field":"shield","web":"shield","icon":2,"tone":"jade","label":"护盾","value":"shield","effect":"优先吸收伤害，耗尽后消失。"},
-    {"field":"immune_next_attack","web":"immune_next_attack","icon":8,"tone":"jade","label":"下次免伤","value":"once","effect":"抵消下一次攻击的伤害，用后消失。"},
+    {"field":"immune_next_attack","web":"immune_next_attack","icon":28,"tone":"jade","label":"下次免伤","value":"once","effect":"抵消下一次攻击的伤害，用后消失。"},
     {"field":"paralyze_turns","web":"paralyze","icon":4,"tone":"red","label":"麻痹","value":"turns","effect":"跳过出拳，无法触发招架和飞雷神拦截。"},
     {"field":"knockdown_turns","web":"knockdown","icon":6,"tone":"red","label":"击飞","value":"turns","effect":"仍可出拳，赢得行动时只能聚气。"},
     {"field":"skill_disabled_turns","web":"skill_disabled","icon":7,"tone":"red","label":"封技","value":"turns","effect":"不能施放主动技能，仍可普攻或聚气。"},
@@ -23,7 +23,7 @@
     {"field":"bell_count","web":"bell_count","icon":12,"tone":"gold","label":"钟","value":"count","effect":"可消耗钟发动招架或特定技能。"},
     {"field":"gate_count","web":"gate_count","icon":13,"tone":"jade","label":"八门","value":"count","effect":"聚气增加门数，第八门改变形态与招式。"},
     {"field":"phantom_count","web":"phantom_count","icon":14,"tone":"jade","label":"幻影","value":"count","effect":"可用于闪避或释放需要幻影的招式。"},
-    {"field":"nine_tails_stage","web":"nine_tails_stage","icon":10,"tone":"gold","label":"九尾","value":"phase","effect":"依次施放咆哮、大爪、尾兽玉。"},
+    {"field":"nine_tails_stage","web":"nine_tails_stage","icon":29,"tone":"gold","label":"九尾","value":"phase","effect":"依次施放咆哮、大爪、尾兽玉。"},
     {"field":"binding_field_turns","web":"binding_field_turns","icon":23,"tone":"iris","label":"结界","value":"turns","effect":"可重复使用结界内记录的技能，仍需支付气。"},
     {"field":"projected_skill","web":"projected_skill_path","icon":22,"tone":"iris","label":"投影","value":"copy","effect":"获得一份临时技能，施放后消失。"},
     {"field":"immortal_medal","web":"immortal_medal","icon":16,"tone":"gold","label":"免死金牌","value":"flag","effect":"抵消一次致命伤害，用后消失。"},

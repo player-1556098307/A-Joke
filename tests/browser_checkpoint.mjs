@@ -3,14 +3,16 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import vm from 'node:vm'
 
-const source = readFileSync(new URL('../browser/game.js', import.meta.url), 'utf8')
+const scripts = ['record.js','return_order.js','return_ink.js','ink_health.js','game.js'].map(file=>readFileSync(new URL('../browser/'+file, import.meta.url), 'utf8'))
 const localStorage = {getItem() {return null}}
 function tab(id) {
   const el = {style:{setProperty(){}}, addEventListener(){}, replaceChildren(){}}
   const context = vm.createContext({localStorage, sessionStorage:{}, Audio:class {},
-    document:{querySelector:()=>el}, innerWidth:960, innerHeight:540,
+    document:{querySelector:()=>el,documentElement:{clientWidth:960,clientHeight:540},head:{insertAdjacentHTML(){}},addEventListener(){}},
     setInterval(){}, clearTimeout(){}, addEventListener(){}})
-  vm.runInContext(source + '\ntrack=sound=()=>{}',context)
+  vm.runInContext('window=globalThis',context)
+  for(const script of scripts)vm.runInContext(script,context)
+  vm.runInContext('track=sound=()=>{}',context)
   const receive = event => vm.runInContext('receive('+JSON.stringify(event)+')',context)
   receive(['start',{seat:0,mode:'tower',save:'shared',save_owner:id}])
   return (save_error='') => receive(['65',{victory:false,floor:1,stats:{},save_error}])

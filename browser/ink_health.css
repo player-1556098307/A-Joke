@@ -1,0 +1,82 @@
+/* 图集基准 400 × 352。只有名牌底图随宽度伸缩，文字和血槽保持水平。 */
+.state,.hud{color:#fff5dd;white-space:nowrap;font:800 15px/1 var(--ink-sans,Aj),"Microsoft YaHei",sans-serif}
+.state:before,.state em,.state.critical:after,:is(.state,.hud) .qi:before,.hud{background:var(--ink-atlas,url(clear_ink.svg)) no-repeat 0 0/400px 352px}
+.state{position:absolute;width:var(--plate,152px);height:44px;isolation:isolate}
+.state:before{content:"";position:absolute;inset:0;z-index:-1;background-size:calc(100% * 400/186) 352px}
+:is(.mine .state,.state.mine):before{background-position:calc(100% * 200/214) 0}
+.state strong{position:absolute;top:3px;line-height:21px;font-weight:800}
+.state em{position:absolute;left:12px;top:4px;width:19px;height:18px;text-align:center;color:#10182d;background-position:-120px -216px;font:850 13px/18px var(--ink-sans,Aj),"Microsoft YaHei",sans-serif}
+.state em.ally{background-position:-144px -216px}
+.state em.foe{background-position:-168px -216px}
+.state em.seat{width:22px;font-size:10px;background:#ffcf62;clip-path:polygon(3px 0,100% 0,100% 16px,calc(100% - 3px) 100%,0 100%,0 2px)}
+.state em.local{width:31px}
+.state.critical:after{content:"";position:absolute;left:-7px;top:22px;width:18px;height:18px;background-position:-208px -216px}
+:is(.state,.hud) .qi{position:absolute;display:flex;align-items:center;gap:2px;font-weight:850;line-height:20px;color:#ffcf62}
+:is(.state,.hud) .qi:before{content:"";width:13px;height:17px;background-position:-192px -216px}
+.state .qi{top:3px;right:12px}
+:is(.state,.hud) .qi.compact{font-size:12px}
+
+.state .life,.hud .health{position:absolute;display:flex;align-items:center;gap:6px;font-weight:850;font-variant-numeric:tabular-nums}
+.state .life{left:14px;right:12px;top:21px;height:20px;gap:4px}
+.state .life span,.hud .health span{flex:none;text-align:center}
+.state .life span{width:var(--reserve)}
+.state .life small,.hud .health small{color:#d9e3f5;font-size:12px;font-weight:700}
+.state .life small i,.hud .health small i{font:inherit;margin-inline:1px}
+:is(.state .life,.hud .health) .tight{letter-spacing:-.2px}
+:is(.state .life,.hud .health) .long{letter-spacing:-.3px}
+.state .life .compact{font-size:14px}
+.state .life .tight{font-size:13px}
+.state .life :is(.compact,.tight) small{font-size:11px}
+.state .life .long{font-size:12px}
+.state .life .long small{font-size:10px}
+:is(.mine,.ally) .state,.state:is(.mine,.ally),.hud{--life:#60e9c5;--shade:#138e95;--glint:#d2fff4}
+:is(.state,.hud) .meter{--pixel:calc(1px / var(--ink-scale,var(--scale,1)));position:relative;height:10px;flex:1;outline:var(--pixel) solid #050d1e;background:#425069}
+:is(.state,.hud) .meter.low{--life:#ff4a43;--shade:#aa1924;--glint:#ffd790}
+:is(.state,.hud) .meter.low+span{color:#ff9984}
+:is(.state,.hud) .meter.low+span small{color:#ffc7b3}
+:is(.state,.hud) .meter:before,:is(.state,.hud) .meter:after{content:"";position:absolute;inset:0}
+:is(.state,.hud) .meter:before{
+  width:max(var(--hp),var(--pixel));
+  --end:min(var(--pixel),100% - var(--pixel));
+  background:linear-gradient(to left,var(--glint,#ffe6bd) var(--end),transparent var(--end)),
+    linear-gradient(var(--glint,#ffe6bd) var(--pixel),var(--life,#ff866a) var(--pixel) calc(100% - 1.5px),var(--shade,#c84238) calc(100% - 1.5px))
+}
+:is(.state,.hud) .meter.empty:before{display:none}
+:is(.state,.hud) .meter:after{
+  /* 每四格只画三条短线，第四条长线独占一列。 */
+  background:repeating-linear-gradient(to right,
+      transparent 0 calc(var(--step) - var(--pixel)),#14233877 0 var(--step),
+      transparent 0 calc(2 * var(--step) - var(--pixel)),#14233877 0 calc(2 * var(--step)),
+      transparent 0 calc(3 * var(--step) - var(--pixel)),#14233877 0 calc(3 * var(--step)),
+      transparent 0 var(--major)) var(--pixel) bottom/100% var(--tick),
+    repeating-linear-gradient(to right,transparent 0 calc(var(--major) - var(--pixel)),#091932b8 0 var(--major)) var(--pixel) bottom/100% 7px;
+  background-repeat:no-repeat
+}
+
+.hud{position:relative;width:364px;height:104px;background-position:0 -100px}
+.hud .portrait-face{position:absolute;top:6px;left:6px;width:97px;height:97px;background-color:#204887;border-radius:50%;border:2px solid #10182d;box-shadow:0 0 0 1px #10182d;background-repeat:no-repeat}
+.hud .halo,.hud .stock{background:var(--ink-legacy,url(mofeng.svg)) no-repeat 0 -201px/372px 327.36px}
+.hud .halo{position:absolute;inset:0;width:111px;height:111px;pointer-events:none}
+.hud>strong,.hud>small{position:absolute;text-align:center;font:900 20px/26px var(--ink-serif,AjSerif),SimSun,serif}
+.hud>strong{left:104px;top:4px;width:103px}
+.hud>small{left:210px;top:10px;width:122px;font-size:14px;line-height:21px;color:#cfdbed}
+.hud .health{left:111px;top:34px;width:215px;height:26px;font-size:20px}
+.hud .health .meter{height:13px}
+.hud .health span{width:64px}
+.hud .health small{font-size:15px}
+.hud .health .compact{font-size:18px}
+.hud .health .compact small{font-size:14px}
+.hud .health .tight{font-size:16px}
+.hud .health .tight small{font-size:12px}
+.hud .health .long{font-size:13px}
+.hud .health .long small{font-size:9px}
+.hud .qi{left:102px;top:64px;width:52px;justify-content:center}
+.hud .qi:after{content:"气";font-size:13px}
+.hud button{background:transparent;border:none;border-radius:0;box-shadow:none;min-height:0;padding:0;color:inherit}
+.hud button:hover,.hud button:focus-visible{box-shadow:inset 0 -2px #ffcf62}
+.hud .control-mode{position:absolute;top:60px;left:275px;width:56px;height:30px;font-size:13px;display:flex;align-items:center;justify-content:center;gap:4px}
+.hud .resource{position:absolute;left:165px;top:60px;width:106px;height:30px;text-align:center;line-height:30px;color:#ffcf62;font-size:14px}
+.hud .stock{width:106px;height:30px;background-position:-113.46px -247.38px;text-align:left;padding-left:33px;color:#fff5dd;font-size:15px}
+.hud .stock.spent{background-position:-113.46px -280.86px}
+.hud .stock b{position:absolute;top:0;left:69px;width:32px;text-align:center;color:#10182d;font-size:18px;line-height:30px;font-weight:850}
+.hud .stock.compact b{font-size:14px}

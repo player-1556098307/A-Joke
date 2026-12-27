@@ -4,6 +4,7 @@ extends Control
 
 signal selected(pid: int)
 signal inspect(pid: int)
+signal badge_pressed(pid: int, index: int)
 signal hover(pid: int, inside: bool)
 
 const S = preload("res://ui/sky_theme.gd")
@@ -20,6 +21,8 @@ var _start := {}
 var _destination := {}
 var local_id := -1
 var tower := false
+var night_folds := false
+static var _glove_rim: ShaderMaterial
 var lighting := Lighting.new()
 var stage := preload("res://ui/court/stage.gd").new()
 var notice := Notice.new()
@@ -72,6 +75,7 @@ func _add_unit(p: PlayerState) -> void:
 	card.setup(p,local_id)
 	card.activated.connect(func(id): selected.emit(id))
 	card.inspect.connect(func(id): inspect.emit(id))
+	card.badge_pressed.connect(badge_pressed.emit)
 	card.hovered.connect(_hover)
 	cards[p.player_id] = card
 
@@ -163,6 +167,8 @@ func _layout_seats(order: Array[int], animate: bool) -> void:
 	travel = 0.0 if animate else 1.0
 	if animate:
 		_shift(0.0)
+	else:
+		ArenaUnit.arrange_moving_hud(self)
 	if skill: _face_aim()
 	queue_redraw()
 
@@ -178,7 +184,7 @@ func _shift(t: float) -> void:
 		var lift := sin(progress*PI)*arc*(-1.0 if b.position.x>=a.position.x else 1.0)
 		unit.size = a.size.lerp(b.size,progress)
 		unit.position = a.position.lerp(b.position,progress)+Vector2(0,lift)
-	if not _teleport:ArenaUnit.arrange_moving_hud(self)
+	ArenaUnit.arrange_moving_hud(self)
 	if t>=1.0:
 		_start.clear()
 		_destination.clear()
@@ -248,6 +254,14 @@ func visible_count() -> int:
 func _process(delta: float) -> void:
 	_impact_remaining=maxf(0.,_impact_remaining-delta*SettingsManager.anim_speed)
 	if stage.finale:return
+	# 折页跟随实际天色和夜幕领域，避免每帧重绘整套名牌。
+	var night := court.scene_id=="stellar_court"
+	if stage.active and not tower:
+		night = stage.garden.period()==2 or stage.garden.domain>=.18
+	if night_folds!=night:
+		night_folds=night
+		for unit:ArenaUnit in cards.values():
+			if unit.badges.size()>unit.visible_badges:unit.queue_redraw()
 	if travel<1.0:
 		if _hold_seats and _impact_remaining>0. and not SettingsManager.reduced_fx:return
 		var length:=.18 if _teleport else SHIFT_SECONDS
@@ -298,13 +312,17 @@ func reveal(pid: int, gesture: int) -> void:
 	mark.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	mark.mouse_filter = MOUSE_FILTER_IGNORE
 	mark.texture = S.hand(gesture)
+	mark.texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if gesture>=4:
+		if not _glove_rim:
+			_glove_rim=ShaderMaterial.new()
+			_glove_rim.shader=preload("res://ui/reveal_glove.gdshader")
+		mark.material=_glove_rim
 	mark.z_index = 5
 	card.add_child(mark)
 	var left := card.get_rect().get_center().x<size.x*.5
-	# 亮拳和常驻印记分列在人物两侧。
-	if not card.badges.is_empty():left=not left
 	var inset := -9. if left else card.size.x-33.
-	S.place(mark,inset,41,42,42)
+	S.place(mark,inset,card.plate_rect().end.y+10,42,42)
 	mark.pivot_offset = mark.size*0.5
 	mark.scale = Vector2.ONE*0.4
 	var t := mark.create_tween()
@@ -540,7 +558,6 @@ func float_text(id: int, text: String, color: Color, points := 23, hit := 0, del
 	var span := 220.
 	if cards.has(id):
 		var side:=(-1. if p.x<size.x*.5 else 1.)
-		if cards[id].status_box.has_area():side=-side
 		p.x += side*cards[id].size.x*.61
 		span = clampf(S.font(800).get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,points).x+22,80,220)
 	if hit > 0:

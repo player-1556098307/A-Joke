@@ -4,6 +4,7 @@ extends Button
 
 const S = preload("res://ui/sky_theme.gd")
 const Print = preload("res://ui/battle_print.gd")
+const DUEL_CARDS = preload("res://assets/sky/interface/duelist-cards.svg")
 const BRONZE := Color("#80522a")
 const LIGHT := Color("#ffedbd")
 const DARK := Color("#071429")
@@ -75,18 +76,22 @@ func _draw() -> void:
 	var front := Rect2(0,y-81,w,81)
 	var lit := _over>0.2 or has_focus()
 	draw_set_transform(Vector2(-1,lift+1),-.018)
-	var tint: Color = Print.SUITS[hand-1]
-	var face := Print.flag(front,tint.lightened(.12*_over),12)
-	var origin := Vector2(w*.5,y-4)
-	for i in 5:
-		var x := 14+i*(w-17)/5
-		face.polygon(PackedVector2Array([origin,Vector2(x,y-81),Vector2(x+8,y-81)]),Color(1,1,1,.12))
-	face.draw(self)
-	Print.dots(self,Vector2(15,y-78))
-	Print.dots(self,Vector2(w-5,y-78),true)
-	var side := 91.0 if hand==1 else 77.0
-	var angle: float = [-.21,.09,.16,-.12,.12][hand-1]
-	var pos := Vector2(w*.54,y-14+lift)
+	if hand>3:
+		var cell := DUEL_CARDS.get_size()/Vector2(2,1)
+		draw_texture_rect_region(DUEL_CARDS,front,Rect2(Vector2((hand-4)*cell.x,0),cell))
+	else:
+		var tint: Color = Print.SUITS[hand-1]
+		var face := Print.flag(front,tint.lightened(.12*_over),12)
+		var origin := Vector2(w*.5,y-4)
+		for i in 5:
+			var x := 14+i*(w-17)/5
+			face.polygon(PackedVector2Array([origin,Vector2(x,y-81),Vector2(x+8,y-81)]),Color(1,1,1,.12))
+		face.draw(self)
+		Print.dots(self,Vector2(15,y-78))
+		Print.dots(self,Vector2(w-5,y-78),true)
+	var side := 91.0 if hand==1 else (76.0 if hand>3 else 77.0)
+	var angle: float = [-.21,.09,.16,-.12,.10][hand-1]
+	var pos := Vector2(w*(.56 if hand==4 else .48 if hand==5 else .54),y-(24 if hand>3 else 14)+lift)
 	var area := Rect2(-side*.5,-side,side,side)
 	draw_set_transform(pos+Vector2(-2,2),angle)
 	draw_texture_rect(_art,area,false,Print.INK)

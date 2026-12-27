@@ -116,5 +116,11 @@ func _draw() -> void:
 		draw_colored_polygon(Print.slant(badge,3),Color("#af2142"))
 		Print.label(self,"限",badge,12,Print.PAPER)
 	Print.label(self,caption,Rect2(7,57,width-16,21),14,S.MIST if disabled else Print.PAPER,900)
-	Print.label(self,_summary,Rect2(4,77,width-16,20),12,S.RUBY if price.contains("血") and not disabled else gold)
+	# 狭窄卡底优先保留实际消耗和完整距离，省略分隔点。
+	var line:=_summary
+	var room:=width-16.
+	if S.font(800).get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,12).x>room:
+		line=line.replace(" · "," ")
+		room=width-12.
+	Print.label(self,line,Rect2((width-room)*.5-4.,77,room,20),12,S.RUBY if price.contains("血") and not disabled else gold)
 	draw_set_transform(Vector2.ZERO)

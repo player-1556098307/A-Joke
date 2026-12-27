@@ -4,8 +4,6 @@ extends RefCounted
 const S = preload("res://ui/sky_theme.gd")
 const INK := Color("#101a2e")
 const PAPER := Color("#fff9e9")
-const LIFE := Color("#71e8cc")
-const RIVAL := Color("#ff755b")
 const SUITS := [Color("#df442a"),Color("#2855b6"),Color("#128580"),Color("#d46b1d"),Color("#6242b4")]
 
 static func accent(id: String) -> Color:
@@ -97,10 +95,6 @@ class Bands:
 		points.append_array(shape)
 		for vertex in shape:colors.append(color)
 
-	func bolt(at: Vector2, size: float, color: Color) -> void:
-		var shape := PackedVector2Array([Vector2(.60,0),Vector2(.07,.58),Vector2(.45,.58),Vector2(.35,1),Vector2(.94,.38),Vector2(.56,.38)])
-		polygon(Transform2D(0,Vector2.ONE*size,0,at-Vector2.ONE*size*.5)*shape,color)
-
 	func add(rect: Rect2, tilt: float, top: Color, bottom := Color.TRANSPARENT) -> void:
 		var i := points.size()
 		var shade := bottom if bottom.a else top
@@ -108,23 +102,28 @@ class Bands:
 		colors.append_array([top,top,shade,shade])
 		indices.append_array([i,i+1,i+2,i,i+2,i+3])
 
+	# 入参是实际渲染像素。外框、亮边和刻度都沿同一整数网格排印。
 	func meter(r: Rect2, value: float, maximum: float, fill: Color, trail := 0.) -> void:
-		var length := r.size.x-2.
-		var step := length/maxf(1.,maximum)
-		var lit := clampf(value*step,0.,length)
-		add(r.grow(1),2,Color("#070e21"))
-		add(r,2,Color("#242c46"),Color("#48516c"))
-		if trail>value:
-			add(Rect2(r.position,Vector2(minf(length,trail*step)+2,r.size.y)),2,PAPER)
-		if lit>0:
-			add(Rect2(r.position,Vector2(lit+2,r.size.y)),2,fill.lightened(.18),fill.darkened(.16))
-			add(Rect2(r.position+Vector2(1,0),Vector2(lit+1,r.size.y*.4)),1,Color(1,1,1,.35),Color(1,1,1,.09))
-			add(Rect2(r.position+Vector2(2,0),Vector2(lit,1)),0,Color(1,1,1,.62))
-			if lit<length:add(Rect2(r.position+Vector2(lit-.75,0),Vector2(3,r.size.y)),2,Color(1,1,1,.77))
-		# 首领血量上限高，按五点一格，避免细刻度连成一片。
-		var stride := 1 if step>=4. else 5
+		var step:=r.size.x/maxf(1.,maximum)
+		var lit:=clampf(roundf(value*step),1. if value>0. else 0.,r.size.x)
+		var after:=clampf(roundf(trail*step),lit,r.size.x)
+		var h:=r.size.y
+		add(r.grow(1.),0,Color("#070f20"))
+		add(r,0,Color("#425069"))
+		if after>lit:add(Rect2(r.position,Vector2(after,h)),0,PAPER)
+		if lit>0.:
+			add(Rect2(r.position,Vector2(lit,h)),0,fill)
+			add(Rect2(r.position,Vector2(lit,1)),0,fill.lightened(.58))
+			var shade:=2. if h>=13. else 1.
+			add(Rect2(r.position.x,r.end.y-shade,lit,shade),0,fill.darkened(.26))
+		var stride:=1 if step>=4. else 5
 		for k in range(stride,ceili(maximum),stride):
-			add(Rect2(r.position+Vector2(roundf(step*k),0),Vector2(3,r.size.y)),2,Color(INK,.57))
+			var x:=roundf(k*step)
+			if x<1. or x>=r.size.x:continue
+			var major:=k%4==0
+			var tick:=roundf(h*(.7 if major else (.3 if step*stride<5. else .4)))
+			add(Rect2(r.position.x+x,r.end.y-tick,1,tick),0,Color("#091932b8") if major else Color("#14233877"))
+		if lit>1.:add(Rect2(r.position.x+lit-1.,r.position.y,1,h),0,Color(PAPER,.75))
 
 	func draw(canvas: CanvasItem) -> void:
 		RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(),indices,points,colors)

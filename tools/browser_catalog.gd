@@ -18,6 +18,7 @@ func _ready() -> void:
 	catalog.rush=SkyArena.RUSH_SKILLS
 	catalog.conditions=ArenaUnit.Tags.schema
 	catalog.skills={}
+	catalog.markCosts={}
 	catalog.portraits={}
 	for id in ProfileArt.IDS:
 		var eye:=SkillCutin.eye(id)
@@ -77,6 +78,7 @@ func _ready() -> void:
 
 func register_skill(catalog:Dictionary,skill:SkillData) -> void:
 	if skill.resource_path:catalog.skills[skill.resource_path]=skill.skill_name
+	if skill.ftg_cost:catalog.markCosts[skill.skill_name]=skill.ftg_cost
 	if skill.is_limited and skill.skill_name not in catalog.limited:catalog.limited.append(skill.skill_name)
 	if (skill.energy_cost>=4 or skill.is_limited) and skill.skill_name not in catalog.heavy:
 		catalog.heavy.append(skill.skill_name)

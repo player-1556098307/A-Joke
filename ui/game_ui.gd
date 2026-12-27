@@ -26,6 +26,9 @@ var _current_round: int = 0
 var _elimination_log: Array[Dictionary] = []
 var _elim_order: int = 0
 const S = preload("res://ui/sky_theme.gd")
+const StatusPanel = preload("res://ui/battle_status_panel.gd")
+const LogRow = preload("res://ui/battle_log_row.gd")
+const Mark = LogRow.Mark
 var hud := BattleHud.new()
 ## 联机模式客户端引用（非 null 时走网络通道）
 var net_client: NetworkGameClient = null
@@ -40,13 +43,6 @@ const LT_WIN    := 1
 const LT_DAMAGE := 2
 const LT_STATUS := 3
 const MAX_LOG_ENTRIES := 200
-
-const LOG_COLORS := [
-	[Color("#1b3454"),Color("#2e4969"),Color("#c6defb"),S.MIST],
-	[Color("#193e48"),Color("#376758"),S.JADE,S.IVORY],
-	[Color("#412a3e"),Color("#673950"),S.RUBY,S.IVORY],
-	[Color("#352f39"),Color("#625141"),S.GOLD,S.IVORY],
-]
 
 var _turn_timer: Timer
 var _turn_seconds_left: float = 0.0
@@ -186,6 +182,7 @@ func _style_panels() -> void:
 	hud.build(self, players_container)
 	players_container.selected.connect(_seat_tapped)
 	players_container.inspect.connect(_inspect_seat)
+	players_container.badge_pressed.connect(_inspect_badge)
 	players_container.hover.connect(_seat_hovered)
 	for i in 3:
 		var b: BattleOrb = [btn_rock,btn_scissors,btn_paper][i]
@@ -263,7 +260,7 @@ func _center_overlay(overlay: Control) -> void:
 
 func _hide_hover() -> void:
 	_tooltip_hovered_pid = -1
-	if not _tooltip_fixed:
+	if not _tooltip_fixed or _skill_tooltip is StatusPanel:
 		_hide_skill_tooltip()
 
 func _setup_turn_timer() -> void:
@@ -436,6 +433,7 @@ func _show_damage_popup(target_id: int, amount: float, kind := "normal",result:D
 	players_container.float_text(target_id,label,color if amount>0. else S.GOLD,23 if amount>0. else 16,hit,ArenaFX.IMPACT)
 
 func setup_players(players: Array[PlayerState]) -> void:
+	_hide_hover()
 	_human_player_id = -1
 	_current_round = GameManager._current_round_number
 	_elimination_log.clear()
@@ -458,7 +456,7 @@ func _reset_log_filter(players: Array[PlayerState]) -> void:
 	hud.log_filter.add_item("全部角色")
 	hud.log_filter.set_item_metadata(0,-1)
 	for p in players:
-		hud.log_filter.add_item("%d · %s" % [p.player_id+1,p.character.character_name])
+		hud.log_filter.add_item("%d · %s" % [p.player_id+1,CharacterRegistry.short_name(p.character)])
 		hud.log_filter.set_item_metadata(hud.log_filter.item_count - 1,p.player_id)
 		if p.player_id==_log_filter_pid: hud.log_filter.select(hud.log_filter.item_count-1)
 
@@ -488,6 +486,26 @@ func _seat_hovered(pid: int, inside: bool) -> void:
 
 func _inspect_seat(pid: int) -> void:
 	_show_skill_tooltip(pid,true)
+
+func _inspect_stock() -> void:
+	var p := GameManager.get_player(_human_player_id)
+	if p and not is_spectating and CharacterRegistry.id_for(p.character)=="minato":
+		_inspect_badge(_human_player_id,-1)
+
+func _inspect_badge(pid: int, index: int) -> void:
+	var unit: ArenaUnit = _player_cards.get(pid)
+	if _has_modal() or not unit or not unit.player.is_alive or index>=unit.badges.size():return
+	if _skill_tooltip is StatusPanel and _skill_tooltip.unit==unit and unit.inspected_badge==index:
+		_hide_skill_tooltip()
+		return
+	_hide_skill_tooltip()
+	_tooltip_hovered_pid = -1
+	_tooltip_fixed = true
+	var panel := StatusPanel.new()
+	_skill_tooltip = panel
+	panel.close_requested.connect(_hide_skill_tooltip)
+	add_child(panel)
+	panel.setup(unit,index)
 
 func _show_skill_tooltip(pid: int, fixed := false) -> void:
 	_hide_skill_tooltip()
@@ -553,6 +571,8 @@ func _show_skill_tooltip(pid: int, fixed := false) -> void:
 
 func _hide_skill_tooltip() -> void:
 	if is_instance_valid(_skill_tooltip):
+		if _skill_tooltip is StatusPanel:
+			_skill_tooltip.clear_selection()
 		_skill_tooltip.queue_free()
 	_skill_tooltip = null
 	_tooltip_fixed = false
@@ -590,25 +610,31 @@ func _player_name(pid: int) -> String:
 	var player := GameManager.get_player(pid)
 	return player.player_name if player else str(pid)
 
-func _log_status(pid: int, text: String, kind := LT_STATUS) -> void:
-	_append_log(text,kind,pid)
+func _log_status(pid: int, text: String, kind := LT_STATUS, art:Dictionary={}) -> void:
+	_append_log(text,kind,pid,[],-1,art)
 	_refresh_player_card(pid)
+
+func _log_move(text:String, kind:int, pid:int, target:int, verb:String, mark:int, result:String) -> void:
+	_append_log(text,kind,pid,[],target,LogRow.action(pid,verb,mark,result,target))
 
 func _refresh_player_card(player_id: int) -> void:
 	var card: ArenaUnit = _player_cards.get(player_id)
 	if card:
 		card.refresh()
+		if _skill_tooltip is StatusPanel and _skill_tooltip.unit==card and _skill_tooltip.stale():
+			_hide_skill_tooltip()
 
 func _refresh_all_distances() -> void:
 	_refresh_all_cards()
 
 func _refresh_all_cards() -> void:
 	if players_container.sync_seats():
+		if _skill_tooltip is StatusPanel:_hide_skill_tooltip()
 		if _log_filter_pid != -1 and not _player_cards.has(_log_filter_pid):
 			_on_filter_button_pressed(-1)
 		_reset_log_filter(GameManager._players)
-	for card: ArenaUnit in _player_cards.values():
-		card.refresh()
+	for pid in _player_cards:
+		_refresh_player_card(pid)
 
 func _show_all_thinking() -> void:
 	var voters: Array = net_client.frame.get("participants",[]) if net_client else GameManager._rps_participants
@@ -634,6 +660,7 @@ func _hide_all_thinking() -> void:
 
 func _mark_decided(player_id: int) -> void:
 	if player_id==_human_player_id:
+		if _skill_tooltip is StatusPanel:_hide_skill_tooltip()
 		_stop_turn_timer()
 		_gesture_due = false
 		if _current_phase_for_timer==GameManager.GamePhase.ODD_EVEN_INPUT:
@@ -660,62 +687,34 @@ func _rebuild_log_display() -> void:
 		var ep: int = entry.get("pid", -1)
 		if not _log_visible(ep,entry.get("other",-1)):
 			continue
-		_add_log_row(entry["text"], entry["type"], entry.get("details", []))
+		_add_log_row(entry)
 	await get_tree().process_frame
 	log_scroll.scroll_vertical = log_scroll.get_v_scroll_bar().max_value
 
-func _log_label(parent: VBoxContainer, text: String, colors: Array, detail := false) -> void:
-	var label := Label.new()
-	label.text = "  " + text if detail else text
-	label.add_theme_font_override("font",S.font() if detail else S.font(650))
-	label.add_theme_font_size_override("font_size",12 if detail else 13)
-	label.add_theme_color_override("font_color",colors[3] if detail else colors[2])
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(label)
-
-func _add_log_row(text: String, log_type: int, details: Array) -> PanelContainer:
-	var colors: Array = LOG_COLORS[log_type]
-	var row := PanelContainer.new()
-	var s := StyleBoxFlat.new()
-	s.bg_color = Color(colors[0],.47)
-	s.border_color = Color(colors[2],.64)
-	s.border_width_left = 2
-	s.set_corner_radius_all(3)
-	s.content_margin_left = 8.0; s.content_margin_right = 8.0
-	s.content_margin_top  = 4.0; s.content_margin_bottom = 4.0
-	row.add_theme_stylebox_override("panel", s)
-	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	var vbox := VBoxContainer.new()
-	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	vbox.add_theme_constant_override("separation", 2)
-	row.add_child(vbox)
-
-	_log_label(vbox,text,colors)
-	for det in details:
-		_log_label(vbox,str(det),colors,true)
-
+func _add_log_row(entry:Dictionary) -> void:
+	var row:=LogRow.new()
+	row.setup(entry)
+	if not _log_rows.is_empty() and _log_rows[-1].combine(entry):row.hide()
 	log_vbox.add_child(row)
 	_log_rows.append(row)
-	return row
 
-func _append_log(text: String, log_type: int = LT_PHASE, pid: int = -1, details: Array[String] = [], other := -1) -> void:
-	_log_entries.append({"text": text, "type": log_type, "pid": pid, "details": details.duplicate(), "other":other})
+func _append_log(text: String, log_type: int = LT_PHASE, pid: int = -1, details: Array[String] = [], other := -1, art:Dictionary={}) -> void:
+	var entry:={"text":text, "type":log_type, "pid":pid, "details":details.duplicate(), "other":other, "art":art}
+	_log_entries.append(entry)
 	while _log_entries.size() > MAX_LOG_ENTRIES:
 		var removed: Dictionary = _log_entries.pop_front()
 		if _log_visible(removed.get("pid", -1),removed.get("other",-1)) and not _log_rows.is_empty():
 			_log_rows[0].queue_free()
 			_log_rows.pop_front()
+			if not _log_rows.is_empty():_log_rows[0].show()
 	if not _log_visible(pid,other):
 		return
-	_add_log_row(text, log_type, details)
+	var scroll:=log_scroll.get_v_scroll_bar()
+	var follow:=scroll.value+scroll.page>=scroll.max_value-2.
+	_add_log_row(entry)
+	if not follow:return
 	await get_tree().process_frame
-	log_scroll.scroll_vertical = log_scroll.get_v_scroll_bar().max_value
+	log_scroll.scroll_vertical = scroll.max_value
 
 # ── Skill availability ────────────────────────────────────────────────────────
 
@@ -794,24 +793,24 @@ func _show_target_panel(skill_index: int, skill: SkillData) -> void:
 	if _view_size().x >= 940:
 		SkillArt.framed(target_panel,SkillArt.icon(actor.character,skill,actor.gate_count>=8),62)
 	var summary := VBoxContainer.new()
-	summary.custom_minimum_size.x = 148
+	summary.custom_minimum_size.x = 132
 	summary.alignment = BoxContainer.ALIGNMENT_CENTER
 	target_panel.add_child(summary)
 	S.wrapped_label(summary,SkillArt.short_name(skill),16,S.GOLD,700).tooltip_text = skill.skill_name
 	var resource_line := SkillArt.cost(actor,skill) + "  ·  " + _skill_range_str(skill)
 	S.label(summary,resource_line,13,S.RUBY if hp_cost else S.JADE,600).custom_minimum_size.y = 22
-	var effect := VBoxContainer.new()
-	effect.size_flags_horizontal = SIZE_EXPAND_FILL
-	target_panel.add_child(effect)
 	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	effect.add_child(scroll)
-	S.wrapped_label(scroll,SkillArt.description(actor,skill),14,S.IVORY).size_flags_horizontal = SIZE_EXPAND_FILL
-	_aim_detail = S.wrapped_label(effect,"点选场上高亮的角色" if choose else "确认后立即生效",13,S.JADE,600)
+	target_panel.add_child(scroll)
+	S.scroll_skin(scroll)
+	var detail := S.wrapped_label(scroll,SkillArt.description(actor,skill),13,S.IVORY)
+	detail.size_flags_horizontal = SIZE_EXPAND_FILL
+	detail.add_theme_constant_override("line_spacing",-1)
+	_aim_detail = S.wrapped_label(summary,"点选场上高亮的角色" if choose else "确认后立即生效",13,S.JADE,600)
 	_aim_detail.custom_minimum_size.y = 20
 	var ops := VBoxContainer.new()
-	ops.custom_minimum_size.x = 104
+	ops.custom_minimum_size.x = 94
 	ops.alignment = BoxContainer.ALIGNMENT_CENTER
 	target_panel.add_child(ops)
 	_confirm = S.button(ops,"确认施放",true,15)
@@ -869,12 +868,19 @@ func _clear_aim() -> void:
 	players_container.aim(null)
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and _aim_index >= 0:
+	if event is InputEventMouseButton and event.pressed and _skill_tooltip is StatusPanel:
+		_hide_skill_tooltip()
+		accept_event()
+	elif event is InputEventMouseButton and event.pressed and _aim_index >= 0:
 		_cancel_aim()
 		accept_event()
 
 func _input(event: InputEvent) -> void:
 	if not event.is_pressed() or _has_modal(): return
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and _skill_tooltip is StatusPanel:
+		get_viewport().set_input_as_handled()
+		_hide_skill_tooltip()
+		return
 	# 空格只提交聚气，不能同时按下上一次操作后仍有焦点的战报或倍速按钮。
 	if event is InputEventKey and not event.echo and event.keycode==KEY_SPACE and action_panel.visible:
 		get_viewport().set_input_as_handled()
@@ -1147,7 +1153,7 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 		Soundscape.update_pressure()
 		if _current_round == 1:
 			Soundscape.greet(GameManager.get_player(_human_player_id))
-		_append_log("第 %d 回合" % _current_round, LT_PHASE)
+		_append_log("第 %d 回合" % _current_round, LT_PHASE,-1,[],-1,{"round_header":true})
 	match phase:
 		GameManager.GamePhase.ODD_EVEN_INPUT:
 			_stop_turn_timer()
@@ -1161,7 +1167,7 @@ func _on_phase_changed(phase: GameManager.GamePhase, data: Dictionary = {}) -> v
 			var participants: Array = data.get("participants",GameManager._odd_even_participants)
 			_palm_due = _human_player_id in participants and _human_player_id not in data.get("decided",[]) and not is_spectating
 			_refresh_palm_prompt()
-			_append_log("── 手心手背（黑白配）──" , LT_PHASE)
+			_append_log("── 手心手背（黑白配）──",LT_PHASE,-1,[],-1,{"palm_prompt":true})
 			if _palm_due: _start_turn_timer()
 			_show_all_thinking()
 
@@ -1293,7 +1299,9 @@ func _queue_gesture(pid: int, gesture: int) -> void:
 func _play_all_gesture_reveals() -> void:
 	for entry in _pending_reveals:
 		players_container.reveal(entry.player_id,entry.gesture)
-		_append_log("%s%s 出了%s" % [entry.prefix,entry.p_name,entry.gname],LT_PHASE,entry.player_id)
+		var hand:int=entry.gesture if entry.gesture in [1,2,3] else 0
+		var art:=LogRow.action(entry.player_id,"加赛出拳" if entry.prefix else "出拳",Mark.EFFECT,entry.gname,-1,hand)
+		_append_log("%s%s 出了%s" % [entry.prefix,entry.p_name,entry.gname],LT_PHASE,entry.player_id,[],-1,art)
 	_pending_reveals.clear()
 
 func _on_round_resolved(result: Dictionary) -> void:
@@ -1307,7 +1315,9 @@ func _on_round_resolved(result: Dictionary) -> void:
 		var p := GameManager.get_player(int(winners[0]))
 		if p:
 			players_container.notice.tell(CharacterRegistry.short_name(p.character)+" 胜出")
-		_append_log("获胜方：%s" % (p.player_name if p else str(winners[0])), LT_WIN, int(winners[0]))
+		var art:=LogRow.action(int(winners[0]),"本轮胜出",Mark.WIN,"行动权")
+		if art:art.resolved=true
+		_append_log("获胜方：%s" % (p.player_name if p else str(winners[0])),LT_WIN,int(winners[0]),[],-1,art)
 	else:
 		var names: Array[String] = []
 		for wid in winners:
@@ -1430,6 +1440,7 @@ func _on_skill_button_pressed(skill_index: int, skill: SkillData) -> void:
 func _on_target_selected(target_id: int, skill_index: int) -> void:
 	if not target_panel.visible or skill_index != _aim_index or not _aim_skill or not ActionRules.needs_target(_aim_skill):
 		return
+	if _skill_tooltip is StatusPanel:_hide_skill_tooltip()
 	_aim_id = -1
 	if not _target_hint(target_id).is_empty():
 		SFXManager.play("reject")
@@ -1493,6 +1504,7 @@ func _on_skill_applied(logs: Array[Dictionary]) -> void:
 		var a_name := attacker.player_name if attacker else "?"
 		var s_name: String = entry.get("skill_name", "")
 		var skill_tag := "【%s】" % s_name if s_name != "" else ""
+		var verb := s_name if s_name else "普攻"
 		var effect_type: int = entry.get("effect_type", -1)
 		var res: Dictionary  = entry.get("result", {})
 		if res.get("counter_immune", false):
@@ -1509,23 +1521,24 @@ func _on_skill_applied(logs: Array[Dictionary]) -> void:
 				var msg := "%s 攻击 %s：%s抵挡%s，造成%s伤，剩余HP %s" % [move, t_name, ArenaFX.defense(res), absorbed, amount, remain] \
 							if absorbed > 0 \
 							else "%s 攻击 %s：造成 %s 伤害，剩余HP %s" % [move, t_name, amount, remain]
-				_append_log(msg,LT_DAMAGE,attacker_id,[],target_id)
+				var outcome:=LogRow.damage(amount) if amount>0. else ArenaFX.defense(res)
+				_log_move(msg,LT_DAMAGE,attacker_id,target_id,verb,Mark.HIT if amount>0. else Mark.BLOCK,outcome)
 				popup = "normal"
 			SkillEffect.EffectType.SHIELD:
 				var sv: float = res.get("shield_value", 0.0)
-				_append_log("%s 给 %s 施加%s" % [move, t_name, "全挡护盾" if sv == -1 else ("护盾 %s" % sv)], LT_STATUS, attacker_id)
+				_log_move("%s 给 %s 施加%s" % [move, t_name, "全挡护盾" if sv == -1 else ("护盾 %s" % sv)], LT_STATUS, attacker_id,target_id,s_name if s_name else "护盾",Mark.BLOCK,"圣盾" if sv<0 else "+"+str(sv).trim_suffix(".0"))
 			SkillEffect.EffectType.CLONE_SHIELD:
-				_append_log("%s 召唤分身保护 %s（每个分身抵挡一次伤害，聚气额外+1）" % [move, t_name], LT_STATUS, attacker_id)
+				_log_move("%s 召唤分身保护 %s（每个分身抵挡一次伤害，聚气额外+1）" % [move, t_name],LT_STATUS,attacker_id,target_id,s_name,Mark.BLOCK,"分身")
 			SkillEffect.EffectType.PARALYZE:
-				_append_log("%s 麻痹 %s %d 回合" % [move, t_name, res.get("turns", 0)], LT_STATUS, attacker_id)
+				_log_move("%s 麻痹 %s %d 回合" % [move, t_name, res.get("turns", 0)],LT_STATUS,attacker_id,target_id,s_name,Mark.EFFECT,"麻痹%d"%res.get("turns",0))
 			SkillEffect.EffectType.CHANGE_DISTANCE:
 				var dir := "拉近" if res.get("delta", 0) < 0 else "拉远"
 				_append_log("%s 与 %s 距离%s，当前: %d" % [move, t_name, dir, res.get("new_distance", 0)], LT_STATUS, attacker_id)
 				_refresh_all_distances()
 				continue
 			SkillEffect.EffectType.HEAL:
-				_append_log("%s 治疗 %s：回复 %s HP，剩余HP %s" % [move, t_name, res.get("heal_amount", 0.0), res.get("remaining_hp", 0.0)], LT_STATUS, attacker_id)
 				amount = res.get("heal_amount", 0.0)
+				_log_move("%s 治疗 %s：回复 %s HP，剩余HP %s" % [move, t_name, res.get("heal_amount", 0.0), res.get("remaining_hp", 0.0)],LT_STATUS,attacker_id,target_id,s_name if s_name else "治疗",Mark.HEAL,"+"+str(amount).trim_suffix(".0"))
 				popup = "heal"
 			SkillEffect.EffectType.DELAYED_DAMAGE:
 				_append_log("%s 对 %s 挂载延迟伤害（%d回合后受 %s 伤）" % [move, t_name, res.get("delay", 1), res.get("damage", 0.0)], LT_STATUS, attacker_id)
@@ -1535,10 +1548,10 @@ func _on_skill_applied(logs: Array[Dictionary]) -> void:
 					_append_log("%s 解锁 %s 的新技能【%s】" % [move, t_name, sname], LT_WIN, attacker_id)
 			SkillEffect.EffectType.FTG_MARK:
 				amount = res.get("damage_dealt", 0.0)
-				_append_log("🌀 %s 飞雷神标记 %s！受 %s 伤，剩余HP %s" % [move, t_name, amount, res.get("remaining_hp", 0.0)], LT_DAMAGE, attacker_id)
+				_log_move("🌀 %s 飞雷神标记 %s！受 %s 伤，剩余HP %s" % [move, t_name, amount, res.get("remaining_hp", 0.0)],LT_DAMAGE,attacker_id,target_id,"飞雷神",Mark.HIT if amount>0. else Mark.EFFECT,LogRow.damage(amount) if amount>0. else "标记")
 				popup = "normal"
 			SkillEffect.EffectType.FTG_CHARGE:
-				_append_log("🌀 %s 为 %s 聚飞雷神标记（共%d个）" % [move, t_name, res.get("ftg_marks", 0)], LT_STATUS, attacker_id)
+				_log_move("🌀 %s 为 %s 聚飞雷神标记（共%d个）" % [move, t_name, res.get("ftg_marks", 0)],LT_STATUS,attacker_id,target_id,"补充苦无",Mark.ENERGY,"%d 枚"%res.get("ftg_marks",0))
 			SkillEffect.EffectType.FTG_REMOVE:
 				_append_log("🌀 %s 拔除 %s 的飞雷神标记" % [move, t_name], LT_STATUS, attacker_id)
 			SkillEffect.EffectType.NINE_TAILS:
@@ -1546,14 +1559,14 @@ func _on_skill_applied(logs: Array[Dictionary]) -> void:
 			SkillEffect.EffectType.TRUE_DAMAGE:
 				amount = res.get("damage_dealt", 0.0)
 				var tremain: float = res.get("remaining_hp", 0.0)
-				_append_log("💫 %s 对 %s 造成 %s 真实伤害，剩余HP %s" % [move, t_name, amount, tremain], LT_DAMAGE, attacker_id)
+				_log_move("💫 %s 对 %s 造成 %s 真实伤害，剩余HP %s" % [move, t_name, amount, tremain],LT_DAMAGE,attacker_id,target_id,s_name if s_name else "真实伤害",Mark.HIT,LogRow.damage(amount))
 				popup = "true"
 			SkillEffect.EffectType.PIERCE_DAMAGE:
 				amount = res.get("damage_dealt", 0.0)
 				var premain: float = res.get("remaining_hp", 0.0)
 				var pcrit: bool   = res.get("crit", false)
 				var pmsg := "⚔️ %s 断头台穿透 %s！%s造成 %s 伤，剩余HP %s" % [move, t_name, "暴击!" if pcrit else "", amount, premain]
-				_append_log(pmsg, LT_DAMAGE, attacker_id)
+				_log_move(pmsg,LT_DAMAGE,attacker_id,target_id,"断头台·暴击" if pcrit else "断头台",Mark.HIT,LogRow.damage(amount))
 				popup = "crit" if pcrit else "pierce"
 			SkillEffect.EffectType.DEATH_SENTENCE:
 				var rounds: Array = res.get("rounds", [])
@@ -1595,7 +1608,7 @@ func _on_energy_gathered(player_id: int, amount: int) -> void:
 	var p := GameManager.get_player(player_id)
 	if not p:
 		return
-	_append_log("%s 聚气 +%d  ·  现有 %d 气" % [p.player_name, amount, p.energy], LT_STATUS, player_id)
+	_log_move("%s 聚气 +%d  ·  现有 %d 气" % [p.player_name, amount, p.energy],LT_STATUS,player_id,-1,"聚气",Mark.ENERGY,"+%d 气"%amount)
 	players_container.notice.tell(CharacterRegistry.short_name(p.character)+" · 聚气 +%d" % amount)
 	players_container.play_effect(player_id,"aura")
 	players_container.float_text(player_id,"+%d 气" % amount,S.GOLD,19)
@@ -1613,7 +1626,9 @@ func _on_player_eliminated(player_id: int) -> void:
 	})
 	if player:
 		var result := players_container.notice.eliminated(player)
-		_append_log(result,LT_WIN,player_id,[],player.last_hit_by_id)
+		var killer:=player.last_hit_by_id
+		var art:=LogRow.action(killer,"终结",Mark.KO,"击败",player_id) if killer>=0 and killer!=player_id else LogRow.action(player_id,"",Mark.KO,"退场")
+		_append_log(result,LT_WIN,player_id,[],killer,art)
 	else:
 		_append_log("★ %s 被淘汰！" % (player.player_name if player else str(player_id)), LT_WIN, player_id)
 	var card: Control = _player_cards.get(player_id)
@@ -1746,11 +1761,14 @@ func _on_tiebreak_resolved(winner_id: int) -> void:
 	_restore_card_styles()
 	var p := GameManager.get_player(winner_id)
 	if p: players_container.notice.tell(CharacterRegistry.short_name(p.character)+" 加赛胜出")
-	_append_log("── 加赛胜出：%s ──" % (p.player_name if p else str(winner_id)), LT_WIN)
+	_append_log("── 加赛胜出：%s ──" % (p.player_name if p else str(winner_id)),LT_WIN,-1,[],-1,LogRow.action(winner_id,"加赛胜出",Mark.WIN,"行动权"))
 
 # ── 黑白配（手心手背）UI 回调 ──────────────────────────────────
+var _revealed_palms:Dictionary={}
+
 func _on_odd_even_started(participant_ids: Array[int]) -> void:
-	_append_log("── 黑白配开始（%d人）──" % participant_ids.size(), LT_STATUS)
+	_revealed_palms={}
+	_append_log("── 黑白配开始（%d人）──" % participant_ids.size(),LT_STATUS,-1,[],-1,{"palm_count":participant_ids.size()})
 
 func _on_odd_even_resolved(choices: Dictionary, winners: Array[int], is_tie: bool) -> void:
 	SFXManager.play("draw" if is_tie else "reveal")
@@ -1760,8 +1778,9 @@ func _on_odd_even_resolved(choices: Dictionary, winners: Array[int], is_tie: boo
 		if card:
 			players_container.reveal(pid,4 if choices[pid] else 5)
 	_palm_tie = is_tie
+	_revealed_palms=LogRow.palms(choices,winners,is_tie)
 	if is_tie:
-		_append_log("没有少数方，重新黑白配", LT_STATUS)
+		_append_log("没有少数方，重新黑白配",LT_STATUS,-1,[],-1,_revealed_palms)
 	elif net_client:
 		_on_odd_even_finished(winners)
 
@@ -1769,30 +1788,31 @@ func _on_odd_even_finished(rps_participants: Array[int]) -> void:
 	if rps_participants.size() == 1:
 		var winner:=GameManager.get_player(rps_participants[0])
 		if winner:players_container.notice.tell(CharacterRegistry.short_name(winner.character)+" 单独晋级")
-		_append_log("── 黑白配结束，%s 单独晋级，无需出拳 ──" % _player_name(rps_participants[0]), LT_WIN)
+		_append_log("── 黑白配结束，%s 单独晋级，无需出拳 ──" % _player_name(rps_participants[0]),LT_WIN,-1,[],-1,_revealed_palms)
 	else:
-		_append_log("── 黑白配结束，%d人进入石头剪刀布：%s ──" % [rps_participants.size(), ", ".join(rps_participants.map(_player_name))], LT_WIN)
+		_append_log("── 黑白配结束，%d人进入石头剪刀布：%s ──" % [rps_participants.size(), ", ".join(rps_participants.map(_player_name))],LT_WIN,-1,[],-1,_revealed_palms)
+	_revealed_palms={}
 
 func _on_distance_changed(_from_id: int, _to_id: int, _new_distance: int) -> void:
 	_refresh_all_distances()
 
 func _on_player_skipped(player_id: int) -> void:
-	_log_status(player_id,"%s 被麻痹，跳过本回合" % _player_name(player_id))
+	_log_status(player_id,"%s 被麻痹，跳过本回合" % _player_name(player_id),LT_STATUS,LogRow.status(player_id,"paralyze_turns","跳过"))
 
 func _on_delayed_damage_triggered(player_id: int, damage: float, remaining_hp: float) -> void:
 	SFXManager.play("hit" if damage > 0 else "shield")
 	players_container.float_text(player_id,"延迟 −"+str(damage).trim_suffix(".0") if damage>0 else "抵挡",S.RUBY if damage>0 else S.GOLD,17)
 	var p_name := _player_name(player_id)
 	if damage > 0:
-		_append_log("⏰ %s 延迟伤害触发，受 %s 伤，剩余HP %s" % [p_name, damage, remaining_hp], LT_DAMAGE, player_id)
+		_log_move("⏰ %s 延迟伤害触发，受 %s 伤，剩余HP %s" % [p_name, damage, remaining_hp],LT_DAMAGE,player_id,-1,"延迟伤害",Mark.HIT,LogRow.damage(damage))
 		_play_attack_effect(player_id)
 	else:
-		_append_log("⏰ %s 延迟伤害被护盾完全抵挡" % p_name, LT_STATUS, player_id)
+		_log_move("⏰ %s 延迟伤害被护盾完全抵挡" % p_name,LT_STATUS,player_id,-1,"延迟伤害",Mark.BLOCK,"抵挡")
 	_refresh_player_card(player_id)
 
 func _on_clone_destroyed(player_id: int) -> void:
 	players_container.react(player_id,"clone","分身消散",S.JADE)
-	_log_status(player_id,"影分身：%s 的影分身被击破！" % _player_name(player_id))
+	_log_status(player_id,"影分身：%s 的影分身被击破！" % _player_name(player_id),LT_STATUS,LogRow.status(player_id,"clone_count","击破"))
 
 func _on_skill_unlocked(player_id: int, skill_name: String) -> void:
 	if player_id == _human_player_id: SFXManager.play("charged")
@@ -1802,7 +1822,7 @@ func _on_skill_unlocked(player_id: int, skill_name: String) -> void:
 	_log_status(player_id,"✦ %s 永久解锁技能【%s】" % [_player_name(player_id),skill_name], LT_WIN)
 
 func _on_bell_gained(player_id: int, bell_count: int) -> void:
-	_log_status(player_id,"🔔 %s 获得一个钟（共%d个）" % [_player_name(player_id),bell_count], LT_WIN)
+	_log_status(player_id,"🔔 %s 获得一个钟（共%d个）" % [_player_name(player_id),bell_count],LT_WIN,LogRow.status(player_id,"bell_count","%d 口"%bell_count))
 
 # ── 宇智波泉奈专属日志处理 ──
 func _on_glory_takeover(caster_id: int, target_id: int, damage: float, absorbed: float, clone_broken: bool) -> void:
@@ -1835,10 +1855,10 @@ func _on_glory_required(player_id: int, target_id: int) -> void:
 	_center_overlay(_glory_decision_dialog)
 
 func _on_uchiha_stance_entered(player_id: int) -> void:
-	_log_status(player_id,"🌀 %s 进入宇智波流招架状态" % _player_name(player_id))
+	_log_status(player_id,"🌀 %s 进入宇智波流招架状态" % _player_name(player_id),LT_STATUS,LogRow.status(player_id,"uchiha_stance","招架"))
 
 func _on_counter_stance_entered(player_id: int) -> void:
-	_log_status(player_id,"🛡 %s 进入防反状态" % _player_name(player_id))
+	_log_status(player_id,"🛡 %s 进入防反状态" % _player_name(player_id),LT_STATUS,LogRow.status(player_id,"counter_stance","生效"))
 
 func _on_counter_stance_triggered(target_id: int, attacker_id: int) -> void:
 	players_container.react(target_id,"parry","招架",S.GOLD)
@@ -1848,31 +1868,31 @@ func _on_counter_stance_triggered(target_id: int, attacker_id: int) -> void:
 	var t_name := target.player_name if target else str(target_id)
 	var immune := attacker != null and (attacker.invincible_turns > 0 or attacker.nine_tails_invincible)
 	var result := "免疫反击" if immune else "受到1点反击伤害"
-	_append_log("⚔ %s 招架并获得1气，%s%s" % [t_name, attacker.player_name if attacker else str(attacker_id),result], LT_DAMAGE, target_id)
+	_log_move("⚔ %s 招架并获得1气，%s%s" % [t_name, attacker.player_name if attacker else str(attacker_id),result],LT_DAMAGE,target_id,attacker_id,"招架反击",Mark.BLOCK if immune else Mark.HIT,"免疫" if immune else "−1")
 	_refresh_player_card(target_id)
 	if attacker:
 		_refresh_player_card(attacker_id)
 
 func _on_counter_stance_ended(player_id: int) -> void:
-	_log_status(player_id,"🛡 %s 防反状态结束" % _player_name(player_id))
+	_log_status(player_id,"🛡 %s 防反状态结束" % _player_name(player_id),LT_STATUS,LogRow.status(player_id,"counter_stance","结束"))
 
 func _on_skill_disabled(player_id: int, turns: int) -> void:
 	if turns > 0:
-		_log_status(player_id,"🔒 %s 被封技 %d 回合" % [_player_name(player_id),turns])
+		_log_status(player_id,"🔒 %s 被封技 %d 回合" % [_player_name(player_id),turns],LT_STATUS,LogRow.status(player_id,"skill_disabled_turns","%d 回合"%turns))
 	else:
-		_log_status(player_id,"🔓 %s 封技解除" % _player_name(player_id),LT_WIN)
+		_log_status(player_id,"🔓 %s 封技解除" % _player_name(player_id),LT_WIN,LogRow.status(player_id,"skill_disabled_turns","解除"))
 
 func _on_player_invincible(player_id: int, turns: int) -> void:
-	_log_status(player_id,"✦ %s 进入无敌状态（%d回合）" % [_player_name(player_id),turns], LT_WIN)
+	_log_status(player_id,"✦ %s 进入无敌状态（%d回合）" % [_player_name(player_id),turns],LT_WIN,LogRow.status(player_id,"invincible_turns","%d 回合"%turns))
 
 func _on_player_burning(player_id: int) -> void:
-	_log_status(player_id,"🔥 %s 进入燃烧状态" % _player_name(player_id), LT_DAMAGE)
+	_log_status(player_id,"🔥 %s 进入燃烧状态" % _player_name(player_id),LT_DAMAGE,LogRow.status(player_id,"burning","生效"))
 
 func _on_player_berserker(player_id: int) -> void:
-	_log_status(player_id,"💥 %s 进入狂战士状态" % _player_name(player_id), LT_DAMAGE)
+	_log_status(player_id,"💥 %s 进入狂战士状态" % _player_name(player_id),LT_DAMAGE,LogRow.status(player_id,"berserker","生效"))
 
 func _on_gate_changed(player_id: int, gate_count: int) -> void:
-	_log_status(player_id,"🚪 %s 八门开到第%d门" % [_player_name(player_id),gate_count])
+	_log_status(player_id,"🚪 %s 八门开到第%d门" % [_player_name(player_id),gate_count],LT_STATUS,LogRow.status(player_id,"gate_count","第%d门"%gate_count))
 
 func _on_eighth_gate_opened(player_id: int) -> void:
 	players_container.show_signature(player_id,"八门遁甲",player_id,S.RUBY)
@@ -1885,12 +1905,12 @@ func _on_burn_damage_triggered(player_id: int, damage: float, remaining_hp: floa
 	if damage > 0:
 		players_container.float_text(player_id,reason+" −"+str(damage).trim_suffix(".0"),S.RUBY,16)
 		SFXManager.play("hit")
-	_log_status(player_id,"🔥 %s 因%s失去%sHP，剩余HP %s" % [_player_name(player_id),reason,damage,remaining_hp],LT_DAMAGE)
+	_log_status(player_id,"🔥 %s 因%s失去%sHP，剩余HP %s" % [_player_name(player_id),reason,damage,remaining_hp],LT_DAMAGE,LogRow.action(player_id,reason,Mark.HIT,LogRow.damage(damage)))
 	_play_attack_effect(player_id)
 
 # ── 波风水门专属信号处理 ────────────────────────────────────────────
 func _on_ftg_mark_removed(player_id: int) -> void:
-	_log_status(player_id,"🌀 %s 身上的飞雷神标记已移除" % _player_name(player_id))
+	_log_status(player_id,"🌀 %s 身上的飞雷神标记已移除" % _player_name(player_id),LT_STATUS,LogRow.status(player_id,"ftg_marked_by","移除"))
 
 func _on_ftg_swap_triggered(swapper_id: int, swapped_id: int, original_target_id: int) -> void:
 	players_container.exchange(swapper_id,swapped_id)
@@ -2126,7 +2146,7 @@ func _on_action_result(data: Dictionary) -> void:
 			_tiebreak_candidate_ids.clear()
 			_restore_card_styles()
 			var p := GameManager.get_player(pid)
-			_append_log('── 加赛胜出：%s ──' % (p.player_name if p else str(pid)), LT_WIN)
+			_append_log('── 加赛胜出：%s ──' % (p.player_name if p else str(pid)),LT_WIN,-1,[],-1,LogRow.action(pid,"加赛胜出",Mark.WIN,"行动权"))
 		'bell_gained': _on_bell_gained(pid, data.get('bell_count', 0))
 		'counter_stance': _on_counter_stance_entered(pid)
 		'counter_triggered': _on_counter_stance_triggered(target_id, data.get('attacker_id', -1))
@@ -2402,7 +2422,7 @@ func _on_night_curtain_required(pid: int) -> void:
 func _on_night_curtain(pid: int) -> void:
 	var actor := GameManager.get_player(pid)
 	if not actor: return
-	_append_log("%s 开启夜幕，获得 1 气，本回合伤害归零。" % actor.player_name,LT_STATUS,pid)
+	_log_move("%s 开启夜幕，获得 1 气，本回合伤害归零。" % actor.player_name,LT_STATUS,pid,-1,"开启夜幕",Mark.ENERGY,"+1 气")
 	_refresh_player_card(pid)
 	players_container.float_text(pid,"夜幕",Color("#d6b5ff"),16)
 	if players_container.stage.active:players_container.stage.garden.domain=1.
@@ -2428,7 +2448,7 @@ func _on_lake_blessing_required(player_id: int, target_ids: Array[int]) -> void:
 		func(id: int): _decisions().submit_lake_blessing(player_id,id))
 
 func _on_lake_blessing_used(caster_id: int, target_id: int) -> void:
-	_append_log("💧 %s 湖之加护：%s 获得 1 气" % [_player_name(caster_id),_player_name(target_id)],LT_STATUS,caster_id)
+	_log_move("💧 %s 湖之加护：%s 获得 1 气" % [_player_name(caster_id),_player_name(target_id)],LT_STATUS,caster_id,target_id,"湖之加护",Mark.ENERGY,"+1 气")
 	_refresh_player_card(target_id)
 
 # ── 圣剑锻造（卡斯特）技能与目标选择 ──
@@ -2511,7 +2531,7 @@ func _on_sword_forge_used(caster_id: int, target_id: int, skill_name: String) ->
 	_refresh_player_card(target_id)
 
 func _on_sword_forge_fallback(caster_id: int, target_id: int) -> void:
-	_append_log("⚔ %s 圣剑锻造：%s 无可用技能，获得 3 气" % [_player_name(caster_id),_player_name(target_id)],LT_STATUS,caster_id)
+	_log_move("⚔ %s 圣剑锻造：%s 无可用技能，获得 3 气" % [_player_name(caster_id),_player_name(target_id)],LT_STATUS,caster_id,target_id,"圣剑锻造",Mark.ENERGY,"+3 气")
 	_refresh_player_card(target_id)
 
 func _on_pilgrimage_shield_gained(player_id: int) -> void:

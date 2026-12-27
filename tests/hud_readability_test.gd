@@ -17,6 +17,54 @@ func check(ok:bool,what:String) -> void:
 func settle() -> void:
 	for i in 3:await get_tree().process_frame
 
+func check_meter_grid() -> void:
+	for scale in [Vector2.ONE,Vector2(1280./1189.,581./540.),Vector2.ONE*4./3.,Vector2.ONE*2.]:
+		for card in [152.,186.,364.]:
+			var ticket:bool=card==364.
+			for maximum in [8.,16.,50.,103.,999.]:
+				var allotted:=64. if ticket else Tags.Ink.health_room(maximum)
+				var right:float=326. if ticket else card-12.
+				var room:=roundf(right*scale.x)-roundf((right-allotted)*scale.x)
+				var x:=111. if ticket else 14.
+				var width:float=145. if ticket else card-30.-allotted
+				var pixel_width:=roundf((x+width)*scale.x)-roundf(x*scale.x)
+				var bar:=Rect2(0,0,pixel_width,roundf((13. if ticket else 10.)*scale.y))
+				for life in [0.,.25,1.,maximum-.5,maximum-.25,maximum]:
+					var parts:=Tags.Print.hp_text(life,maximum).split("/")
+					var sizes:=Tags.Ink.health_sizes(parts,room,ticket,scale.y)
+					var used:=Tags.Ink.reading_width(parts,sizes,roundf(scale.y))
+					check(used<=room,"actual HP font widths %s @ %s use %s/%s"%[parts,scale,used,room])
+					var band:=Tags.Print.Bands.new()
+					band.meter(bar,life,maximum,Tags.Ink.ALERT,maximum)
+					var aligned:=true
+					for i in range(0,band.points.size(),4):
+						var a:=band.points[i]
+						var c:=band.points[i+2]
+						aligned=aligned and a==a.round() and c==c.round() and band.points[i+1]==Vector2(c.x,a.y) and band.points[i+3]==Vector2(a.x,c.y)
+					check(aligned and band.points[0]==Vector2(-1,-1) and band.points[2]==bar.end+Vector2.ONE,"one-pixel border and level edges")
+					if life>0. and life*bar.size.x/maximum<1.5:
+						check(band.colors.has(Tags.Ink.ALERT) and not band.colors.has(Color(Tags.Print.PAPER,.75)),"one-pixel HP remains red")
+
+func check_critical_tags(field:SkyArena) -> void:
+	var original:={}
+	var alerts:Array[Rect2]=[]
+	var faces:Array[Rect2]=[]
+	for id in field.seats:
+		var u:ArenaUnit=field.cards[id]
+		original[id]=u.player.hp
+		u.player.hp=.25
+		alerts.append(Rect2(u.position+u.plate_rect().position+Vector2(-11,21),Vector2(18,18)))
+		faces.append(Rect2(u.position+Vector2(u.size.x*.28,42+u.size.x*.15),Vector2(u.size.x*.44,u.size.x*.28)))
+	for id in field.seats:
+		var u:ArenaUnit=field.cards[id]
+		var tag:=Tags._intent_box(u,u.plate_rect().position,"7  已瞄准")
+		tag.position+=u.position
+		check(not alerts.any(func(icon:Rect2):return icon.intersects(tag.grow(3))),"danger separate from selected target %d / %s / %s"%[id,field.size,tag])
+		check(not faces.any(func(face:Rect2):return face.intersects(tag)),"low-health tag clears neighboring faces")
+		var choice:=Tags._intent_box(u,u.plate_rect().position,"7  可选")
+		check(choice.size.x>=40 and choice.size.y==21 and absf(choice.get_center().x+u.position.x-tag.get_center().x)<.01,"narrow selectable tag keeps its center and hit area")
+	for id in field.seats:field.cards[id].player.hp=original[id]
+
 func inspect_layout(field:SkyArena,aiming:bool) -> void:
 	var boxes:Array[Rect2]=[]
 	for id in field.seats:
@@ -27,6 +75,19 @@ func inspect_layout(field:SkyArena,aiming:bool) -> void:
 		check(status.has_area() and card.visible_badges in [1,2,3],"status count")
 		check(card._has_point(status.get_center()) and card._has_point(status.end-Vector2(2,2)),"status tap")
 		check(not status.intersects(plate) and not status.intersects(tag),"separate lanes")
+		var strip:=Rect2(card.position+status.position,status.size)
+		check(strip.size.x<=108 and strip.size.y==24 and card.badge_canvas.position==status.position,"footprint drawing matches touch area")
+		if field.travel>=1.:
+			check(is_equal_approx(strip.get_center().x,card.position.x+roundf(card.size.x*.5)) and is_equal_approx(status.get_center().x,plate.get_center().x),"center on owner feet and nameplate")
+			check(is_equal_approx(strip.position.y,card.get_rect().end.y+(5 if field.seats.size()<=5 else 2)),"anchor below feet")
+			for control in [ui.action_panel,ui.target_panel,ui.gesture_panel,ui._odd_even_panel,ui.hud._face,ui.hud.mode,ui.hud._stock]:
+				if control.visible:check(not strip.intersects(control.get_global_rect()),"footprint clear of "+control.name)
+		for offset in [Vector2(1,1),strip.size-Vector2(1,1),strip.size*.5]:
+			var point:Vector2=strip.position+offset
+			for other_id in field.seats:
+				if other_id==id:continue
+				var other:ArenaUnit=field.cards[other_id]
+				check(not other._has_point(point-other.position),"seat %d must yield to foot of %d at %s"%[other_id,id,point])
 		if aiming and card.valid:check(tag.has_area(),"ordinal visible")
 		for r in [plate,status,tag]:
 			if not r.has_area():continue
@@ -34,7 +95,7 @@ func inspect_layout(field:SkyArena,aiming:bool) -> void:
 			var name:="%d seats %s #%d %s"%[field.seats.size(),surface.size,id,rect]
 			check(Rect2(Vector2.ZERO,field.size).encloses(rect) and rect.position.y>=60,name+" outside")
 			check(not boxes.any(func(b:Rect2):return b.intersects(rect)),name+" overlap")
-			if field.travel<1. and not field._teleport:
+			if field.travel<1.:
 				for other_id in field.seats:
 					var other:ArenaUnit=field.cards[other_id]
 					var w:=other.size.x
@@ -53,6 +114,20 @@ func tap(at:Vector2) -> void:
 		event.pressed=down
 		surface.push_input(event,true)
 	await settle()
+
+func check_foot_taps(field:SkyArena) -> void:
+	for id in field.seats:
+		var unit:ArenaUnit=field.cards[id]
+		var box:=unit.status_box
+		var x:=0.
+		for i in unit.badge_widths.size():
+			var width:=unit.badge_widths[i]
+			for pos in [Vector2(x+1,1),Vector2(x+width-1,box.size.y-1)]:
+				await tap(unit.position+box.position+pos)
+				var panel:=ui._skill_tooltip as GameUI.StatusPanel
+				check(panel and panel.unit==unit and unit.inspected_badge==unit.badge_order[i],"real tap seat %d slot %d at %s"%[id,i,pos])
+				if panel:ui._hide_skill_tooltip()
+			x+=width
 
 func check_hits(unit:ArenaUnit) -> void:
 	var speed:=SettingsManager.anim_speed
@@ -129,6 +204,7 @@ func check_hits(unit:ArenaUnit) -> void:
 func _ready() -> void:
 	var reduced:=SettingsManager.reduced_fx
 	SettingsManager.reduced_fx=true
+	check_meter_grid()
 	surface.size=Vector2i(960,540)
 	add_child(surface)
 	ui=preload("res://scenes/game_ui.tscn").instantiate()
@@ -159,17 +235,22 @@ func _ready() -> void:
 			unit.advancing=true
 			unit.set_intent("就绪")
 			var amount:=unit.hp.text.trim_prefix("HP ")
-			var font:=Tags.Print.S.font(900)
-			check(Tags.health_width(amount)>=font.get_string_size(amount,HORIZONTAL_ALIGNMENT_LEFT,-1,13).x,"HP fits "+amount)
-			check(Tags.energy_width(p.energy)-18>=font.get_string_size(str(p.energy)+"气",HORIZONTAL_ALIGNMENT_LEFT,-1,13).x,"energy fits")
+			var parts:=amount.split("/")
+			var room:=Tags.Ink.health_room(p.get_max_hp())
+			var sizes:=Tags.Ink.health_sizes(parts,room)
+			check(Tags.Ink.reading_width(parts,sizes,1.)<=room,"HP fits "+amount)
+			var energy:=Tags.Ink.energy_width(p.energy)
+			check(energy>=Tags.Ink.number_width(str(p.energy),15) and energy+13+2+4+36+55<=unit.plate_rect().size.x+8-12,"three digits fit beside five characters")
 			check(unit.badges.size()>=4 and "护盾 ×32" in unit.statuses() and unit.mark_labels(true).size()==2,"complete status details")
 		field.arrange()
 		for dim in [Vector2i(960,540),Vector2i(1189,540),Vector2i(1600,540),Vector2i(960,720)]:
 			surface.size=dim
 			await settle()
 			inspect_layout(field,false)
+			if dim==Vector2i(960,540) and n>=6:await check_foot_taps(field)
 			field.aim(GameManager._get_skill_by_name(GameManager.get_player(0),"飞雷神"),n-1)
 			inspect_layout(field,true)
+			check_critical_tags(field)
 			field.aim(null)
 	surface.size=Vector2i(960,540)
 	await settle()
@@ -177,6 +258,11 @@ func _ready() -> void:
 	field.set_process(false)
 	var moved:ArenaUnit=field.cards[1]
 	var crossing:ArenaUnit=field.cards[6]
+	var old_box:=moved.status_box
+	moved.hide()
+	check(not moved.status_box.has_area() and not moved.badge_canvas.visible and not moved._has_point(old_box.get_center()),"hidden seat releases footprint and touch region")
+	moved.show()
+	check(moved.badge_canvas.visible and moved.status_box==old_box and moved._has_point(old_box.get_center()),"returning seat restores footprint and owner")
 	GameManager._distance_system.swap_seats(1,6)
 	field.exchange(1,6)
 	field.sync_seats()
@@ -193,7 +279,7 @@ func _ready() -> void:
 	check(moved.position==destination and field.travel==1.,"aim settles all seats before targeting")
 	field.aim(null)
 	await settle()
-	check(moved.status_box.position.x>moved.size.x*.5,"badges follow an equal-size seat swap")
+	check(moved.status_box.get_center().x==moved.size.x*.5 and moved.status_box.position.y==moved.size.y+2,"feet follow an equal-size seat swap")
 	inspect_layout(field,false)
 	field._process(0.)
 	GameManager._distance_system.swap_seats(1,6)
@@ -202,6 +288,7 @@ func _ready() -> void:
 	GameManager.get_player(1).hp=0
 	GameManager._check_elimination()
 	field.sync_seats()
+	check(not moved.badge_canvas.visible and not moved.status_box.has_area(),"falling unit clears badges and their input area with its nameplate")
 	for t in [.24,6./18.6,.5,.77,1.]:
 		field._shift(t)
 		await settle()

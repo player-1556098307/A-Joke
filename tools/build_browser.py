@@ -28,7 +28,10 @@ if not catalog.exists() or not all(p.exists() for p in meshes) or any(p.stat().s
                     "--", catalog, cache], check=True)
 for mesh in meshes:
     shutil.copyfile(mesh, out/mesh.name)
-shutil.copyfile(root/"assets/sky/court/sigils.svg",out/"sigils.svg")
+for name in ("sigils.svg", "mofeng.svg", "clear_ink.svg", "return_sigils.svg", "record_marks.svg"):
+    shutil.copyfile(root/"assets/sky/court"/name, out/name)
+for name in ("A-Joke-Serif.ttf", "A-Joke-Sans.ttf", "OFL.txt"):
+    shutil.copyfile(root/"assets/sky/interface/fonts"/name, out/name)
 data = json.loads(catalog.read_text("utf8"))
 jobs = {}
 
@@ -43,12 +46,14 @@ def image(path, name, width, quality=80):
 
 
 sky = root/"assets/sky"
+image(sky/"interface/duelist_hands.png","duelist-hands",560,96)
+shutil.copyfile(sky/"interface/duelist-cards.svg",out/"duelist-cards.svg")
+image(sky/"interface/cloud_bridge.png","cloud-bridge",1536,92)
 for key, width in [("slate",1024),("peaks",1920),("cloud",1280),("maple",1024)]:
     image(sky/"court"/(key+".png"),"court-"+key,width,90)
 for src, name, width in [("atlas_land","sky",1152), ("nexus_icon","icon",96), ("tower_entry","tower",1152),
                          ("interface/celestial_title","title",576), ("interface/celestial_seals","seals",280),
-                         ("interface/eclipse_hands","palms",448), ("gesture_icons","hands",624),
-                         ("interface/lobby_portal","portal",768), ("interface/cel_chamber","chamber",1152),
+                         ("gesture_icons","hands",624), ("interface/cel_chamber","chamber",1152),
                          ("gatekeeper","keeper",512)]:
     image(sky/(src+".png"),name,width)
 for folder, width in [("heroes",928),("cast",928),("profiles",780),("stages",1280),("arts",768)]:

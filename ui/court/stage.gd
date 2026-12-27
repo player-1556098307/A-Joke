@@ -18,6 +18,7 @@ var enabled:=true
 var active:=false
 var view:=0
 var tilt:=0.
+var _rear_clearance:=0.
 var kick:=0.
 var sky:=""
 var elapsed:=0.
@@ -81,6 +82,9 @@ func _camera() -> void:
 	var aspect:=size.aspect()
 	# 接近 3:1 时进一步靠近场地，避免外侧柱脚挡住后排。
 	var range_scale:=clampf((1.67-.15*smoothstep(2.25,2.94,aspect))/aspect,.46,1.1)
+	# 七八席后排更靠近栏杆。召唤新增席位时随补位拉近，减员时保持构图。
+	if arena.seats.size()>=7:_rear_clearance=maxf(_rear_clearance,smoothstep(.0,.9,arena.travel))
+	range_scale*=lerpf(1.,.90+.10*tilt,_rear_clearance)
 	var origin:=Vector3(0,.47,-.04)
 	var boom:=Vector3(0,5.36,11.42)*range_scale
 	var yaw:=.105*tilt+.015*sin(elapsed*.19)
@@ -174,7 +178,9 @@ func _sync_actor(id:int,unit:ArenaUnit,night:float,cam:Transform3D) -> void:
 			fx.grip(id,root.position+cam.basis.y*(lift-dy),offset*side,get_process_delta_time()*SettingsManager.anim_speed)
 	else:
 		# 仅有肖像的尖塔敌人保留原画，悬浮徽记也跟随动作、受光和投影。
-		var lift:=.54+.028*sin(phase*2.7)
+		# 缩短带状态圆像的待机振幅，脚印与热区留在圆框下方的固定位置。
+		var bob:=.8/maxf(actor.size.x,1.) if unit.visible_badges else .028
+		var lift:=.54+bob*sin(phase*2.7)
 		if actor.frame in [3,4,5]:lift+=.064
 		if actor.frame in [6,7]:lift-=.07
 		pos=cam.basis.y*(side*lift-dy)
@@ -187,6 +193,7 @@ func _sync_actor(id:int,unit:ArenaUnit,night:float,cam:Transform3D) -> void:
 
 func reset() -> void:
 	_lethal.clear()
+	_rear_clearance=1. if arena.court.start_count>=7 else 0.
 	if finale:finale.close()
 	for figure in figures.values():figure.queue_free()
 	figures.clear()
@@ -215,6 +222,7 @@ func _switch() -> void:
 	for card:ArenaUnit in arena.cards.values():
 		card.actor.material=null
 		card.actor.self_modulate.a=0. if on and (card.actor.sheet or card.actor._portrait) else 1.
+		if not card.actor.sheet and card.actor._portrait:card.queue_redraw()
 	if not on and fx:
 		_lethal.clear()
 		if finale:finale.close()

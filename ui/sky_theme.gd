@@ -248,7 +248,7 @@ static func _draw_rule(track: Control, leading: bool) -> void:
 static func hand(gesture: int) -> AtlasTexture:
 	var texture := AtlasTexture.new()
 	if gesture in [4,5]:
-		texture.atlas = preload("res://assets/sky/interface/eclipse_hands.png")
+		texture.atlas = preload("res://assets/sky/interface/duelist_hands.png")
 		var cell := texture.atlas.get_size()/Vector2(2,1)
 		texture.region = Rect2(Vector2(cell.x*(gesture-4),0),cell)
 		texture.filter_clip = true

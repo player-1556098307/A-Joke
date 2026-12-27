@@ -162,7 +162,7 @@ func _ready() -> void:
 			for card in ui._player_cards.values():
 				var rect: Rect2 = card.get_global_rect()
 				check(field.encloses(rect), "unit off board %s/%d" % [dim,n])
-				var plate := ArenaUnit.Tags.nameplate(rect.size)
+				var plate: Rect2 = card.plate_rect()
 				check(card._has_point(plate.position+Vector2(10,8)) and card._has_point(plate.end-Vector2(10,8)),
 					"both ends of the nameplate are tappable %s/%d" % [dim,n])
 				plate.position += rect.position

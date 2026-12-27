@@ -4,7 +4,9 @@ extends Control
 
 const S = preload("res://ui/sky_theme.gd")
 const Print = preload("res://ui/battle_print.gd")
+const Ink = preload("res://ui/mofeng.gd")
 var tower := false
+var compact := false
 var player: PlayerState
 var remaining := 0.0
 var total := 0.0
@@ -28,7 +30,7 @@ func _process(_delta: float) -> void:
 	if player:
 		var unit:ArenaUnit=ui.players_container.cards.get(player.player_id)
 		values.append_array([player.character,player.hp,player.get_max_hp(),player.energy,player.gate_count,
-			player.bell_count,player.ftg_marks,player.phantom_count,player.is_alive,minf(unit.trail_age,.34) if unit else 0.])
+			player.bell_count,player.ftg_marks,player.phantom_count,player.is_alive,unit.shown_hp() if unit else player.hp,unit.trailing_hp() if unit else player.hp])
 	if values!=_displayed:
 		_displayed=values
 		queue_redraw()
@@ -47,20 +49,24 @@ func _draw() -> void:
 	_fade(safe.end.y-168,size.y,Color(Print.INK,0),Color(Print.INK,.83))
 	var num: String = ui.round_label.text.trim_prefix("R").pad_zeros(2) if ui.round_label.text.begins_with("R") else "–"
 	var living: int = ui.players_container.visible_count()
-	draw_set_transform(safe.position+Vector2(18,14),-.05)
-	Print.flag(Rect2(0,0,145,39),tint).draw(self)
-	draw_polyline(PackedVector2Array([Vector2(67,0),Vector2(6,0),Vector2(-2,41),Vector2(133,41)]),gold,2,true)
+	# 两排密集站位的首张名牌从 y64 开始，回合副签收在 y60 以上。
+	var dense:=living>=6
+	var top:=32 if dense else 39
+	var sub:=20 if dense else 26
+	draw_set_transform(safe.position+Vector2(18,10 if dense else 14),-.05)
+	Print.flag(Rect2(0,0,145,top),tint).draw(self)
+	draw_polyline(PackedVector2Array([Vector2(67,0),Vector2(6,0),Vector2(-2,top+2),Vector2(133,top+2)]),gold,2,true)
 	Print.dots(self,Vector2(119,4),false,true)
-	Print.label(self,"第",Rect2(14,2,22,35),18,Print.PAPER,900,true)
-	Print.label(self,"回合",Rect2(83,2,43,35),18,Print.PAPER,900,true)
-	Print.label(self,num,Rect2(36,-2,45,40),31,gold,950,true)
+	Print.label(self,"第",Rect2(14,2,22,top-4),17 if dense else 18,Print.PAPER,900,true)
+	Print.label(self,"回合",Rect2(83,2,43,top-4),17 if dense else 18,Print.PAPER,900,true)
+	Print.label(self,num,Rect2(36,-2,45,top+1),27 if dense else 31,gold,950,true)
 	var divider := 100 if tower else 78
 	var bar := Print.Bands.new()
-	bar.add(Rect2(7,36,divider+67,26),8,Print.INK)
-	bar.add(Rect2(divider,47,3,3),0,gold)
+	bar.add(Rect2(7,top-3,divider+67,sub),8,Print.INK)
+	bar.add(Rect2(divider,top-5+sub*.5,3,3),0,gold)
 	bar.draw(self)
-	Print.label(self,ui.hud.location.text,Rect2(14,36,divider-14,26),12,Print.PAPER)
-	Print.label(self,"%d 人存活"%living,Rect2(divider+6,36,56,26),12,Print.PAPER)
+	Print.label(self,ui.hud.location.text,Rect2(14,top-3,divider-14,sub),12,Print.PAPER)
+	Print.label(self,"%d 人存活"%living,Rect2(divider+6,top-3,56,sub),12,Print.PAPER)
 	draw_set_transform(Vector2.ZERO)
 	var title: String = ui.phase_label.text
 	if title=="选择你的手势": title="选择手势"
@@ -88,7 +94,7 @@ func _draw() -> void:
 		draw_line(c-Vector2(2,7),c+Vector2(2,-7),dark,1.6,true)
 		draw_polyline(PackedVector2Array([c+Vector2(0,-3),c,c+Vector2(2,1)]),dark,1.3,true)
 		Print.label(self,str(ceili(remaining)),Rect2(token.position+Vector2(21,0),Vector2(29,30)),20,dark,900)
-	if player: _ticket(tint,ink,gold)
+	if player: _ticket()
 	if ui.target_panel.visible:
 		var r: Rect2 = ui.target_panel.get_rect().grow_individual(17,5,12,5)
 		Print.flag(r,Color(ink,.96),9).draw(self)
@@ -143,62 +149,68 @@ func _notice(value: String, gold: Color) -> void:
 	Print.label(self,value,r,17,Print.PAPER,850,true)
 
 # 同一套选人原画按角色眼位取景，八门状态切换相应形态。
-func _ticket(tint: Color, ink: Color, gold: Color) -> void:
+func ticket_origin() -> Vector2:
+	if compact:return Vector2(safe.position.x+8,safe.end.y-122)
+	return Vector2(safe.position.x+16,safe.end.y-117)
+
+func _ticket() -> void:
 	var id := CharacterRegistry.id_for(player.character)
-	if id=="mightgai" and player.gate_count>=8: id="mightgai_gate"
+	if id=="mightgai" and player.gate_count>=8:id="mightgai_gate"
 	if _portrait_id!=id:
 		_portrait_id=id
 		_portrait_sheet=ProfileArt.sheet_for(id)
-	var at := Vector2(safe.position.x+14,safe.end.y-123)
-	draw_set_transform(at)
-	draw_colored_polygon(Print.slant(Rect2(52,27,258,65),12),ink)
-	var c := Vector2(54,61)
-	draw_circle(c+Vector2(-2,3),50,Print.INK,true,-1,true)
-	draw_circle(c,48,tint,true,-1,true)
-	draw_circle(c,48,gold,false,2,true)
-	if _portrait_sheet:
-		var face: Vector3 = SkyRoster.PortraitTile.FACES.get(id,Vector3(904,250,448))
-		var span := face.z*1.13
-		var source := Vector2(face.x-span*.55,maxf(0,face.y-span*.31))
-		var dims := _portrait_sheet.get_size()
-		if source.y>0:
-			BattleOrb.round_art(self,_portrait_sheet,c,47,Rect2(source/dims,Vector2.ONE*span/dims))
-		else:
-			var shape := PackedVector2Array([Vector2(2,0),Vector2(106,0),Vector2(105,73),Vector2(93,92),Vector2(75,104),Vector2(54,108),Vector2(34,104),Vector2(14,92),Vector2(1,73)])
-			var uv := PackedVector2Array()
-			for p in shape: uv.append((source+p*span/108.0)/dims)
-			draw_colored_polygon(shape,Color.WHITE,uv,_portrait_sheet)
-	elif player.character.portrait:
-		BattleOrb.round_art(self,player.character.portrait,c,45)
-	var parts := player.character.character_name.trim_suffix("）").split("（")
-	var extra := "八门全开" if id=="mightgai_gate" else (parts[1] if parts.size()>1 else "")
-	var name_w := clampf(parts[0].length()*20+30,90,195 if extra.is_empty() else 115)
-	draw_set_transform(at+Vector2(96,18),-.045)
-	var name_tag := Print.flag(Rect2(0,0,name_w,34),tint)
-	name_tag.add(Rect2(0,32,name_w-7,2),0,gold)
-	name_tag.draw(self)
-	Print.label(self,parts[0],Rect2(10,0,name_w-20,31),20,Print.PAPER,900,true)
-	if extra: Print.label(self,extra,Rect2(name_w+4,11,192-name_w,23),12,Print.PAPER)
-	draw_set_transform(at)
 	var unit:ArenaUnit=get_parent().players_container.cards.get(player.player_id)
 	var life:=unit.shown_hp() if unit else player.hp
-	var maximum:=player.get_max_hp()
-	var hp:=Print.hp_text(life,maximum)
-	var width:=maxf(56,S.font(900).get_string_size(hp,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+5)
-	var critical:=life<=maximum*.25
-	var meter:=Print.Bands.new()
-	meter.meter(Rect2(104,55,186-width,14),life,maximum,Print.RIVAL if critical else Print.LIFE,unit.trailing_hp() if unit else life)
-	meter.add(Rect2(98,74,58,31),8,Print.INK)
-	meter.bolt(Vector2(112,89),15,gold)
-	var detail := ""
+	var trail:=unit.trailing_hp() if unit else life
+	var detail:=""
 	match id:
-		"mightgai","mightgai_gate": detail="八门 · %d"%player.gate_count
-		"hashirama": detail="钟 · %d"%player.bell_count
-		"minato": detail="苦无 · %d"%player.ftg_marks
-		"shisui_new": detail="幻影 · %d"%player.phantom_count
-	if detail:meter.add(Rect2(158,75,63,27),8,ink)
-	meter.draw(self)
-	Print.label(self,hp,Rect2(294-width,50,width,22),16,Color("#ff927d") if critical else Print.PAPER,900)
-	Print.label(self,"%d 气"%player.energy,Rect2(120,74,31,31),15,gold)
-	if detail:Print.label(self,detail,Rect2(164,75,50,26),12,gold)
-	draw_set_transform(Vector2.ZERO)
+		"mightgai","mightgai_gate":detail="八门 · %d"%player.gate_count
+		"hashirama":detail="钟 · %d"%player.bell_count
+		"shisui_new":detail="幻影 · %d"%player.phantom_count
+	var grid:=Ink.new(self,ticket_origin())
+	if compact:
+		_small_ticket(grid,id,life,trail,detail)
+	else:
+		grid.art(Rect2(0,0,364,104),Rect2(0,100,364,104))
+		_portrait(grid)
+		var parts:=player.character.character_name.trim_suffix("）").split("（")
+		var extra:="八门全开" if id=="mightgai_gate" else (parts[1] if parts.size()>1 else "")
+		grid.label(parts[0],Rect2(104,4,103,26),20,Ink.heading)
+		if extra:grid.label(extra,Rect2(210,10,122,21),14,Ink.minor,Color("#cfdbed"))
+		grid.meter(Rect2(111,41,145,13),life,player.get_max_hp(),trail,true)
+		grid.health(Rect2(262,34,64,26),life,player.get_max_hp(),true)
+		grid.energy(Vector2(122 if player.energy>=100 else 124,74),player.energy,true)
+		grid.label("气",Rect2(142 if player.energy>=10 else 138,64,13,20),13,Ink.names,Ink.GOLD)
+		if id=="minato":grid.kunai(Rect2(165,60,106,30),player.ftg_marks)
+		if detail:grid.label(detail,Rect2(165,60,106,30),15,Ink.names,Ink.GOLD)
+	grid.finish()
+
+func _portrait(grid:Ink) -> void:
+	var factor:=.51 if compact else .93
+	var offset:=Vector2(0,1 if compact else 0)
+	var c:=((offset+Vector2(58,58)*factor)*grid.scale).round()
+	var unit:=factor*grid.scale.y
+	draw_circle(c,53*unit,Ink.INK,true,-1,true)
+	draw_circle(c,51*unit,Color("#204887"),true,-1,true)
+	if _portrait_sheet:
+		var face:Vector3=SkyRoster.PortraitTile.FACES.get(_portrait_id,Vector3(904,250,448))
+		var span:=face.z*1.13
+		var source:=Vector2(face.x-span*.55,maxf(0,face.y-span*.31))
+		var dims:=_portrait_sheet.get_size()
+		BattleOrb.round_art(self,_portrait_sheet,c,50*unit,Rect2(source/dims,Vector2.ONE*span/dims))
+	elif player.character.portrait:
+		BattleOrb.round_art(self,player.character.portrait,c,50*unit)
+	Ink.piece(self,grid.rect(Rect2(offset,Vector2(119,119)*factor)),Rect2(0,216,119,119))
+
+func _small_ticket(grid:Ink,id:String,life:float,trail:float,detail:String) -> void:
+	draw_colored_polygon(Print.slant(grid.rect(Rect2(0,6,140,106)),6*grid.scale.x),Ink.INK)
+	grid.art(Rect2(42,0,104,26),Rect2(200,0,186,44))
+	grid.label(CharacterRegistry.short_name(player.character),Rect2(58,2,74,21),15,Ink.names)
+	var maximum:=player.get_max_hp()
+	grid.label(Print.hp_text(life,maximum),Rect2(60,24,70,22),15,Ink.digits,Ink.CORAL if life<=maximum*.25 else Ink.PAPER)
+	grid.meter(Rect2(63,48,64,7),life,maximum,trail,true)
+	grid.energy(Vector2(27,72),player.energy,true)
+	if id=="minato":grid.kunai(Rect2(49,60,86,24),player.ftg_marks)
+	if detail:grid.label(detail,Rect2(48,60,84,24),14,Ink.names,Ink.GOLD)
+	draw_rect(grid.rect(Rect2(10,86,118,1)),Color("#52627b"))
+	_portrait(grid)
