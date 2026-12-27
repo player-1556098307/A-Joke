@@ -1,0 +1,248 @@
+{
+  "themes": [
+    "b-C01-0.jpg",
+    "b-N04-0.jpg",
+    "b-T01-0.jpg",
+    "b-C01-1.jpg",
+    "b-N04-1.jpg",
+    "b-T01-1.jpg",
+    "b-C01-2.jpg",
+    "b-N04-2.jpg",
+    "b-T01-2.jpg",
+    "b-C01-3.jpg",
+    "b-N04-3.jpg",
+    "b-T01-3.jpg",
+    "a-C01-0.jpg",
+    "a-N04-0.jpg",
+    "a-T01-0.jpg",
+    "a-C01-1.jpg",
+    "a-N04-1.jpg",
+    "a-T01-1.jpg",
+    "a-C01-2.jpg",
+    "a-N04-2.jpg",
+    "a-T01-2.jpg",
+    "a-C01-3.jpg",
+    "a-N04-3.jpg",
+    "a-T01-3.jpg"
+  ],
+  "cards": [
+    [
+      "naruto",
+      {
+        "hit": true,
+        "scroll": 0,
+        "skills": 3,
+        "name": "漩涡鸣人"
+      }
+    ],
+    [
+      "sasuke",
+      {
+        "hit": true,
+        "scroll": 0,
+        "skills": 3,
+        "name": "宇智波佐助"
+      }
+    ],
+    [
+      "sasuke2",
+      {
+        "hit": true,
+        "scroll": 0,
+        "skills": 3,
+        "name": "疾风佐助\n疾风传"
+      }
+    ],
+    [
+      "sakura",
+      {
+        "hit": true,
+        "scroll": 0,
+        "skills": 3,
+        "name": "春野樱"
+      }
+    ],
+    [
+      "hashirama",
+      {
+        "hit": true,
+        "scroll": 175,
+        "skills": 6,
+        "name": "千手柱间\n侠影江湖"
+      }
+    ],
+    [
+      "mightgai",
+      {
+        "hit": true,
+        "scroll": 5,
+        "skills": 4,
+        "name": "迈特凯\n夏日限定"
+      }
+    ],
+    [
+      "minato",
+      {
+        "hit": true,
+        "scroll": 259,
+        "skills": 6,
+        "name": "波风水门\n漂泊寻者"
+      }
+    ],
+    [
+      "xiye",
+      {
+        "hit": true,
+        "scroll": 97,
+        "skills": 5,
+        "name": "希耶尔"
+      }
+    ],
+    [
+      "edohashirama",
+      {
+        "hit": true,
+        "scroll": 193,
+        "skills": 6,
+        "name": "秽土柱间\n秽土转生"
+      }
+    ],
+    [
+      "emiya",
+      {
+        "hit": true,
+        "scroll": 61,
+        "skills": 4,
+        "name": "卫宫"
+      }
+    ],
+    [
+      "izuna",
+      {
+        "hit": true,
+        "scroll": 111,
+        "skills": 4,
+        "name": "宇智波泉奈"
+      }
+    ],
+    [
+      "shisui",
+      {
+        "hit": true,
+        "scroll": 74,
+        "skills": 4,
+        "name": "须佐止水\n须佐能乎"
+      }
+    ],
+    [
+      "shisui_new",
+      {
+        "hit": true,
+        "scroll": 68,
+        "skills": 4,
+        "name": "宇智波止水"
+      }
+    ],
+    [
+      "sakura_fy",
+      {
+        "hit": true,
+        "scroll": 0,
+        "skills": 3,
+        "name": "疾风小樱\n疾风传"
+      }
+    ],
+    [
+      "naruto_fy",
+      {
+        "hit": true,
+        "scroll": 37,
+        "skills": 4,
+        "name": "疾风鸣人\n疾风传"
+      }
+    ],
+    [
+      "herta",
+      {
+        "hit": true,
+        "scroll": 0,
+        "skills": 3,
+        "name": "黑塔"
+      }
+    ],
+    [
+      "big_herta",
+      {
+        "hit": true,
+        "scroll": 18,
+        "skills": 4,
+        "name": "大黑塔"
+      }
+    ],
+    [
+      "oberon",
+      {
+        "hit": true,
+        "scroll": 78,
+        "skills": 5,
+        "name": "奥伯龙"
+      }
+    ],
+    [
+      "caster",
+      {
+        "hit": true,
+        "scroll": 198,
+        "skills": 6,
+        "name": "卡斯特"
+      }
+    ]
+  ],
+  "returns": [
+    [
+      "b",
+      2,
+      5
+    ],
+    [
+      "b",
+      5,
+      5
+    ],
+    [
+      "b",
+      9,
+      5
+    ],
+    [
+      "b",
+      10,
+      6
+    ],
+    [
+      "a",
+      2,
+      5
+    ],
+    [
+      "a",
+      5,
+      5
+    ],
+    [
+      "a",
+      9,
+      5
+    ],
+    [
+      "a",
+      10,
+      6
+    ]
+  ],
+  "issues": [],
+  "events": [
+    "鼠标头像起拖无误选",
+    "触控轻点、方向与确认取消映射"
+  ]
+}

@@ -1,0 +1,277 @@
+{
+  "checked": 570,
+  "offscreen": 36,
+  "cases": [
+    {
+      "id": "T01",
+      "variant": "a",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 3,
+      "missing": []
+    },
+    {
+      "id": "N04",
+      "variant": "a",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 3,
+      "missing": []
+    },
+    {
+      "id": "T01",
+      "variant": "a",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "N04",
+      "variant": "a",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "T01",
+      "variant": "a",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "N04",
+      "variant": "a",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "T01",
+      "variant": "b",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 3,
+      "missing": []
+    },
+    {
+      "id": "N04",
+      "variant": "b",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 3,
+      "missing": []
+    },
+    {
+      "id": "N05",
+      "variant": "b",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 3,
+      "missing": []
+    },
+    {
+      "id": "C01",
+      "variant": "b",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 3,
+      "missing": []
+    },
+    {
+      "id": "C03",
+      "variant": "b",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 4,
+      "missing": []
+    },
+    {
+      "id": "C04",
+      "variant": "b",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 4,
+      "missing": []
+    },
+    {
+      "id": "U04",
+      "variant": "b",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 3,
+      "missing": []
+    },
+    {
+      "id": "X07",
+      "variant": "b",
+      "width": 960,
+      "height": 540,
+      "total": 19,
+      "clipped": 3,
+      "missing": []
+    },
+    {
+      "id": "T01",
+      "variant": "b",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "N04",
+      "variant": "b",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "N05",
+      "variant": "b",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "C01",
+      "variant": "b",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "C03",
+      "variant": "b",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 1,
+      "missing": []
+    },
+    {
+      "id": "C04",
+      "variant": "b",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 1,
+      "missing": []
+    },
+    {
+      "id": "U04",
+      "variant": "b",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "X07",
+      "variant": "b",
+      "width": 1600,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "T01",
+      "variant": "b",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "N04",
+      "variant": "b",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "N05",
+      "variant": "b",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "C01",
+      "variant": "b",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "C03",
+      "variant": "b",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 1,
+      "missing": []
+    },
+    {
+      "id": "C04",
+      "variant": "b",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 1,
+      "missing": []
+    },
+    {
+      "id": "U04",
+      "variant": "b",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    },
+    {
+      "id": "X07",
+      "variant": "b",
+      "width": 960,
+      "height": 720,
+      "total": 19,
+      "clipped": 0,
+      "missing": []
+    }
+  ],
+  "errors": []
+}

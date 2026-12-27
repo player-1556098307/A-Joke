@@ -1,0 +1,367 @@
+{
+  "themes": [
+    {
+      "theme": 0,
+      "bg": "url(\"art/room0.webp\")",
+      "slot": 1,
+      "member": "caster"
+    },
+    {
+      "theme": 1,
+      "bg": "url(\"art/room1.webp\")",
+      "slot": 1,
+      "member": "caster"
+    },
+    {
+      "theme": 2,
+      "bg": "url(\"art/room2.webp\")",
+      "slot": 1,
+      "member": "caster"
+    },
+    {
+      "theme": 3,
+      "bg": "url(\"art/room3.webp\")",
+      "slot": 1,
+      "member": "caster"
+    }
+  ],
+  "pad": {
+    "focus": "tpGift:niepan",
+    "reward": "niepan",
+    "return": "T08"
+  },
+  "choices": {
+    "hand": [
+      "protect",
+      "niepan",
+      "soul_slash"
+    ],
+    "restored": [
+      "protect",
+      "niepan",
+      "soul_slash"
+    ],
+    "claimed": 2,
+    "waiting": "T13"
+  },
+  "floors": [
+    {
+      "floor": 1,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 1,
+      "prior": 0,
+      "options": [
+        "blade_power",
+        "immortal_medal",
+        "swift"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "blade_power",
+      "after": 1
+    },
+    {
+      "floor": 2,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 2,
+      "prior": 3,
+      "options": [
+        "protect",
+        "soul_slash",
+        "clone"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "soul_slash",
+      "after": 4
+    },
+    {
+      "floor": 3,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 3,
+      "prior": 6,
+      "options": [
+        "immortal_medal",
+        "vitality",
+        "spring"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "spring",
+      "after": 7
+    },
+    {
+      "floor": 4,
+      "route": [
+        "T07",
+        "T08",
+        "T10",
+        "T12",
+        "T13"
+      ],
+      "saved": 4,
+      "prior": 9,
+      "options": [
+        "protect",
+        "niepan",
+        "lifesteal"
+      ],
+      "valid": true,
+      "elite": true,
+      "chosen": "protect",
+      "after": 10
+    },
+    {
+      "floor": 5,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 5,
+      "prior": 12,
+      "options": [
+        "protect",
+        "blade_power",
+        "vitality"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "blade_power",
+      "after": 13
+    },
+    {
+      "floor": 6,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 6,
+      "prior": 15,
+      "options": [
+        "vitality",
+        "swift",
+        "lifesteal"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "lifesteal",
+      "after": 16
+    },
+    {
+      "floor": 7,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 7,
+      "prior": 18,
+      "options": [
+        "protect",
+        "blade_power",
+        "vitality"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "protect",
+      "after": 19
+    },
+    {
+      "floor": 8,
+      "route": [
+        "T07",
+        "T08",
+        "T10",
+        "T12",
+        "T13"
+      ],
+      "saved": 8,
+      "prior": 21,
+      "options": [
+        "protect",
+        "vitality_2",
+        "blade_power"
+      ],
+      "valid": true,
+      "elite": true,
+      "chosen": "vitality_2",
+      "after": 22
+    },
+    {
+      "floor": 9,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 9,
+      "prior": 24,
+      "options": [
+        "vitality",
+        "swift",
+        "protect"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "protect",
+      "after": 25
+    },
+    {
+      "floor": 10,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 10,
+      "prior": 27,
+      "options": [
+        "protect",
+        "blade_power",
+        "vitality"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "protect",
+      "after": 28
+    },
+    {
+      "floor": 11,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 11,
+      "prior": 30,
+      "options": [
+        "blade_power",
+        "vitality",
+        "swift"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "vitality",
+      "after": 31
+    },
+    {
+      "floor": 12,
+      "route": [
+        "T07",
+        "T08",
+        "T10",
+        "T12",
+        "T13"
+      ],
+      "saved": 12,
+      "prior": 33,
+      "options": [
+        "vitality",
+        "swift",
+        "swift_2"
+      ],
+      "valid": true,
+      "elite": true,
+      "chosen": "swift_2",
+      "after": 34
+    },
+    {
+      "floor": 13,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 13,
+      "prior": 36,
+      "options": [
+        "protect",
+        "blade_power",
+        "vitality"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "protect",
+      "after": 37
+    },
+    {
+      "floor": 14,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 14,
+      "prior": 39,
+      "options": [
+        "blade_power",
+        "vitality",
+        "swift"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "vitality",
+      "after": 40
+    },
+    {
+      "floor": 15,
+      "route": [
+        "T07",
+        "T08",
+        "T12",
+        "T13"
+      ],
+      "saved": 15,
+      "prior": 42,
+      "options": [
+        "vitality",
+        "swift",
+        "protect"
+      ],
+      "valid": true,
+      "elite": false,
+      "chosen": "protect",
+      "after": 43
+    },
+    {
+      "floor": 16,
+      "route": [
+        "T07",
+        "T08",
+        "T10",
+        "T08",
+        "T10",
+        "T14"
+      ],
+      "saved": 16,
+      "prior": 45,
+      "won": true
+    }
+  ],
+  "errors": []
+}

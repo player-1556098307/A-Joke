@@ -1,0 +1,78 @@
+.mn-menu,.mn-boot,.mn-settings{position:absolute;inset:0;background:#10232a;color:#fae9c9;overflow:hidden}
+.mn-boot img{display:block;width:100%;height:100%;object-fit:cover}
+.mn-stage{width:960px;height:434px;position:absolute;inset:0;overflow:hidden;isolation:isolate;background:center/cover;animation:appear .34s both}
+.mn-stage img{position:absolute;pointer-events:none}
+.mn-left,.mn-right{height:480px;top:-7px}
+.mn-left{left:-5px}.mn-right{right:-31px}
+.mn-stage .mn-logo{width:392px;top:27px;left:284px;filter:drop-shadow(3px 5px 0 #091920)}
+.mn-rail{position:absolute;inset:434px 0 0;border-top:2px solid #fae9c9;display:flex;justify-content:center;gap:12px}
+.mn-ticket{height:88px;width:272px;margin-top:-32px;transform:skew(-6deg);filter:drop-shadow(0 6px #08141b);font-size:23px;text-align:left;color:#10232a;--ticket:polygon(7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px),0 7px)}
+.mn-ticket>span{height:84px;display:flex;align-items:center;background:#fae9c9;clip-path:var(--ticket);padding:0 13px 0 21px;gap:16px;position:relative;border:3px solid #10232a;transition:translate .14s ease-out}
+.mn-ticket>span:after{content:'';position:absolute;inset:5px;clip-path:var(--ticket);border:1px solid;opacity:.78;pointer-events:none}
+.mn-ticket>span>span{transform:skew(6deg);font-weight:900}
+.mn-ticket>span:before{content:'';position:absolute;inset:5px auto 5px 6px;width:85px;background:repeating-linear-gradient(110deg,currentColor 0 1px,transparent 1px 4px);opacity:.12}
+.mn-ticket i{margin-left:auto;align-self:stretch;display:flex;align-items:center;border-left:1px dashed;padding-left:5px}
+.mn-ticket small{display:block;font-size:13px;margin:6px 0 0;white-space:nowrap}
+.mn-ticket:focus-visible>span,.mn-ticket:hover>span,.mn-rail:not(:has(:hover,:focus-visible)) .mn-ticket:first-child>span{translate:0 -7px;color:#fae9c9;background:#bb361e}
+.mn-ticket:active>span{translate:0 -2px}
+.mn-seal{display:inline-block;flex:none;background:url(../../assets/sky/menu/theme_seal.png) no-repeat;background-size:333.333% auto;filter:brightness(.17)}
+.mn-ticket:focus-visible .mn-seal,.mn-ticket:hover .mn-seal,.mn-rail:not(:has(:hover,:focus-visible)) .mn-ticket:first-child .mn-seal{filter:brightness(0) invert(1) sepia(.2)}
+.mn-system{position:absolute;bottom:8px;right:59px;display:flex;gap:10px}
+.mn-system button,.mn-back{border:1px solid #eadcb485;display:inline-flex;align-items:center;justify-content:center;gap:7px;height:32px;padding:0 13px;transform:skew(-10deg);background:#111e2b99}
+.mn-system button:hover,.mn-back:hover{background:#bb361e}
+.mn-settings{background-size:cover;background-position:center}
+.mn-settings:before{content:'';position:absolute;inset:0;background:radial-gradient(circle,#16242e60 .7px,transparent 1px) 0 0/4px 4px;pointer-events:none}
+.mn-side{position:absolute;top:29px;left:46px;width:211px}
+.mn-side h1{font-size:34px;letter-spacing:2px;margin:30px 0;transform:skew(-6deg) rotate(-4deg);text-shadow:3px 4px #0b1a24}
+.mn-glyph{display:inline-block;flex:none;background:url(../../assets/sky/interface/settings_glyphs.svg) no-repeat;background-size:auto 100%;vertical-align:middle}
+.mn-cat{display:flex;align-items:center;gap:21px;padding-left:20px;width:100%;height:64px;border-bottom:1px solid #fae9c952;font-size:19px;margin-bottom:6px}
+.mn-cat.chosen{transform:skew(-7deg) rotate(-2deg);outline:1px solid #fae9c9;outline-offset:-6px;background:#bb361e;box-shadow:3px 6px #101821}
+.mn-cat.chosen:after{content:'';border-left:1px dashed;border-right:7px solid;margin-left:auto;width:15px;height:58%;margin-right:10px}
+.mn-cat:hover{color:white;background-color:#b43723aa}
+.mn-sheet{position:absolute;inset:27px 38px 27px 280px;padding:16px 30px 20px;background:#fae9c9;color:#10232a;clip-path:polygon(10px 0,calc(100% - 10px) 0,100% 10px,100% 100%,0 100%,0 10px);animation:appear .2s both}
+.mn-sheet:before,.mn-sheet:after{content:'';position:absolute;top:60px;left:-7px;width:14px;height:14px;background:#182a37;border-radius:50%}
+.mn-sheet:after{left:auto;right:-7px}
+.mn-head{display:flex;align-items:center;justify-content:space-between;height:54px;padding-bottom:11px;border-bottom:3px solid}
+.mn-head h2{line-height:1.1;font-size:26px;border-left:8px solid #bc391e;padding-left:12px;transform:skew(-7deg)}
+.mn-head button{display:inline-flex;align-items:center;gap:7px;height:34px}
+.mn-sheet .mn-glyph{filter:brightness(0) saturate(0)}
+.mn-form{height:calc(100% - 54px);display:flex;flex-direction:column}
+.mn-row{display:flex;flex:1;align-items:center;justify-content:space-between;border-bottom:1px solid #40331d35;font-size:17px}
+.mn-row:last-child{border:0}
+.mn-row>span{display:flex;gap:11px;align-items:center;width:142px}
+.mn-row>div{flex:1;display:flex;gap:10px;align-items:center}
+.mn-toggle{display:flex;align-items:center;gap:10px}
+.mn-toggle i{display:block;position:relative;width:58px;height:26px;border:2px solid;background:#f7e2bb;transform:skew(-10deg)}
+.mn-toggle i:before{content:'';background:currentColor;position:absolute;inset:2px auto 2px 3px;width:18px}
+.mn-toggle.on{color:#b4351c}.mn-toggle.on i{background:currentColor}.mn-toggle.on i:before{left:auto;right:3px;background:#fae9c9}
+.mn-choice{border:1px solid #54432cba;display:flex;align-items:center;justify-content:center;gap:5px;height:35px;flex:auto;font-size:15px}
+.mn-choice.chosen,.mn-choice:hover{background:#b4351c;color:#fff6de;border-color:#b4351c}
+.mn-choice:hover .mn-glyph{filter:none}
+.mn-row input:not([type=range]){width:100%;border-bottom:2px solid #5f584c;height:34px;padding-inline:6px}
+.mn-row input[type=range]{flex:1;height:32px;appearance:none;cursor:pointer;background:linear-gradient(to right,#b4351c var(--fill),#bfb294 var(--fill)) left center/100% 5px no-repeat,repeating-linear-gradient(to right,#5e635e99 0 1px,transparent 1px 5%) 0 26px/100% 4px no-repeat}
+.mn-row input::-webkit-slider-thumb{appearance:none;width:13px;height:23px;box-shadow:inset 0 0 0 2px #b4351c,1px 2px #132536;border:2px solid #10232a;background:#ffe2bc}
+.mn-row output{color:#b7361a;width:74px;text-align:right}
+.mn-row,.mn-cat,.mn-head,.mn-system,.en-health b,.en-back,.en-grades,.en-stripe{font-weight:650}.mn-sheet button:hover{filter:brightness(1.27)}
+.mn-preview{height:257px;margin:15px 0;overflow:hidden;position:relative}
+.mn-preview .mn-stage{transform-origin:top left;transform:scale(.598);left:4px}
+.mn-themes{display:flex;gap:8px;align-items:stretch}
+.mn-themes button{border:1px solid #10232a;padding:4px 4px 1px;width:25%;font-size:14px}
+.mn-themes img{display:block;width:100%;aspect-ratio:2.25;object-fit:cover}
+.mn-themes span{display:block;line-height:27px}
+.mn-themes button.chosen{color:#fae9c9;background:#b4351c;border:1px solid #b4351c}
+.mn-web{position:relative;inset:auto;width:540px;min-height:452px;background:linear-gradient(110deg,#fff0d7,#f6dfbb)}
+.mn-web .mn-form{height:246px}.mn-web .mn-row{font-size:15px}
+.mn-web .mn-choice{height:29px;font-size:14px}
+.mn-web p{border-top:1px solid #40331d35;margin-top:6px;padding-top:9px;font:600 13px/1.5 Sans,'Microsoft Yahei',sans-serif}
+.mn-web .k-ops{margin-top:10px}
+.mn-web-home{position:absolute;inset:0;background:linear-gradient(95deg,#05142b99,transparent 65%),url(../../assets/sky/atlas_land.png) center/cover;color:#ffebc2}
+.mn-web-home .mn-system{top:22px;right:24px;bottom:auto}
+.mn-web-home nav{position:absolute;top:47%;left:6%;transform:translateY(-50%);width:310px;text-align:center}
+.mn-web-home nav img{width:100%}
+.mn-web-home nav small{font-size:13px;display:block}
+.mn-web-home nav button{height:62px;display:flex;align-items:center;margin-top:15px;gap:20px;text-align:left;width:100%;background:linear-gradient(100deg,#0d2547,#152f54de);border-radius:32px 9px 9px 32px;border:1px solid #b79864;padding:4px 17px;font:800 21px Serif,'SimSun',serif}
+.mn-web-home nav button small{font-family:AJ,'Microsoft Yahei',sans-serif;margin-top:2px}
+.mn-web-home nav .mn-seal{filter:brightness(0) invert(1) sepia(.3)}
+.mn-web-home nav button svg{margin-left:auto}
+.mn-web-home nav button:is(:hover,:focus-visible){background:#edd095;color:#102138;translate:6px 0}
+.mn-web-home nav button:hover .mn-seal{filter:brightness(.13)}

@@ -1,0 +1,76 @@
+/* 与网页实战共用名牌、分段和读数，在显示分辨率排版。 */
+@supports (zoom:1){
+ .scene:has(.mf-tag){zoom:var(--zoom);transform:none}
+}
+.yard{
+ --ink-scale:calc(var(--zoom,1) * var(--dpr,1));--ink-sans:Sans;--ink-serif:Serif;
+ --ink-atlas:url(../assets/sky/court/clear_ink.svg);--ink-legacy:url(../assets/sky/court/mofeng.svg)
+}
+.y-tag.mf-tag{left:calc(var(--plate) / -2);bottom:calc(var(--size) + 1px)}
+.y-unit:hover .mf-tag:before,.cf .y-unit:is(.cf-light,.cf-aimable,.cf-chosen) .mf-tag:before{filter:drop-shadow(0 2px #ffcf62)}
+.cf .y-unit.cf-out .mf-tag{filter:grayscale(.7)}
+.yard .y-unit.me:before,.mf-kunai{background:transparent url(../../../assets/sky/court/mofeng.svg) no-repeat 0 0/400px 352px}
+.yard .y-unit.me:before{width:122px;height:44px;bottom:-21px;border-radius:0;border:0;box-shadow:none;background-position:-122px -216px;pointer-events:none}
+
+/* Keep the full portrait on gesture turns and leave room for the widest skill deck. */
+.cf-me.mf-ticket{position:absolute;height:111px;bottom:5px;filter:none}
+.yard:has(.cf-cards,.cf-aim,.cf-wait) .mf-ticket{zoom:.74;--ink-scale:calc(.74 * var(--zoom) * var(--dpr,1));left:23px;bottom:10px}
+.mf-ticket .cf-mode{min-width:0;white-space:nowrap}
+.mf-ticket .cf-mode.long{font-size:11px;gap:1px}
+.mf-ticket .cf-mode svg{color:#ffcf62}
+.mf-kunai{display:block;width:34px;height:32px;background-position:-122px -266px}
+
+.cf-states.mf-rail{top:calc(-1 * var(--size) - 1px);width:0;height:0;display:block;pointer-events:auto}
+.mf-rail.left{left:auto;right:var(--gap)}.mf-rail.right{left:var(--gap)}
+.mf-rail .ribbon{position:absolute;top:0}
+.mf-rail.left .ribbon{right:0}.mf-rail.right .ribbon{left:0}
+.cf-states.mf-rail.at-foot{top:var(--gap);left:0;right:auto;z-index:3}
+.mf-rail.at-foot .ribbon{left:0;right:auto;translate:-50%}
+.cf-out .mf-rail.at-foot{display:none}
+.cf-decision:has(.mf-rail.at-foot) .cf-deck{bottom:5px;height:156px}
+.y-unit:has(.mf-rail.at-foot).me:before{bottom:-16px;transform:translateX(-50%) scale(.93,.58)}
+.mf-rail button svg{display:block}
+.y-unit:has(.mf-rail.right) :is(.cf-badge,.cf-reveal){left:auto;right:calc(var(--size) * .36)}
+.cf-badge.mf-managed{pointer-events:auto;background:#1b2945;color:#fff5dd;border-bottom:2px solid #dbbd72;min-height:24px}
+.cf-badge.mf-managed:hover{background:#345384}
+.cf-mask.cf-status{place-items:end start;padding:0 0 7px 300px;background:none;backdrop-filter:none}
+.cf-status .cf-pop{width:643px;height:118px;display:grid;grid-template-columns:auto 1fr 28px;gap:3px 8px;align-items:center;padding:5px 9px 7px;background:linear-gradient(110deg,#1b3357,#10182d 60%);border-width:1px;overflow:auto}
+.cf-status .cf-pop>header{display:contents}
+.cf-status .cf-pop>header strong{font:900 14px/1.2 Arial,Serif,serif;border-left:3px solid #ffcf62;padding-left:6px;transform:none}
+.cf-status .cf-close{grid-area:1/3;width:28px;height:28px;border:0}
+.cf-status .cf-pop h3{grid-area:1/2;font:900 15px/1.2 Arial,Serif,serif;color:#ffcf62}
+.cf-status .cf-pop p{grid-area:3/1/4/-1;font:600 13px/1.4 Sans,sans-serif;margin:0;color:#f3f5ff}
+.cf-status-tabs{grid-area:2/1/3/-1;gap:4px;flex-wrap:nowrap;overflow-x:auto;min-width:0;margin:0}
+.cf-status-tabs .cf-token{min-width:36px;min-height:28px}
+.cf-status-tabs .cf-token svg{width:21px;height:21px}
+.scene:has(.hand3) .cf-mask.cf-status{padding-left:376px}
+.scene:has(.hand3) .cf-status .cf-pop{width:298px}
+.scene:has(.cf-hands):not(:has(.hand3)) .cf-status{padding-left:374px}
+.scene:has(.cf-hands):not(:has(.hand3)) .cf-status .cf-pop{width:211px;gap:2px 5px;padding:4px 6px 7px;grid-template-columns:1fr 1fr 24px;max-height:133px;overflow:auto}
+.scene:has(.cf-hands):not(:has(.hand3)) .cf-status .cf-pop :is(p,h3,header strong){font-size:12px}
+.scene:has(.cf-hands):not(:has(.hand3)) .cf-token{min-width:25px}
+.scene:has(.cf-cards,.cf-aim,.cf-wait) .cf-status{padding-left:284px}
+.scene:has(.cf-cards,.cf-aim,.cf-wait) .cf-status .cf-pop{width:242px;grid-template-columns:1fr 1fr 24px;gap:2px 5px;padding:4px 7px 6px}
+.scene:has(.cf-cards,.cf-aim,.cf-wait) .cf-status .cf-pop :is(p,h3,header strong){font-size:12px}
+.scene:has(.cf-status) .cf-cards{max-width:408px;gap:3px}
+.scene:has(.cf-status) :is(.cf-card,.cf-charge){width:min(88px,calc(408px / (var(--cards) + 1) - 3px))}
+.scene:has(.cf-status) .cf-cast :is(b,em){font-size:12px}
+.scene:has(.cf-status) :is(.cf-aim,.cf-wait){min-width:0;width:405px;max-height:117px;gap:6px;padding:6px 8px}
+.scene:has(.cf-status) .cf-aim>.k-sprite{display:none}
+.scene:has(.cf-status) .cf-aim :is(p,header){font-size:12px;white-space:normal;line-height:16px}
+.scene:has(.cf-status) .cf-aim p{max-height:72px;overflow:auto}
+.scene:has(.cf-status) .cf-aim strong{font-size:14px}
+.scene:has(.cf-status) .cf-aim button{padding:4px 9px;font-size:14px}
+.cf-status-tabs .cf-token{background:none;transform:none;outline:0;border:0}
+.cf-status .cf-token.active{background:#0b1527;outline:0}
+.mf-strip{display:flex;isolation:isolate;padding:0 2px;filter:drop-shadow(0 1px 1px #06102473)}
+.mf-strip:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(165deg,#23314a,#10182d 54%,#0d1425);clip-path:polygon(1px 5px,6px 4px,3px 3px,81% 1px,64% 0,100% 0,calc(100% - 1px) 21px,100% 24px,5px 26px,9px 25px,0 25px,2px 18px)}
+.mf-strip:after{content:'';position:absolute;left:2px;top:-4px;z-index:-1;width:23px;height:8px;background:#10182d;clip-path:polygon(0 0,100% 8%,77% 43%,94% 100%,8% 94%,25% 55%)}
+.mf-rail.left .mf-strip:after{left:auto;right:2px}
+.mf-strip button{position:relative;display:flex;align-items:center;justify-content:center;height:26px;min-width:23px;font:900 13px/1 Arial,sans-serif}
+.mf-strip button+button:after{content:'';position:absolute;left:0;top:6px;width:1px;height:14px;transform:skewX(-6deg);background:#fff5dd47}
+.mf-strip button:is(:hover,[aria-pressed=true]){background:#ffcf6228;box-shadow:inset 0 -2px #ffcf62}
+.mf-strip svg{width:19px;height:19px;flex:none}
+.mf-strip button:has(b) svg{width:17px;height:17px;margin-top:-2px}
+.mf-strip b{margin-top:5px;color:#fff5dd;letter-spacing:-.35px;text-shadow:0 1px #050915}
+.mf-strip [data-i=more]{min-width:24px;padding:0 4px;font-size:12px;color:#ffcf62}

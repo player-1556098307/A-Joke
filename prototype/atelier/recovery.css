@@ -1,0 +1,15 @@
+.rx-mask{position:absolute;inset:0;display:grid;place-items:center;background:linear-gradient(130deg,#06182ac7,#0c112c91);backdrop-filter:blur(3px);z-index:20}
+.rx-card{background:#f9e9ca;color:#102431;position:relative;width:512px;display:flex;animation:appear .15s ease;clip-path:polygon(10px 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 10px)}
+.rx-rail{width:87px;flex:none;background:repeating-linear-gradient(122deg,#ffeacd18 0 1px,transparent 1px 5px),#a9321e;color:#ffedce;padding:22px 12px;display:flex;flex-direction:column;align-items:center}
+.rx-rail>div{width:53px;height:53px;display:grid;place-items:center;border:2px solid;border-radius:50%;box-shadow:0 0 0 3px #a9321e,0 0 0 4px #f6d79c}
+.rx-rail i{height:17px;background:repeating-linear-gradient(90deg,#ffebcb 0 3px,transparent 3px 6px);width:36px;transform:skew(-20deg);margin-top:auto}
+.rx-body{padding:23px 28px 22px 26px;border-left:1px dashed #9c5031;position:relative;flex:auto}
+.rx-body:before,.rx-body:after{content:'';position:absolute;background:#1a2737;top:-8px;left:-9px;height:17px;width:17px;border-radius:100%}
+.rx-body:after{top:auto;bottom:-8px}
+.rx-card small{color:#a8351d;font-size:14px;font-weight:700}
+.rx-card h2{font-size:26px;margin:5px 0 9px;letter-spacing:1px}
+.rx-card p{font:600 15px/1.65 Sans,'Microsoft YaHei',sans-serif;min-height:47px}
+.rx-actions{border-top:1px solid #bdab8d;display:flex;justify-content:flex-end;gap:10px;margin-top:15px;padding-top:14px}
+.rx-wait{position:absolute;bottom:0;left:0;width:40%;height:4px;animation:rxglide .8s ease-in-out infinite alternate;background:#eab457}
+@keyframes rxglide{to{translate:160% 0}}
+.id-X06 [inert] .cf :is(.cf-me,.cf-hands){visibility:hidden}.rx-save{position:absolute;bottom:39px;left:50%;transform:translateX(-50%);background:#132038f5;color:#ffde91;display:flex;gap:16px;padding:12px 20px;align-items:center;border-left:6px solid #e8834b;box-shadow:0 8px 23px #06152980;white-space:nowrap}.rx-save small{display:block;color:#fff4df;font-size:13px;margin-top:4px}

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AJOKE · 设计与复评记录</title>
+<link rel="icon" href="../../assets/sky/menu/ajoke.svg">
+<link rel="stylesheet" href="report.css">
+<header><div><a href="index.html"><img src="../../assets/sky/menu/ajoke.svg" alt="AJOKE"></a><nav><a href="#proof">方案</a><a href="#record">评审</a><a href="#map">95 项索引</a></nav><a class="return" href="index.html">返回原型 ↗</a></div></header>
+<main>
+ <section id="proof">
+  <div class="hero">
+   <div><small>AJOKE　 /　界面设计</small><h1>交互审稿记录</h1>
+   <p>本地示例对局。七个主页面和圣剑锻造可并排比较，完整流程沿用票券套印。按钮、角色和技能均可实际点选。</p>
+   <div class="links"><a href="index.html#M02">从主菜单试玩</a><a href="guide.html">查看实机参考板</a></div></div>
+   <figure><video preload="metadata" muted controls playsinline poster="review/final-screen/T14.jpg" src="review/motion/review.mp4"></video>
+   <figcaption>浏览器原型实录 · 静音 · 含场景跳转　<a href="review/motion/events.json">动作时间表 ↗</a></figcaption></figure>
+  </div>
+  <div class="columns"><article><small>01　推荐</small><h2>票券套印</h2><p>主菜单的切角和设置页的浅纸在这里成为战报与技能票。满员时可以沿同一列比数值，点亮的票张同时告诉玩家可以做什么。</p></article><article><small>02　备选</small><h2>人物海报</h2><p>延续封面对峙和选人的错位名签。人物成为视觉重心，房间用单排席位，尖塔结算让每名队员与自己的整列数据对应。</p></article></div>
+  <div class="duo"><div class="pair-nav"></div><div id="plates"></div><p id="design"></p></div>
+ </section>
+ <section id="record">
+  <small>ART REVIEW　 /　独立评审</small>
+  <h2>从同题比稿到完整路线</h2>
+  <p>先用相同数据做三套方向。每轮由两名美术子代理和一名交互子代理各自盲看，再开放原图、前后页面和操作证据。终审与首轮使用不同的评审人员。以下为复评摘要。</p>
+  <div class="ledger">
+   <article><b>同题比稿</b><div>空间叙事的八席绕人物展开，跨栏比较战绩需要来回扫读。两套入围稿将逐席信息对齐，分别保留浅纸战绩票和人物主视觉。<a href="review/rounds.md">三轮记录 ↗</a></div></article>
+   <article><b>退回与修正</b><div>调整遮住手腕的胜利条，移除易误读的场内指向。血条改成全宽分格，卫宫 2/7 现在是两格有色、五格空槽。<a href="review/third/02-target.png">复验截图 ↗</a></div></article>
+   <article><b>终审修订</b><div>共用选人增加可点的技能翻阅提示，敌方肖像融入塔内尖拱和地面光影。补足锻造费用范围、AI 移除动词、通关与止步进度。<a href="review/confirm/01.jpg">主案分支 ↗</a>　<a href="review/confirm/02.jpg">备选分支 ↗</a></div></article>
+  </div>
+  <div id="verdict" class="ledger"></div>
+  <div class="links"><a href="review/rubric.md">冻结检查表</a><a href="review/verification.md">取证方法</a><a href="review/final-route/journey.json">跨页实点记录</a><a href="review/retested/01-mirror.jpg">同角色席号</a><a href="review/retested/02-detail.jpg">完整技能说明</a><a href="review/final-screen/checks.json">画幅与命中记录</a></div>
+  <h2>验证范围</h2>
+  <div id="checks"></div>
+  <div class="links"><a href="review/roster-approved/standees.jpg">人物图集</a><a href="review/roster-approved/themes.jpg">四景主案</a><a href="review/roster-approved/themes-alt.jpg">四景备选</a><a href="review/roster-approved/results.json">角色与主题</a><a href="review/roster-approved/scroll.json">名册滚动</a><a href="combat/proof/routes.json">战斗与选择</a><a href="social/flows.json">房间与战报</a><a href="spire/climb.json">16 层连测</a><a href="spire/routes.json">尖塔操作</a></div>
+  <p class="note">使用项目素材和独立 Godot 场景渲染的四套主题与战场底板。交互层为浏览器原型，联网、存档、战况及 AI 采用隔离样例。触摸和手柄为事件或映射模拟。超宽与 4∶3 保持 960×540 内容比例并延展背景。未验证物理设备、正式匹配、真实存档及 Godot 实装。试玩设置仅在本页内生效。</p>
+  <p class="note">原清单共 95 项。13 项菜单及选人和 B01 沿用已确认方向，其余 81 项按现状补齐，包含共用组件与局部状态。B03、B04 使用本轮审稿示例衔接。<a href="../hud-lab/mofeng/复审记录.md">并行的「墨锋」记录</a>单列，最终同步需以后续工程版本为准。M05 和 M07 已补人机难度，D02 按当前规则不耗气。H01–04 不在本轮范围。</p>
+ </section>
+ <section id="map">
+  <small>INDEX　 /　界面索引</small><h2>覆盖表 <span id="total"></span></h2>
+  <p>按编号或内容搜索。展开一项可看关键状态、设计沿用、平台、责任分工、原始文件与对应原型。已有功能的白模也计入核对范围。</p>
+  <div class="filters"><input id="find" type="search" placeholder="搜索编号、功能或状态"><select id="group" aria-label="选择分组"><option value="">全部分组</option></select><select id="kind" aria-label="覆盖方式"><option value="">全部状态</option></select></div>
+  <div class="table-head"><span>编号</span><span>内容</span><span>平台与场景</span><span>本轮范围</span><span>记录</span></div>
+  <div id="table"></div>
+ </section>
+</main>
+<footer>AJOKE　 /　仅供设计审阅　 ·　 <a href="index.html">返回交互原型</a></footer>
+<script src="catalog.js"></script><script src="review/stamp.js"></script><script src="report.js"></script>
+</html>

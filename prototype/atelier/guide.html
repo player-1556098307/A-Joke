@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh"><meta charset=utf-8><title>AJOKE · 风格校样</title>
+<style>
+@font-face{font-family:AJ;src:url(../../assets/sky/interface/fonts/AJOKE-Menu.ttf)}*{box-sizing:border-box}body{background:#0b1d27;color:#fff1d2;font:16px AJ,'Microsoft Yahei',sans-serif;margin:0 auto;max-width:1500px;padding:25px 4vw}a{color:#80ecd3}h1{margin:0 0 12px;font-size:28px}h1 i{color:#ffd36b}main{display:grid;grid-template-columns:1fr 1fr;gap:24px}figure{margin:0;position:relative;background:#102c37}section{position:relative}img{display:block;width:100%}b{position:absolute;box-shadow:0 0 0 1px #161f22;border:2px solid #ffe060;color:#162333;pointer-events:none}b i{background:#ffe060;position:absolute;top:-2px;left:-2px;padding:0 4px;font-size:13px}figcaption{padding:10px 14px;line-height:1.7}strong{color:#ffd36b}p{color:#c6d6da;font:15px/1.7 'Microsoft Yahei',sans-serif}footer{margin:22px 0}footer a{margin-right:14px}@media(max-width:850px){main{display:block}figure{margin-bottom:20px}}
+</style>
+<h1><i>AJOKE</i>　界面校样　/　原画与视线</h1>
+<p>点击画面核对无标注原图。黄框依次标出视线起点、信息重心和下一步操作。沿用项目字形和有用途的色面，背景给动作让位。</p><main></main>
+<footer><a href="../review/C-themes.png">选人四景</a><a href="../review/C-compare.png">旧版取舍</a><a href="../review/M08.png">主题设置</a><a href="../../assets/sky/tower_entry.png">塔门纵深</a><a href="../../assets/sky/gatekeeper.png">神官</a><a href="../../assets/sky/arts/blessings.png">祝福原画</a></footer>
+<script>
+const specs=[
+['M02','封面','AJOKE 字标与对峙侧脸 · 手势向内 · 朱红主票根','墨青锁住底边，三枚票根的斜边与文字方向相互呼应。',[[32,10,36,23],[31,41,39,34],[6,74,29,18]]],
+['M03','设置','当前目录 · 浅色票纸 · 分行调节','密集信息以留白与刻度分组。选中项有切角和朱红，不把所有控件都画成纸。',[[3,30,24,12],[32,7,20,8],[56,30,37,10]]],
+['C01','选人','标题与名册 · 人物穿出圆窗 · 右下出战票','中小色块区分职业与焦点。名牌和票根同向，资料区以细线分层。N04 和 T01 保留四景与选中关系。',[[2,1,25,11],[32,18,30,67],[62,86,36,12]]],
+['hud','战斗','顶部阶段 · 角色、名牌、血气 · 右下行动','现有 HUD 的对照原图。保留视线穿过战场的空间，左下读本人。并行血条候选未定稿。',[[35,0,30,12],[31,43,14,26],[70,76,28,23]]]]
+document.querySelector('main').innerHTML=specs.map(([id,title,lead,note,marks])=>{let url=id==='hud'?'../hud-lab/original.png':'../review/'+id+'.png';return '<figure><section><a href="'+url+'"><img src="'+url+'"></a>'+marks.map(([a,b,c,d],i)=>'<b style="left:'+a+'%;top:'+b+'%;width:'+c+'%;height:'+d+'%"><i>'+(i+1)+'</i></b>').join('')+'</section><figcaption><strong>'+title+'　</strong>'+lead+'<br>'+note+'</figcaption></figure>'}).join('')
+</script></html>

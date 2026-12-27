@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>墨锋 · 血条与状态预览</title>
+<link rel="stylesheet" href="preview.css">
+</head>
+<body>
+<main>
+<header>
+  <h1><span>印</span> 墨锋</h1>
+  <nav aria-label="内容">
+    <button data-page="battle">战场对照</button>
+    <button data-page="collection">图标图鉴</button>
+    <button data-page="review">盲评记录</button>
+  </nav>
+  <div class="opts">
+    <button id="compare" title="原版与当前方案切换（R）"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 1V17M6 4H2V14H6M12 4H16V14H12"/></svg><span>对照调整前</span></button>
+    <select id="res" aria-label="画面分辨率"><option value="1280x581">1280 × 581</option><option value="960x540">960 × 540</option><option value="1280x720">1280 × 720</option></select>
+  </div>
+</header>
+<section id="battle">
+  <div class="topline">
+    <div id="choices" class="choose" role="group" aria-label="设计版本"></div>
+    <div class="steps"><button data-step="-1" aria-label="上一战况">←</button><strong id="sceneTitle"></strong><button data-step="1" aria-label="下一战况">→</button></div>
+  </div>
+  <div id="window">
+    <div id="frame"><div id="mount"></div></div>
+  </div>
+  <div id="cases" role="group" aria-label="切换战况"></div>
+  <div class="caption"><p id="description"></p><span>点击状态或折页查看详情　·　R 键对照</span></div>
+  <div class="foot"><span>画面由游戏采集。可点击脚下印记或折页查看详情，手势操作请在审稿室 A01 体验。</span>
+    <button id="native">按原尺寸查看</button>
+  </div>
+</section>
+<section id="collection" hidden>
+  <div class="titlebar"><h2>状态图鉴 <small>30 种状态与圣盾</small></h2><div id="atlas-switch" class="choose"><button data-art="base">调整前</button><button data-art="new">水墨回锋</button></div></div>
+  <div class="book"><div id="library"></div><aside id="legend" aria-live="polite"></aside></div>
+</section>
+<section id="review" hidden></section>
+</main>
+<script src="data.js"></script>
+<script src="sole_data.js"></script>
+<script src="../../../browser/return_order.js"></script>
+<script src="icons.js"></script>
+<script src="../../../browser/return_ink.js"></script>
+<script src="b.js"></script>
+<script src="c.js"></script>
+<script src="results.js"></script>
+<script src="preview.js"></script>
+</body>
+</html>
