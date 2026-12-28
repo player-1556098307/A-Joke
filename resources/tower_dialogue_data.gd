@@ -37,7 +37,7 @@ func get_floor_entry(floor_num: int) -> Dictionary:
 				{ "voice": "tower_d037", "text": "到了。" },
 				{ "voice": "tower_d038", "text": "这塔有十六层，一百零六个人死在下面。你是第一个走到这里的。" },
 				{ "voice": "tower_d039", "text": "上面坐着的东西——它不是人，也不是神。它是塔本身长出来的意志。" },
-				{ "voice": "tower_d040", "short_voice": "metatron_tower_will", "text": "他管自己叫宙斯。像那个丢了雷霆的旧神。不过他没有雷霆。他有的是整座塔。" },
+				{ "voice": "tower_d040", "text": "他管自己叫宙斯。像那个丢了雷霆的旧神。不过他没有雷霆。他有的是整座塔。" },
 				{ "voice": "tower_d041", "text": "你杀不死他。你只能让他换一身皮。" },
 				{ "voice": "tower_d042", "text": "——去吧。他等了很久了。" },
 			]
@@ -60,7 +60,7 @@ func get_floor_exit(floor_num: int) -> Dictionary:
 			"speaker": "",
 			"lines": [
 				{ "text": "（仙人鸣人的螺旋丸在掌心慢慢消散）" },
-				{ "voice": "tower_d063", "voice_ja": "tower_d063_ja", "text": "下一次……螺旋丸……一定……" },
+				{ "voice": "tower_d063_ja", "text": "下一次……螺旋丸……一定……" },
 				{ "speaker": "旁白", "voice": "tower_d064", "text": "金色的查克拉像萤火虫一样散尽。少年闭上了眼——仿佛只是在他的梦里，睡了一小会儿。" },
 			]
 		}
@@ -99,7 +99,7 @@ func get_victory_dialogue() -> Dictionary:
 			{ "voice": "tower_d099", "text": "一百零六个人走进去。你是第一个走出来的。" },
 			{ "text": "（合上天书）" },
 			{ "voice": "tower_d101", "text": "……不，我什么都没写。这本天书，从来只记录死者。" },
-			{ "voice": "tower_d102", "short_voice": "metatron_blank_page", "text": "活人不需要我记。" },
+			{ "voice": "tower_d102", "text": "活人不需要我记。" },
 			{ "text": "（梅塔特隆第一次抬眼看你）" },
 			{ "voice": "tower_d104", "text": "走吧。别再回来。" },
 		]

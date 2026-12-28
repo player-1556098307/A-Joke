@@ -75,13 +75,8 @@ func start(data: Dictionary) -> void:
 	_lines.clear()
 	var speaker_name: String = data.get("speaker", "")
 	for line_data: Dictionary in data.get("lines", []):
-		var voice: String = line_data.get("voice", "")
-		if SettingsManager.short_keeper_voice:
-			voice = line_data.get("short_voice", voice)
-		if SettingsManager.sage_voice_ja:
-			voice = line_data.get("voice_ja", voice)
 		var entry: Dictionary = {
-			"voice": voice,
+			"voice": line_data.get("voice", ""),
 			"speaker": line_data.get("speaker", speaker_name),
 			"text": line_data.get("text", ""),
 			"portrait": line_data.get("portrait", ""),

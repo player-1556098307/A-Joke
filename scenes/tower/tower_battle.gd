@@ -722,7 +722,7 @@ func _show_enemy_low_hp_narrative(enemy: PlayerState) -> void:
 			"speaker": "",
 			"lines": [
 				{ "text": "（仙人模式的金光开始溃散，少年终于从梦中惊醒）" },
-				{ "voice": "tower_b725", "voice_ja": "tower_b725_ja", "text": "我……我还是不够强吗……" },
+				{ "voice": "tower_b725_ja", "text": "我……我还是不够强吗……" },
 			]
 		},
 		"司马懿（狂）": {

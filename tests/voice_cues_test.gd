@@ -220,8 +220,7 @@ func dialogue(data: Dictionary) -> void:
 	for row in data.get("lines",[]):
 		var only_action: bool = row.text.replace("……","").strip_edges().is_empty() or (row.text.begins_with("（") and row.text.ends_with("）"))
 		check(row.has("voice") != only_action,row.text)
-		for option in ["voice","short_voice","voice_ja"]:
-			if row.has(option): audio(row[option])
+		if row.has("voice"): audio(row.voice)
 
 func story() -> void:
 	var gate := preload("res://scenes/tower/tower_gate.gd").new()
@@ -240,9 +239,6 @@ func story() -> void:
 	dialogue(t.get_zeus_phase_transition_dialogue())
 	var old := Soundscape._enabled
 	var volume: float = SettingsManager.volumes.voice
-	var short := SettingsManager.short_keeper_voice
-	var ja := SettingsManager.sage_voice_ja
-	SettingsManager.short_keeper_voice = false
 	Soundscape._enabled = true
 	SettingsManager.volumes.voice = .5
 	for actor in GameManager.voices.OPENERS:
@@ -268,19 +264,19 @@ func story() -> void:
 	box._advance()
 	check(Soundscape._voice.stream.resource_path.ends_with("/tower_g087.ogg"),"完整自报姓名")
 	check(not Soundscape.line("zeus","cast",true),"剧情中不抢话")
-	box.force_finish()
-	check(not Soundscape._voice.playing,"跳过后停声")
-	SettingsManager.short_keeper_voice = true
+	check(box._skip_btn.is_visible_in_tree(),"剧情显示跳过按钮")
+	box._skip_btn.pressed.emit()
+	check(not box.is_active() and not Soundscape._voice.playing,"点击跳过立即停声并结束剧情")
 	box.start(gate._build_death_dialogue(3,15))
 	box._advance()
 	box._advance()
-	check(Soundscape._voice.stream.resource_path.ends_with("/metatron_return_ink.ogg"),"神官短句")
-	SettingsManager.sage_voice_ja = true
+	check(Soundscape._voice.stream.resource_path.ends_with("/tower_g128_15.ogg"),"神官按楼层朗读完整对白")
 	box.start(t.get_floor_exit(8))
 	check(not Soundscape._voice.playing,"纯动作不配音")
 	box._advance()
 	box._advance()
-	check(Soundscape._voice.stream.resource_path.ends_with("/tower_d063_ja.ogg"),"仙人日语")
+	check(Soundscape._voice.stream.resource_path.ends_with("/tower_d063_ja.ogg"),"仙人退场默认日语")
+	check(box._lines[1].text=="下一次……螺旋丸……一定……","退场保留中文字幕")
 	box.hide()
 	check(not Soundscape._voice.playing,"隐藏停声")
 	var scene := preload("res://scenes/tower/tower_battle.gd").new()
@@ -288,12 +284,15 @@ func story() -> void:
 	for enemy in ["破败王者（怒）","漩涡鸣人（仙人模式）","司马懿（狂）"]:
 		var cd := load("res://resources/characters/tower/%s.tres"%enemy) as CharacterData
 		var foe := PlayerState.new(1,"乙",cd,false)
-		for option in [false,true]:
-			SettingsManager.sage_voice_ja = option
-			scene._show_enemy_low_hp_narrative(foe)
-			check(box._lines.size()==2 and box._lines[0].voice.is_empty(),enemy)
-			audio(box._lines[1].voice)
-			box.force_finish()
+		scene._show_enemy_low_hp_narrative(foe)
+		check(box._lines.size()==2 and box._lines[0].voice.is_empty(),enemy)
+		audio(box._lines[1].voice)
+		if enemy=="漩涡鸣人（仙人模式）":
+			box._advance()
+			box._advance()
+			check(Soundscape._voice.stream.resource_path.ends_with("/tower_b725_ja.ogg"),"仙人重伤默认日语")
+			check(box._lines[1].text=="我……我还是不够强吗……","重伤保留中文字幕")
+		box.force_finish()
 	scene._phase = "battle"
 	var member := PlayerState.new(0,"甲",CharacterRegistry.get_character("naruto"),true)
 	member.team_id = 1
@@ -306,8 +305,6 @@ func story() -> void:
 	scene.free()
 	gate.free()
 	box.free()
-	SettingsManager.short_keeper_voice = short
-	SettingsManager.sage_voice_ja = ja
 	SettingsManager.volumes.voice = volume
 	Soundscape._enabled = old
 
@@ -323,6 +320,12 @@ func _ready() -> void:
 			var actor: String = entry.id if cue=="intro" else Soundscape.CAST.get(entry.id,entry.id)
 			audio(actor+"_"+cue)
 	for cue in ["intro","phase","lose"]: audio("zeus_"+cue)
+	# 旧语音仍随资源保留，剧情不再选择短句或仙人普通话。
+	for key in ["metatron_intro","metatron_bait","metatron_return_cold","metatron_return_ink",
+			"metatron_return_shadow","metatron_return_page","metatron_tower_will","metatron_blank_page",
+			"tower_b725","tower_d063"]:
+		check(not files.has(key),"已停用的对白 "+key)
+		audio(key)
 	check(files.size()==284,"已覆盖 %d/284 个语音文件"%files.size())
 	Soundscape.stop_audio()
 	battle.queue_free()
