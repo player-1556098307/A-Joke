@@ -6,6 +6,8 @@ uniform float age;
 uniform float aspect;
 uniform float direction=1.;
 uniform float center=.51;
+uniform bool panel=false;
+uniform float panorama=2.5;
 uniform vec3 accent:source_color;
 const vec3 ink=vec3(.026,.053,.12);
 
@@ -14,6 +16,29 @@ float grain(vec2 p){
 }
 void fragment(){
 	float t=clamp(age/.375,0.,1.);
+	if(panel){
+		vec2 p=vec2((UV.x-.5)*direction,UV.y-.467);
+		float enter=smoothstep(0.,.19,t);
+		float leave=smoothstep(.735,1.,t);
+		float edge=p.y+p.x*.044;
+		float cut=abs(edge)-.303;
+		float grain_y=grain(vec2(floor(edge*402.),11.));
+		float ramp=p.x+.48+.22*p.y+.085*grain_y;
+		float open=smoothstep(-.19,.0,enter*1.46-.26-ramp);
+		float close=smoothstep(-.19,.0,leave*1.46-.26-ramp);
+		float fit=max(aspect/panorama,.645);
+		vec2 uv=p*vec2(aspect/panorama,1.)/fit;
+		uv=vec2(.5)+uv*mix(1.,.949,t)+vec2(.05*(1.-enter)-.055*leave,-.012*t);
+		vec3 color=texture(TEXTURE,clamp(uv,.0,1.)).rgb;
+		float stroke=pow(grain_y,9.)*smoothstep(-.08,.45,abs(p.x));
+		color+=stroke*(.12+.5*(1.-enter+leave))*mix(accent,vec3(1.),.24);
+		float rough=grain(vec2(floor(p.x*248.),.37))*.0018;
+		color=mix(color,ink,smoothstep(-.006,.002,cut+rough));
+		color+=accent*.86*(1.-smoothstep(.001,.006,abs(cut+rough)));
+		color+=vec3(.96,.79,.48)*(1.-smoothstep(.0,.002,abs(cut+.013)));
+		float glint=1.-smoothstep(.0,.036,abs(ramp-enter*1.46+.19));
+		COLOR=vec4(color+accent*glint*.5,open*(1.-close));
+	}else{
 	float gate=smoothstep(0.,.19,t)*(1.-smoothstep(.71,1.,t));
 	vec2 p=vec2((UV.x-.5)*aspect,UV.y-center);
 	// 三条不齐的斜切墨边，头像只从当前角色在原画中的眼位取样。
@@ -40,4 +65,5 @@ void fragment(){
 	float wipe=1.-smoothstep(-.1,.073,abs(s+.32)-gate*1.37+noise*.055);
 	float edge=1.-smoothstep(-.001,.003,rim);
 	COLOR=vec4(color,edge*wipe*gate);
+	}
 }

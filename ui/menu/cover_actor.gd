@@ -2,6 +2,13 @@
 ## 肩膀和前臂各自绕关节转动。换边只翻转根节点，手腕、袖口和眼睑一起换边。
 extends Node2D
 
+# Web 缩图只改变纹理坐标，接缝、关节和眼睑仍在原画中定位。
+const ART_SIZE := {
+	"gai":Vector2(853,887), "emiya":Vector2(921,887), "naruto":Vector2(858,887),
+	"sasuke":Vector2(916,887), "sakura":Vector2(862,887), "oberon":Vector2(1272,1236),
+	"minato":Vector2(1254,1254), "herta":Vector2(1254,1254)
+}
+var _art_size: Vector2
 var _source: Texture2D
 var _faces_right: bool
 var _shoulder := Node2D.new()
@@ -11,6 +18,7 @@ var _eye_y: float
 
 func configure(id: String) -> void:
 	name = id.to_pascal_case()
+	_art_size = ART_SIZE[id]
 	_source = load("res://assets/sky/menu/cast/"+id+".png")
 	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_shoulder.name = "Shoulder"
@@ -52,7 +60,7 @@ func _part(key: String, points: PackedVector2Array, pivot: Vector2) -> Polygon2D
 	var part := Polygon2D.new()
 	part.name = key
 	part.texture = _source
-	part.uv = points
+	part.uv = Transform2D.IDENTITY.scaled(_source.get_size()/_art_size)*points
 	part.polygon = points
 	part.offset = -pivot
 	part.position = pivot-_shoulder.position
@@ -61,7 +69,7 @@ func _part(key: String, points: PackedVector2Array, pivot: Vector2) -> Polygon2D
 
 func _rig(right: bool, hinge: Vector2, seam: Array) -> void:
 	_faces_right = right
-	var dims := _source.get_size()
+	var dims := _art_size
 	var outside := 0.0 if right else dims.x
 	var inside := dims.x-outside
 	_shoulder.position = Vector2(lerpf(outside,inside,.19),dims.y*.96)
@@ -87,12 +95,12 @@ func _eyelid(outline: Array, crease: Array, tone: String) -> void:
 	_shoulder.add_child(_lid)
 	_lid.draw.connect(func():
 		_lid.draw_colored_polygon(fill,Color(tone))
-		_lid.draw_polyline(line,Color("#301b1d"),_source.get_height()*.0058,true))
+		_lid.draw_polyline(line,Color("#301b1d"),_art_size.y*.0058,true))
 
 func fit(area: Rect2, left: bool) -> void:
 	var h := area.size.y/432.0
-	var zoom := clampf(area.size.x/960.0,h,1.14*h)*480.0/_source.get_height()
-	var width := _source.get_width()*zoom
+	var zoom := clampf(area.size.x/960.0,h,1.14*h)*480.0/_art_size.y
+	var width := _art_size.x*zoom
 	# 给前臂转动留边，最宽的两只手在窄画幅内也不会相交。
 	var bleed := maxf(5*h,width-area.size.x*.5+15*h)
 	var edge := area.position.x-bleed if left else area.end.x+bleed

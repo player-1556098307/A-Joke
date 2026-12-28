@@ -210,6 +210,7 @@ class Regression:
             list(pool.map(self.layout_fault, FAULTS))
         catalog = self.out / "catalog.json"
         self.run("catalog", self.engine("catalog", "res://tools/browser_catalog.tscn", "--", str(catalog), str(self.out)), "")
+        self.run("web_motion", ["node", "tests/web_actor_motion.mjs", str(self.out)], "Web motion OK")
         assets = json.loads(read(catalog))
         heroes = assets["heroes"]
         check(assets["rig"]["bones"] == 16 and "finish" in assets["rig"]["clips"], "Missing Web poses")

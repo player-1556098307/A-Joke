@@ -7,7 +7,7 @@ const Print=preload("res://ui/battle_print.gd")
 const INK:=Color("#0c122b")
 const GOLD:=Color("#ffd170")
 const PAPER:=Color("#fff6da")
-const END:=1.43
+const END:=2.04
 var stage
 var cue:Dictionary
 var phase:=0.
@@ -19,16 +19,25 @@ var accent:Color
 var _grade:=ShaderMaterial.new()
 var _wide:Transform3D
 var _struck:=false
+var _salute:=false
+var _remote:=false
+var _long_blade:=false
 
 func start(source,blow:Dictionary) -> void:
 	stage=source
 	cue=blow
 	phase=stage.clock-cue.at
 	_wide=stage.camera.transform
-	var span:Vector3=cue.end-cue.start
-	sign_x=-1. if _wide.basis.x.dot(span)<0. else 1.
-	axis=span.normalized()*sign_x
+	var span:Vector3=cue.end-cue.start-cue.reach
+	sign_x=cue.sign_x
+	_remote=cue.reach==Vector3.ZERO and span.length()>minf(cue.source_size,cue.target_size)*3.1
+	axis=_wide.basis.x if _remote else span.normalized()*sign_x
 	var unit:ArenaUnit=stage.arena.cards[cue.actor]
+	_long_blade=unit.actor._art_id=="ruined_king"
+	# 判胜后才预读这一位的胜姿页，利用命中至切镜之间的时间解码。
+	if unit.actor._art_id in SkyActor.KeyArt.VICTORS:
+		var page:Array=SkyActor.KeyArt.VICTORS[unit.actor._art_id]
+		stage.arena.reserve_art(SkyActor.KeyArt.PATH+page[0]+".png")
 	caption=CharacterRegistry.short_name(unit.player.character)+"   /   "+str(SkillArt.LABELS.get(cue.name,cue.name))
 	accent=cue.color
 	name="FinalStrike"
@@ -48,11 +57,19 @@ func start(source,blow:Dictionary) -> void:
 	surface.material=_grade
 	add_child(surface)
 	surface.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	# 限定技与判胜可能在同一帧，保留本次出招的原画特写。
+	var cut:SkillCutin=stage.arena._cutin
+	if is_instance_valid(cut) and is_instance_valid(cut._portrait) and cue.tier==4:
+		cut._portrait.reparent(self,false)
+		cut._portrait.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	advance(0.)
 
 func close() -> void:
 	if not stage:return
+	if _salute and stage.arena.cards.has(cue.actor):
+		stage.arena.cards[cue.actor].actor.victory(false)
 	stage.finale=null
+	stage._clear_camera()
 	stage=null
 	hide()
 	queue_free()
@@ -72,31 +89,53 @@ func advance(dt:float) -> void:
 	if phase>=0. and not _struck:
 		_struck=true
 		var unit:ArenaUnit=stage.arena.cards[cue.actor]
-		unit.actor.play("finish",SettingsManager.anim_speed,sign_x)
+		unit.actor.play("finish",SettingsManager.anim_speed*.72,sign_x)
+	if phase>=.38 and not _salute:
+		_salute=true
+		stage.arena.cards[cue.actor].actor.victory(true)
 	# 留住接触瞬间的碎屑、光源和姿势，不修改 Engine.time_scale 或倒计时。
 	weight=1.-.92*smoothstep(.01,.06,phase)*(1.-smoothstep(.20,.35,phase))
 	weight+=1.42*smoothstep(.32,.44,phase)*(1.-smoothstep(.59,.81,phase))
 	queue_redraw()
 
 func place_camera(cam:Camera3D) -> void:
-	var approach:=smoothstep(-.31,.025,phase)
+	var approach:=smoothstep(-.155 if _remote or cue.reach!=Vector3.ZERO else -.25,.012,phase)
+	cam.transform=_wide
+	cam.fov=stage.Framing.BASE_FOV
+	if cue.tier>=3 and phase<.012:
+		stage.framing.cue=cue
+		stage.framing.apply(cam,_wide,cue.at+phase,0.)
+	elif stage.framing.cue:stage.framing.reset()
 	var victory:=smoothstep(.31,.405,phase)
-	var orbit:=sign_x*(.21+.12*sin(phase*3.))
-	var back:=axis.cross(Vector3.UP).rotated(Vector3.UP,orbit)
-	var height:float=cue.source_size
+	var direction:=axis.cross(Vector3.UP)
+	var orbit:=clampf(atan2(direction.x,direction.z),-.27,.27)+sign_x*(.14+.13*sin(phase*3.))
+	var back:=Vector3.BACK.rotated(Vector3.UP,orbit)
+	var height:float=cue.strike_size
 	var impact:Vector3=cue.end+Vector3.UP*cue.target_size*.43
 	var hero:Vector3=cue.start+cue.reach
+	if _remote:
+		var x:=lerpf(cue.end.x,hero.x,victory)
+		back=Vector3.BACK.rotated(Vector3.UP,clampf(-x*.073,-.42,.42))
 	var aim:=impact.lerp(hero+Vector3.UP*height*.52,.42)
 	# 远程命中优先跟到目标。墨刷掠过时切回进攻者肩侧。
 	aim=impact+(aim-impact).limit_length(height*.86)
-	var close_up:=hero+Vector3.UP*height*.48+axis*height*.66*sign_x
+	var close_up:=hero+Vector3.UP*height*.48+Vector3.UP.cross(back)*height*(.56 if _long_blade else .66)*sign_x
 	var center:=aim.lerp(close_up,victory)
 	var distance:=maxf(height,cue.target_size)*(2.54-.24*approach)
-	distance=maxf(distance,(impact.distance_to(hero)+height)*1.48/maxf(1.,size.aspect()))
-	distance=lerpf(distance,height*(2.07+.16*smoothstep(.4,1.22,phase)),victory)
-	var eye:=center+(back+Vector3.UP*(.24-.14*victory)).normalized()*distance
+	if _remote:
+		# 跨越全场的远射先给落点近景。若按双方总间距后退，机位会穿进场边树冠。
+		center=(impact-Vector3.UP.cross(back)*cue.target_size*.21*sign_x).lerp(close_up,victory)
+		distance=cue.target_size*(2.67-.26*approach)
+	else:distance=maxf(distance,(impact.distance_to(hero)+height)*1.48/maxf(1.,size.aspect()))
+	# 下一镜将手中长剑和落点一起收进安全区，窄屏保持同样的横向留白。
+	var settle:=2.07+.16*smoothstep(.4,1.22,phase)
+	if _long_blade:settle=(settle+.39)*maxf(1.,1.77/size.aspect())
+	distance=lerpf(distance,height*settle,victory)
+	var eye:=center+(back+Vector3.UP*(.24-.13*victory)).normalized()*distance
 	var shot:=Transform3D(Basis.IDENTITY,eye).looking_at(center)
-	cam.transform=_wide.interpolate_with(shot,approach)
+	shot.basis*=Basis(Vector3.BACK,sign_x*.044*(1.-victory))
+	cam.transform=cam.transform.interpolate_with(shot,approach)
+	cam.fov=lerpf(cam.fov,41.+3.*smoothstep(.025,.31,phase)-2.*victory,approach)
 	cam.h_offset=sin(phase*129.)*.035*maxf(0.,1.-weight)
 	cam.v_offset=cos(phase*98.)*.029*maxf(0.,1.-weight)
 	var p:=cam.unproject_position(impact)/Vector2(stage.viewport.size)
@@ -104,10 +143,17 @@ func place_camera(cam:Camera3D) -> void:
 	_grade.set_shader_parameter("aspect",size.aspect())
 	_grade.set_shader_parameter("phase",phase)
 
+# 远射时脸部离命中中心最远。按本帧骨骼位置保护眉眼，留出周围的放射速度线。
+func face_focus(center:Vector3,span:float) -> void:
+	var cam:Camera3D=stage.camera
+	var uv:=cam.unproject_position(center)/Vector2(stage.viewport.size)
+	var extent:=span/(maxf(.1,(cam.position-center).dot(cam.basis.z))*2.*tan(deg_to_rad(cam.fov*.5)))
+	_grade.set_shader_parameter("face",Vector3(uv.x,uv.y,extent))
+
 func _draw() -> void:
 	if phase<.32:return
 	var t:=smoothstep(.34,.56,phase)
-	var fade:=1.-smoothstep(1.12,1.4,phase)
+	var fade:=1.-smoothstep(1.65,END,phase)
 	var safe:=S.safe_area(size)
 	var s:=minf(safe.size.x/960.,safe.size.y/540.)
 	var anchor:=safe.get_center()+Vector2(safe.size.x*(.198+.125*(1.-t))*sign_x,4*s)

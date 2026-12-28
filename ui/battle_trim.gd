@@ -154,8 +154,7 @@ func ticket_origin() -> Vector2:
 	return Vector2(safe.position.x+16,safe.end.y-117)
 
 func _ticket() -> void:
-	var id := CharacterRegistry.id_for(player.character)
-	if id=="mightgai" and player.gate_count>=8:id="mightgai_gate"
+	var id := ProfileArt.portrait_id(player)
 	if _portrait_id!=id:
 		_portrait_id=id
 		_portrait_sheet=ProfileArt.sheet_for(id)
@@ -194,10 +193,8 @@ func _portrait(grid:Ink) -> void:
 	draw_circle(c,51*unit,Color("#204887"),true,-1,true)
 	if _portrait_sheet:
 		var face:Vector3=SkyRoster.PortraitTile.FACES.get(_portrait_id,Vector3(904,250,448))
-		var span:=face.z*1.13
-		var source:=Vector2(face.x-span*.55,maxf(0,face.y-span*.31))
-		var dims:=_portrait_sheet.get_size()
-		BattleOrb.round_art(self,_portrait_sheet,c,50*unit,Rect2(source/dims,Vector2.ONE*span/dims))
+		var region:=ProfileArt.portrait_region(face) if _portrait_id in ProfileArt.IDS else ProfileArt.TOWER_FACE
+		BattleOrb.round_art(self,_portrait_sheet,c,50*unit,region)
 	elif player.character.portrait:
 		BattleOrb.round_art(self,player.character.portrait,c,50*unit)
 	Ink.piece(self,grid.rect(Rect2(offset,Vector2(119,119)*factor)),Rect2(0,216,119,119))

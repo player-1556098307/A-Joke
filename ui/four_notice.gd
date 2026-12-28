@@ -91,11 +91,13 @@ func eliminated(player: PlayerState) -> String:
 func _appearance() -> Array:
 	var field := get_parent()
 	var ui := field.get_parent()
-	var dense: bool = field.seats.size()>=5
+	var id:int=field.stage.action
+	var sword:bool=field.stage.rush.has(id) and field.cards.has(id) and field.cards[id].actor._art_id=="ruined_king"
+	var dense: bool = field.seats.size()>=5 or field.stage.framing.isolated or sword
 	return [S.safe_area(size),field.seats.size(),field.portrait_visible,
 		dense and is_instance_valid(field._cutin) and field._cutin.visible,
 		dense and (ui.action_panel.visible or ui.target_panel.visible),
-		SettingsManager.reduced_fx,_elapsed>=_hit_at]
+		SettingsManager.reduced_fx,_elapsed>=_hit_at,dense]
 
 func _process(delta: float) -> void:
 	var entering:=_elapsed<.11
@@ -114,7 +116,9 @@ func _draw() -> void:
 	var width := clampf(S.font(850).get_string_size(headline,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x+36,145,263)
 	var arena := get_parent()
 	if arena.portrait_visible:return
-	if arena.seats.size()>=5:
+	if arena.tower and arena.seats.size()==2 and not arena.get_parent().action_panel.visible:
+		center.y+=9.
+	if _drawn[-1]:
 		if is_instance_valid(arena._cutin) and arena._cutin.visible:return
 		var ui := arena.get_parent()
 		# 手势阶段利用头像和手牌之间的空隙。行动栏展开后，短签放在前排两人之间。

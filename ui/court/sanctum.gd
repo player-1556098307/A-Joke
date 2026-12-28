@@ -10,8 +10,9 @@ const GOLD=Color("#ffca77")
 static func build(yard:Node3D) -> void:
 	yard.moon=ShaderMaterial.new()
 	yard.moon.shader=preload("res://ui/court/glass.gdshader")
-	yard.moon.set_shader_parameter("nave",preload("res://assets/sky/stages/spire_nave.png"))
-	yard.moon.set_shader_parameter("blood",preload("res://assets/sky/stages/spire_eclipse.png"))
+	# Web 首包只加载脚本。进入塔战后才挂载这两张塔内纹理。
+	yard.moon.set_shader_parameter("nave",load("res://assets/sky/stages/spire_nave.png"))
+	yard.moon.set_shader_parameter("blood",load("res://assets/sky/stages/spire_eclipse.png"))
 	yard._quad("RoseWindow",Vector3(0,1.4,-13.),Vector2(56,16),yard.moon)
 	var masonry:=Forms.new(823)
 	var gold:=Forms.new()

@@ -7,12 +7,14 @@ globalThis.paintImpact=(()=>{
   const ink='#112346',ivory='#fffde8',gold='#ffcc47',ice='#a5ffff'
   const signatures={comet:'#ff372b',pressure:'#a8ecff',arsenal:'#ffc35c',pinwheel:'#4ddcff'}
   const orbs=new Set(['vortex','nova','pinwheel'])
-  const assist=new Set(['shield','bell','ward','heal','clone','charge','aura','arsenal'])
+  const assist=new Set(['shield','bell','ward','immune','parry','heal','clone','charge','aura','arsenal'])
   const depth={pressure:'#3271a2',pinwheel:'#145bce',comet:'#531224',vortex:'#1155c9',nova:'#522091',ember:'#c92825',bloom:'#187052',
     spark:'#453aa5',phase:'#146895',heal:'#167560',shield:'#2673b5',clone:'#087989'}
   const shape=(...layers)=>layers.map(d=>new Path2D(d))
   // 每组由暗边、主色和高光组成。原点为刀尖、掌心或触地点。
   const quill=shape('M0 0 Q-19 -10 -100 4 Q-25 3 0 0','M0 0 Q-27 -6 -97 4 Q-35 2 0 0','M0 0 Q-17 -3 -83 3 Z')
+  const feather=shape('M0 0 L23 -6 37 -3 58 -8 73 -4 95 -6 71 0 57 -2 39 6 26 3 Z',
+    'M0 0 L24 -4 38 -1 57 -6 73 -3 92 -6 71 -1 57 -4 39 4 25 2 Z','M0 0 L24 -2 39 1 57 -5 39 3 Z')
   const slash=shape('M-63 12 Q8 -30 68 5 Q7 -8 -63 12','M-60 11 Q8 -26 65 4 Q7 -12 -60 11','M-48 6 Q3 -17 51 -1 Q9 -15 -48 6')
   const swirl=shape('M-31 6 C-24 -36 34 -28 17 -1 C26 -20 -17 -28 -31 6',
     'M-29 2 C-16 -31 28 -24 18 -3 C21 -23 -17 -22 -29 2','M-22 -8 Q-10 -24 9 -18 Q-8 -21 -22 -8')
@@ -31,6 +33,9 @@ globalThis.paintImpact=(()=>{
     'M-16 -2 H-6 L8 -10 0 -3 21 0 0 3 8 10 -6 2 H-16 Z','M-2 -1 L22 0 -2 2 Z')
   const spark=shape('M-4 -2 L0 -17 3 -4 13 0 3 3 0 17 -3 4 -13 0 Z','M0 -12 L2 -2 9 0 2 2 0 12 -2 2 -9 0 -2 -2 Z')
   const chip=shape('M-6 0 L-2 -5 6 -2 4 4 -1 5 Z','M-6 0 L-2 -5 6 -2 0 1 Z')
+  const stone=shape('M-16 -6 L-5 -15 8 -12 17 0 9 14 -8 13 -17 5 Z',
+    'M-14 -5 L-5 -13 7 -10 14 0 -1 4 -11 10 -15 4 Z','M-5 -13 L7 -10 2 -2 -14 -5 Z')
+  const shuttle=shape('M-21 0 L-2 -8 27 0 -2 8 Z','M-17 0 L-2 -6 25 0 -1 5 Z','M-2 -6 L25 0 -5 1 Z')
   const cross=shape('M-3 -9 H3 V-3 H9 V3 H3 V9 H-3 V3 H-9 V-3 H-3 Z','M-2 -7 H2 V-2 H7 V2 H2 V7 H-2 V2 H-7 V-2 H-2 Z')
   const wind=shape('M14 4 Q7 -29 -84 -39 Q-18 -25 -29 -7 L-49 -11 Q-21 4 14 4',
     'M12 2 Q3 -24 -81 -38 Q-13 -24 -25 -6 L-42 -9 Q-21 0 12 2','M11 2 Q4 -17 -56 -30 Q-5 -16 11 2')
@@ -81,16 +86,115 @@ globalThis.paintImpact=(()=>{
     }
   }
 
+  // 飞行时电羽在腕下收束，命中时反向散开。余电避开脸和头顶的数值。
+  function pinion(c,dir,age){
+    const out=smooth(age/.32),sweep=age<0?smooth(1+age/.21):1-out
+    c.scale(age<0?-dir:dir,1)
+    c.globalAlpha*=1-out
+    for(let i=0;i<4;i++){
+      const turn=.065+i*.16+.05*sin(71*age+i*3)
+      stamp(c,feather,[ink,'#3886ff',ice],0,0,turn,(.31+.53*sweep+.4*out)*(1-i*.08),.7-out*.52)
+    }
+    for(let i=0;i<3;i++)stamp(c,bolt,['#3563d3',ice,ivory],0,0,i*2+age*18,.25,.29+sweep*.1)
+    stamp(c,spark,['#1680e9',ivory],0,0,-.35,1.12-out)
+  }
+
+  // 图集角落留出采样边界。读图失败时保留原有程序笔触。
+  function tile(c,e,index,x,y,w,h,turn=0,alpha=1){
+    const img=e.stamps[index>>2]
+    if(!img||!alpha)return
+    const d=img.width*.5, pad=d*.014
+    c.save();c.translate(x,y);c.rotate(turn);c.scale(w,h);c.globalAlpha*=alpha
+    c.drawImage(img,(index%2)*d+pad,((index>>1)%2)*d+pad,d-2*pad,d-2*pad,-.5,-.5,1,1)
+    c.restore()
+  }
+
+  // 来袭的兽首跟随手和弹道。掌阵、门和裁决剑按目标的脚点展开。
+  function invoke(c,e,age,fly,dir,point,scale,foot){
+    const {rune,form}=e
+    if(rune==null||!e.stamps?.[rune>>2]||e.primary===false||age<=-.31||age>=.32||age>=0&&e.glow)return
+    const k=smooth((age+.31)/.16)*(1-smooth((age-.01)/.31))
+    const rise=smooth(age/.28)
+    c.save();c.globalAlpha*=k*.93
+    if([4,6,7,15].includes(rune)||form==='dusk')c.translate((e.b[0]-point[0])/scale,(e.b[1]-point[1])/scale)
+    c.scale(dir,1)
+    if(rune===12){
+      const out=smooth(age/.22),span=39+46*fly-28*out
+      tile(c,e,12,-span*.47-out*50,0,span,span,0,1-out)
+    }else if(rune===13){
+      const split=smooth((age+.021)/.27)
+      for(const side of [-1,1]){
+        c.save()
+        c.translate(34+side*46*split,-22*side*split)
+        c.rotate(side*split*.72)
+        c.beginPath();c.rect(0,-40,36*side,80);c.clip()
+        tile(c,e,13,0,0,65,65,0,1-split)
+        c.restore()
+      }
+    }else if(rune===14){
+      const push=smooth((age+.047)/.227)
+      tile(c,e,14,push*63-13,0,41,61,0,(1-push)*smooth((age+.12)/.08))
+    }else if(rune===15){
+      const fall=smooth((age+.12)/.12)
+      tile(c,e,15,-24-(1-fall)*17,foot-51-(1-fall)*39,108,108,0,fall*(1-smooth((age-.014)/.18)))
+    }else if(rune===1){
+      const push=smooth((age+.09)/.16),span=62+18*fly+39*push
+      tile(c,e,1,6+65*push,11+9*fly,span,span)
+    }else if(form==='twin'){
+      const span=55+31*fly
+      for(const j of [-1,1])tile(c,e,2,14-37*fly,9+34*j,span,span,-j*.17)
+    }else if(rune<4){
+      const span=66+64*fly+16*rise
+      tile(c,e,rune,30-(30+span*.49)*fly+rise*22,-9-(rune===0?25:13)*fly+9*rise,span,span)
+    }else if(rune===4){
+      for(const j of [-3,-2,-1,1,2,3]){
+        const up=smooth((age+.17-.02*Math.abs(j))/.22),a=j*(.27+.13*up)
+        tile(c,e,4,Math.sign(j)*12+72*sin(a),foot-9-66*cos(a)*up,Math.sign(j)*74,79,a,up)
+      }
+    }else if(rune===5){
+      const span=54+56*fly+32*rise,flap=cos(.42+.44*sin(age*19))
+      if(form==='dusk'){
+        for(const side of [-1,1])tile(c,e,5,side*(41+13*fly),5-32*rise,40*flap,40,.31*side)
+      }else tile(c,e,5,34-99*fly,-4-26*rise,span*flap,span,.07*sin(age*13))
+    }else{
+      const y=foot-84-166*(1-smooth(fly))-9*sin(30*age)*Math.exp(-11*Math.max(0,age))
+      if(rune===7)for(const j of [-2,-1,1,2]){
+        const t=smooth((age-.025*Math.abs(j))/.11)
+        tile(c,e,7,j*47,foot-96+53*t,50,79,.12*j,t*.8)
+      }
+      tile(c,e,rune,rune===6?0:-55,y,174,174)
+    }
+    c.restore()
+  }
+
   // 拖尾始终指向上一段弹道，近战只保留手部到落点的一段。
-  function launch(c,e,p,load,k,dx,dy){
-    const {kind,t}=e,angle=dx||dy?Math.atan2(dy,dx):Math.atan2(e.b[1]-e.a[1],e.b[0]-e.a[0]),len=Math.min(149,Math.hypot(dx,dy))
+  function launch(c,e,p,load,k,dx,dy,dir){
+    const kind=e.flight||e.kind,t=e.t,angle=dx||dy?Math.atan2(dy,dx):Math.atan2(e.b[1]-e.a[1],e.b[0]-e.a[0]),len=Math.min(149,Math.hypot(dx,dy))
     c.scale(load,load)
+    if(kind==='strike'&&e.sprite?.dataset?.sheet==='ruined_king')return
+    if(e.form==='inscribe'||e.form==='unseal'){
+      if(e.form==='inscribe')for(let i=0;i<3;i++){
+        const a=i*tau/3+k*1.23,r=54*(1-k)
+        stamp(c,spark,[gold,ivory],dir*(35+cos(a)*r),sin(a)*r,a,.69)
+      }
+      return
+    }
+    if(e.form==='pinion'){
+      glow(c,41,ice,.43)
+      return pinion(c,dir,t-e.hit)
+    }
     if(len>1){
       stamp(c,quill,p,0,0,angle,len*.01,kind==='ember'?3.85:1.7)
       for(let i=-1;i<=1;i+=2)stamp(c,quill,[p[1],p[2],ivory],0,6*i,angle+i*.12,len*.008,.53)
     }
     glow(c,52,p[1],.55)
-    if(orbs.has(kind)){
+    if(e.primary&&e.rune!=null&&e.stamps?.[e.rune>>2]&&t>e.hit-.17)return
+    if(e.missile==='stone'){
+      stamp(c,stone,[ink,'#756373','#e8d1b6'],0,0,t*23*dir,.92)
+    }else if(e.missile==='shuttle'){
+      stamp(c,shuttle,['#431278','#953bef','#ffe7ff'],0,0,angle)
+      ring(c,0,0,3,10,angle+.43*cos(36*t),0,tau,gold,1.9)
+    }else if(orbs.has(kind)){
       orb(c,p,t,kind)
     }else if(kind==='pressure'||kind==='comet'){
       for(const side of [-1,1]){
@@ -138,7 +242,54 @@ globalThis.paintImpact=(()=>{
 
   function burst(c,e,p,k,grow,rise,seed,foot,dir){
     const kind=e.kind,turn=k*5.3+seed, pulse=sin(k*Math.PI),r=32+27*grow
-    if(orbs.has(kind)){
+    if(kind==='spark'&&e.form==='pinion')return pinion(c,dir,e.t-e.hit)
+    if(kind==='seal'&&['inscribe','unseal'].includes(e.form)){
+      stamp(c,spark,[gold,ivory],dir*35,0,.13,(1-grow)*1.37)
+      return
+    }
+    if(kind==='bloom'&&e.form==='timber'){
+      for(let i=0;i<9;i++)stamp(c,chip,['#533420','#d58e38'],dir*(12+grow*70)*(1-.42*noise(i)),(i-4)*13*grow,turn+i,(1-k)*.82)
+      return
+    }
+    if(kind==='phase'&&e.form==='drawcut'){
+      stamp(c,slash,p,0,0,-dir*.78,dir*1.2,.52*(1-smooth(k/.28)))
+      return
+    }
+    if(kind==='phase'&&e.form==='toad'){
+      for(let i=0;i<3;i++)ring(c,dir*(6+grow*(44+i*16)),0,9+11*grow,20+34*grow,0,turn+i,4.81,i?ivory:p[1],1.8*(1-grow))
+      return
+    }
+    if(e.primary&&e.stamps?.[2]&&k<.59&&!assist.has(kind)){
+      const fade=1-smooth((k-.1)/.49)
+      if(kind==='ember'&&e.form!=='twin'||kind==='comet')tile(c,e,8,dir*(38+28*grow),foot-37-17*rise,dir*84,95+28*rise,0,fade)
+      if(kind==='phase'&&e.form!=='crush'&&e.form!=='cleave')tile(c,e,10,dir*(grow*32-14),5,dir*105,54,0,fade)
+      if(kind==='pressure')tile(c,e,11,dir*(58+74*grow),28,dir*74,89,0,fade)
+      if(e.form==='crush'||e.form==='piston')tile(c,e,9,dir*(43+35*grow),foot-17,dir*104,62,0,fade)
+    }
+    if((['crush','cleave'].includes(e.form)&&kind==='phase')||(e.form==='palms'&&kind==='bloom')){
+      for(const side of [-1,1]){
+        stamp(c,quill,p,side*31,foot-3,side>0?2.74:.40,.24+rise*.56,rise*1.6)
+        ring(c,0,foot,r*1.55,r*.35,0,side*1.57+grow,2.45,side<0?ivory:p[1],.5+2*rise)
+      }
+    }else if((kind==='pressure'||kind==='ember'&&e.form==='twin')&&e.stamps?.[0]&&e.primary){
+      for(const side of [-1,1])ring(c,dir*(3+grow*48),14,14+23*grow,30+15*grow,-dir*.37,side*1.47+grow,2.44,side<0?p[1]:ivory,1+rise*2)
+    }else if((e.rune===6||e.rune===7)&&e.primary&&e.stamps?.[1]&&!assist.has(kind)){
+      seal(c,[ink,e.rune===6?gold:p[1]],foot,6,35+grow*31,turn*.11)
+    }else if(e.form==='storm'&&kind==='spark'){
+      // 落雷从明亮触点向外分叉，侧目标只保留一根细枝。
+      c.globalAlpha*=1-smooth((k-.21)/.4)
+      c.beginPath()
+      for(const side of e.primary?[-1,1]:[dir]){
+        const jitter=Math.floor(38*e.t)+17+side*7+seed*17
+        c.moveTo(0,4)
+        for(let i=1;i<=8;i++){
+          const x=side*(17+i*5.3+16*noise(jitter+i)),y=14-i*9+6*noise(jitter+2*i)
+          c.lineTo(x,y)
+          if(i===3||i===6){c.lineTo(x+side*19,y-4);c.lineTo(x+side*21,y-12);c.lineTo(x+side*30,y-14);c.moveTo(x,y)}
+        }
+      }
+      for(let i=0;i<3;i++){c.strokeStyle=p[i];c.lineWidth=(e.primary?1:.66)*[3.2,2,1][i];c.stroke()}
+    }else if(orbs.has(kind)){
       c.translate(0,15);c.scale(1,.66)
       if(kind==='pinwheel')for(let i=0;i<4;i++)stamp(c,wing,p,0,0,i*tau/4+turn,r*.024,.94)
       for(let i=0;i<4;i++){
@@ -206,7 +357,14 @@ globalThis.paintImpact=(()=>{
         stamp(c,quill,p,r*.77*cos(a),foot+8*sin(a),Math.PI/2,.34+.61*Math.abs(cos(a)),.98)
         if(kind==='seal'&&!(i%2))stamp(c,knife,p,r*cos(a),6+r*.48*sin(a),a+Math.PI,.66)
       }
+    }else if(kind==='immune'){
+      for(let i=0;i<3;i++){
+        const a=i*tau/3+k*2
+        ring(c,0,0,r*1.3,r*.7,-.63,a,1.47,p[1],2.6*(1-k))
+        stamp(c,quill,[p[1],ivory],r*cos(a),r*.82*sin(a),a+.58,.31,.53)
+      }
     }else if(kind==='shield'||kind==='bell'||kind==='ward'){
+      if(kind==='ward'){c.translate(-dir*.52*foot,4);c.scale(.57,1)}
       guard(c,p,k,grow,turn,kind)
     }else if(kind==='heal'){
       for(let i=0;i<6;i++){
@@ -235,7 +393,7 @@ globalThis.paintImpact=(()=>{
       if(t>=1)continue
       const d=(1-.8*(1-t)**2)*(58+z*43)*(strong?1.18:1)
       const x=aid?41*cos(a):cos(a)*d+dir*13*t
-      const y=aid?foot-97*t+13*sin(a):foot-(1-t)*(37+182*t*z)+d*.25*sin(a)
+      const y=aid?foot-97*t+13*sin(a):foot-(1-t)*(37+182*t*z)*(e.form==='crush'?.53:1)+d*.25*sin(a)
       if(petal)stamp(c,leaf,petals,x,y,a+7*t,.17*(1-t),.19)
       else if(strong&&!aid&&i%4===0)stamp(c,chip,['#273148','#9f8b81'],x,y,a+8*t,.8-t*.6)
       else{
@@ -261,36 +419,43 @@ globalThis.paintImpact=(()=>{
 
   return function paintImpact(c,e){
     const {a,b,h,t,hit,kind}=e,age=t-hit,life=e.finisher ? .84:e.heavy ? .76 : .62
-    const fly=clamp(1+age/.168),dx=b[0]-a[0],dy=b[1]-a[1],dir=dx<0?-1:1
-    // 近战跟随角色前冲至 76% 路程。末 65 ms 脱手，世界光和轨迹取同一点。
-    const near=e.rush&&age<0,step=near?smooth((age+.21)/.183):0
+    const fly=clamp(1+age/.168),dx=b[0]-a[0],dy=b[1]-a[1],dir=e.dir||e.rushDir||(dx<0?-1:1)
+    // 蒙皮发力点与灯光共用坐标。无骨骼数据时才按原画的弧线发射。
+    const near=e.rush&&age<0,step=near&&!e.hand?smooth((age+.21)/.183):0
     const free=near?smooth(1+age/.065):fly
     const k=free+(1-free)*step*.76
     const hand=near?dir*Math.min(h*.32*step*.76,Math.abs(dx)*(1-.76*step))*(1-free):0
-    const lift=(dx||dy)?(near ? .1:kind==='seal' ? .44 : .24)*h:0,jump=lift*sin(Math.PI*k)
-    const point=age>=0?b:[a[0]+dx*k+hand,a[1]+dy*k-jump]
-    if(t<0||age>=life||(e.primary===false&&age<0&&fly===0))return {point,intensity:0}
+    const lift=(dx||dy)?(near ? .1:kind==='seal' ? .44 : e.missile==='shuttle' ? .04 : .24)*h:0,jump=lift*sin(Math.PI*k)
+    const contact=e.rush&&e.hand&&!e.glow&&['strike','crush','drawcut'].includes(e.form)
+    const point=contact?e.hand:age>=0?b:e.hand?[e.hand[0]+(b[0]-e.hand[0])*free,e.hand[1]+(b[1]-e.hand[1])*free-(near?0:jump)]:[a[0]+dx*k+hand,a[1]+dy*k-jump]
+    if(e.name==='仙法·树界降诞'&&age<0)point[1]+=h*.41*smooth(fly*4)*(1-smooth((fly-.84)/.16))
+    if(t<0||age>=life||e.primary===false&&age<0&&(fly===0||e.form==='storm'||e.form==='palms'))return {point,intensity:0}
     const progress=clamp(age/life),load=e.primary===false?1:smooth(t/.19)
     const intensity=age<0?load:1-smooth(progress*1.51)
     const scale=Math.max(.75,Math.min(1.29,h/109))*(e.finisher?1.14:e.heavy?1.06:1)
-    const hue=e.color||signatures[kind]||gold,aid=assist.has(kind)
-    const paint=[depth[kind]||ink,hue,kind==='ember'?gold:kind==='vortex'||kind==='spark'||kind==='pinwheel'?ice:ivory]
+    const family=age<0&&e.flight||kind,hue=age<0&&e.glow||e.color||signatures[family]||gold,aid=assist.has(kind)
+    const paint=[depth[family]||ink,hue,family==='ember'?gold:family==='vortex'||family==='spark'||family==='pinwheel'?ice:ivory]
+    const foot=(h*.44+(contact?b[1]-point[1]:0))/scale
     c.save();c.translate(...point);c.scale(scale,scale)
     if(age<0){
+      c.save()
       c.globalAlpha*=load
       const tail=Math.max(0,k-.42)
-      launch(c,e,paint,load,fly,(dx*(k-tail)+hand)/scale,(dy*(k-tail)-jump+lift*sin(tail*Math.PI))/scale)
+      launch(c,e,paint,load,fly,(dx*(k-tail)+hand)/scale,(dy*(k-tail)-jump+lift*sin(tail*Math.PI))/scale,dir)
+      c.restore()
+      invoke(c,e,age,fly,dir,point,scale,foot)
     }else{
       let seed=0
       for(const ch of e.name||kind||'')seed=(seed*33+ch.charCodeAt(0))%997
       // 同一招的多个落点错开旋角，重放仍得到相同轨迹。
       seed=(seed/997+Math.abs((e.target||0)*.618))%1
-      const grow=1-(1-progress)**3,foot=h*.44/scale
+      const grow=1-(1-progress)**3
       const rise=smooth(progress/.22)*(1-smooth((progress-.28)/.68))
       c.globalAlpha*=(1-smooth((progress-.22)/.78))*(e.primary===false ? .84:1)
       const r=(aid?53:kind==='vortex'?103:83)*(kind==='charge'?1-grow:.08+grow)
       for(let i=0;i<3;i++)ring(c,0,foot,r,r*.28,0,i*tau/3+progress*3,1.98,i?paint[1]:ivory,1+4*(1-grow))
-      glow(c,71,hue,(aid ? .30 : .59)*(1-grow))
+      glow(c,71,hue,(aid ? .30 : e.primary===false ? .28 : .48)*(1-grow))
+      invoke(c,e,age,fly,dir,point,scale,foot)
       c.save();burst(c,e,paint,progress,grow,rise,seed,foot,dir);c.restore()
       splinters(c,e,paint,progress,seed,foot,dir,aid)
     }

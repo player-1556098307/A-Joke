@@ -168,6 +168,8 @@ function prepareBoard(tower,players){
   prepareArt(tower?'spire_nave':'sun_court')
   for(const id of players)if(hero(id)?.sprite){
     prepareArt(id)
+    if(catalog.rig?.actions[id])prepareArt(catalog.rig.actions[id].image)
+    if(catalog.cuts?.[id])prepareArt(catalog.cuts[id])
     if(catalog.portraits?.[id]&&hero(id).skills.some(sk=>sk.limited))prepareArt(catalog.portraits[id][0])
   }
 }
@@ -299,7 +301,8 @@ function showLogs(seat=-1,refresh=false){
 function skillRecord({attacker_id:source,target_id:target,skill_name:skill,result:r={}}){
   const move=skill||'普攻'
   let kind='buff',result='生效'
-  if(r.counter_immune){kind='guard';result='免疫'}
+  if(r.hp_set_to!=null){kind='hit';result='生命降至 '+r.hp_set_to}
+  else if(r.counter_immune){kind='guard';result='免疫'}
   else if(r.damage_dealt!=null){
     kind=r.damage_dealt>0?'hit':'guard'
     result=r.damage_dealt>0?'−'+r.damage_dealt:defense(r)||'无伤'
@@ -356,6 +359,11 @@ function updateFrame(d) {
   if(!game.choosingRewards)deadline=performance.now()+d.remaining*1000
   if(d.players){
     game.players=d.players
+    // 旧主机可能只给出主击明细。额外扣血以完整帧为准，濒死祝福仍在致命触点揭示。
+    if(game.heldHP)for(const [id,bar] of game.heldHP){
+      const unit=d.players.find(p=>p.id===id)
+      if(!bar.queued||!unit||Math.max(0,unit.hp)+.00001<bar.end)game.heldHP.delete(id)
+    }
     const living=d.players.filter(p=>p.alive)
     const boss=living.find(p=>p.is_zeus_boss||p.is_zeus_phase2)
     const key=boss?.is_zeus_phase2?'zeus':game.mode==='tower'?'spire':'arena'
@@ -372,6 +380,11 @@ function updateFrame(d) {
     game.order=d.seats??d.players.filter(p=>p.alive).map(p=>p.id)
     if(!game.initial)game.initial=d.players.length
     drawField()
+    if(game.summons)for(const [id,row] of game.summons){
+      if(!player(id))continue
+      game.summons.delete(id)
+      summon(row)
+    }
   }
   $('#round').textContent=String(d.round).padStart(2,'0')
   $('#location').textContent=game.mode==='tower'?'尖塔 · 第 '+game.floor+' 层':labels[game.mode]
@@ -461,15 +474,23 @@ function drawBadges(state,p,items){
     button.setAttribute('aria-label',p.label+' · '+button.title)
   }
 }
+// 生命增减可在一击里交错出现。保留当前画面和队尾，最后一个触点再回到权威值。
+function healthBar(p){
+  const bars=game.heldHP??=new Map()
+  if(!bars.has(p.id))bars.set(p.id,{hp:p.hp,end:p.hp,queued:0})
+  return bars.get(p.id)
+}
 function holdHealth(p,amount,ms){
-  if(!p||amount==null||!globalThis.Court3D?.enabled||amount>=p.hp)return
-  const match=game, shown=game.heldHP??=new Map()
-  if(!shown.has(p.id))shown.set(p.id,p.hp)
+  if(!p||amount==null||ms<=0||!globalThis.Court3D?.enabled)return
+  const until=performance.now()+ms/pref.speed
+  if(game.heldHP?.get(p.id)?.until>until+1)game.heldHP.delete(p.id)
+  const bar=healthBar(p),step=++bar.queued
+  bar.end=amount
+  bar.until=until
   setTimeout(()=>{
-    if(game!==match||page!=='battle'||game.heldHP!==shown||match.ending)return
-    const hp=player(p.id)?.hp
-    if(hp>=amount||amount<=0)shown.delete(p.id)
-    else shown.set(p.id,amount)
+    if(page!=='battle'||game?.heldHP?.get(p.id)!==bar||game.ending)return
+    if(step===bar.queued)game.heldHP.delete(p.id)
+    else bar.hp=amount
     drawField()
   },ms/pref.speed)
 }
@@ -479,12 +500,14 @@ function fitLabels(field,nodes=[...field.querySelectorAll('.unit')]){
   const area=field.getBoundingClientRect(), scale=area.height/540
   if(!scale)return
   const bodies=nodes.map(n=>n.querySelector('.sprite').getBoundingClientRect())
-  const busy=bodies.map(r=>[r.left+r.width*.30,r.top+r.height*.17,r.right-r.width*.30,r.top+r.height*.43])
+  const busy=bodies.map((r,i)=>nodes[i].rush?.crossing&&unitMoving(nodes[i])
+    ?[r.left+r.width*.12,r.top+r.height*.12,r.right-r.width*.12,r.bottom-r.height*.03]
+    :[r.left+r.width*.30,r.top+r.height*.17,r.right-r.width*.30,r.top+r.height*.43])
   const buttons=nodes.map(n=>n.querySelector('.actor-hit').getBoundingClientRect())
   // 名牌避开脸，脚印独立跟随实际脚点。先读取全场坐标，避免读写交错触发重排。
   const groups=nodes.flatMap((n,index)=>{
     const r=bodies[index], b=buttons[index]
-    const moving=['running','paused'].includes(n.shift?.playState)
+    const moving=unitMoving(n)
     const dx=moving?(r.left+r.right-b.left-b.right)/2:0
     const dy=moving?r.bottom-b.bottom+parseFloat(n.style.getPropertyValue('--base'))*scale:0
     const items=[...n.querySelectorAll('.state,.intent:not(:empty)')]
@@ -501,7 +524,11 @@ function fitLabels(field,nodes=[...field.querySelectorAll('.unit')]){
   }).sort((a,b)=>b.edge-a.edge)
   for(const {index,items,boxes,plate,dx,dy} of groups){
     const n=items[0]
-    const tx=plate ? .5*(n.hx||0) : dx, ty=plate ? .5*(n.hy||0) : Math.min(dy,area.bottom-136*scale-boxes[0][3])
+    const tx=plate ? .5*(n.hx||0) : dx
+    let ty=plate ? .5*(n.hy||0) : Math.min(dy,area.bottom-136*scale-boxes[0][3])
+    if(plate&&nodes[index].rush?.crossing&&dy<-bodies[index].height*.46){
+      ty=Math.min(bodies[index].bottom+6*scale-boxes[0][1],area.bottom-136*scale-boxes[0][3])
+    }
     if(plate){
       nodes[index].style.setProperty('--walk-x',dx/scale+'px')
       nodes[index].style.setProperty('--walk-y',dy/scale+'px')
@@ -529,10 +556,13 @@ function fitLabels(field,nodes=[...field.querySelectorAll('.unit')]){
     }
   }
 }
+function unitMoving(n){
+  return ['running','paused'].includes(n.shift?.playState)||['running','paused'].includes(n.rush?.playState)
+}
 function trackLabels(field){
   if(!field.isConnected)return
   const units=[...field.querySelectorAll('.unit')]
-  if(units.some(n=>n.shift&&['running','paused'].includes(n.shift.playState))){
+  if(units.some(unitMoving)){
     fitLabels(field,units)
     field.follow=requestAnimationFrame(()=>trackLabels(field))
   }else{
@@ -650,7 +680,7 @@ function drawField(blink=false){
     }
     const badge=mine?'我':p.team?(ally?'友':'敌'):''
     const list=statusList(p), status=flags(p,true,list)
-    const shown=game.heldHP?.get(id)??p.hp
+    const shown=game.heldHP?.get(id)?.hp??p.hp
     node.title=p.name+' · '+p.label+' '+status
     node.querySelector('.actor-hit').setAttribute('aria-label',badge+p.label+'，生命 '+shown+'/'+p.max_hp+'，'+p.energy+' 气，'+status)
     const bar=node.querySelector('.state')
@@ -659,7 +689,10 @@ function drawField(blink=false){
     node.classList.toggle('advancing',!!advancing(id))
     node.querySelector('.intent').textContent=intents[i]
     const state=node.querySelector('.flags')
-    drawBadges(state,p,list)
+    if(!state.pending||state.pending.revision!==game.rewind||state.pending.floor!==game.floor){
+      state.pending=null
+      drawBadges(state,p,list)
+    }
     state.title=status
   })
   // 补位的首帧也要对齐脚下，下一帧才跟随会闪到新座位一次。
@@ -681,7 +714,7 @@ function face(element,source,target){
   if(dx)element.style.setProperty('--flip',Math.sign(dx))
   else element.style.removeProperty('--flip')
 }
-function animate(id,key,targetId=id){
+function animate(id,key,targetId=id,skill_name='',contact=380,hold=0,rush=false,segments=1){
   const sprite=$('#p'+id+' .sprite')
   if(!sprite)return
   if(sprite.classList?.contains('round')){
@@ -692,28 +725,61 @@ function animate(id,key,targetId=id){
     return
   }
   const move=catalog.moves[key]||[0]
-  sprite.motion={name:key,start:performance.now(),speed:pref.speed}
+  const speed=pref.speed
+  sprite.motion={name:key,start:performance.now(),speed,skill_name,contact,hold,segments}
+  if(segments>1)hold+=hitOffset(segments-1,segments)
   clearTimeout(sprite.step)
+  sprite.travel?.cancel()
   // 站位负责待机方向，出招时只在精灵上临时覆盖。换位时读取落点，避免追着过渡帧转身。
   face(sprite,sprite.parentElement,$('#p'+targetId))
   if(sprite.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches){
     const dir=Number(sprite.style.getPropertyValue('--flip'))||1
-    const distance=(key==='attack'?26:key==='cast'?15:key==='hit'?-11:key==='evade'?-26:0)*dir
-    if(key==='rush'&&targetId!==id){
+    const distance=(key==='attack'?26:key==='cast'?15:key==='hit'?-11:key==='wound'?-18:key==='block'?-3:key==='evade'?-26:0)*dir
+    if((rush||key==='rush')&&targetId!==id){
       const other=$('#p'+targetId)
       if(other){
         const source=sprite.parentElement
-        const x=(other.offsetLeft-source.offsetLeft)*.76,y=(other.offsetTop-source.offsetTop)*.76
+        const dx=other.offsetLeft-source.offsetLeft,dy=other.offsetTop-source.offsetTop
+        const h=parseFloat(other.style.getPropertyValue('--w'))
+        // 同列攻击从场内落地，掌点、贴身站位与终结镜头共用朝向。
+        const facing=Math.abs(dx)<h*.48?(parseFloat(other.style.left)<50?-1:1):Math.sign(dx)
+        sprite.motion.rushDir=facing
+        sprite.style.setProperty('--flip',facing)
+        const x=dx-facing*(sprite.dataset?.sheet==='ruined_king'?1.1:.66)*h,y=dy
         const near='calc(-50% + '+x+'px) '+y+'px'
-        sprite.animate([{translate:'-50% 0'},{translate:'-50% 0',offset:.27},{translate:near,offset:.56},{translate:near,offset:.65},{translate:'-50% 0'}],{duration:630/pref.speed,easing:'ease-in-out'})
+        const end=contact+hold+256
+        sprite.travel=sprite.animate([{translate:'-50% 0'},{translate:'-50% 0',offset:Math.max(0,contact-215)/end,easing:'ease-in-out'},
+          {translate:near,offset:(contact-26)/end},{translate:near,offset:(contact+hold+34)/end,easing:'ease-in-out'},{translate:'-50% 0'}],{duration:end/speed})
+        source.rush=sprite.travel
+        if(source.rush)source.rush.crossing=Math.abs(dx)<h*.48
+        if(source.parentElement&&!source.parentElement.follow)trackLabels(source.parentElement)
       }
-    }else if(distance)sprite.animate([{translate:'-50% 0'},{translate:'calc(-50% - '+distance*.18+'px) 2px',offset:.16},{translate:'calc(-50% + '+distance+'px) -3px',offset:.45},{translate:'-50% 0'}],{duration:435/pref.speed,easing:'ease-out'})
+    }else if(distance){
+      const drive=skill_name?Math.max(82,contact-168):76
+      const end=drive+hold+245,near='calc(-50% + '+distance+'px) 0'
+      sprite.travel=sprite.animate([{translate:'-50% 0'},{translate:near,offset:drive/end},{translate:near,offset:(drive+hold)/end},{translate:'-50% 0'}],{duration:end/speed,easing:'ease-out'})
+    }
   }
   let at=0
   function next(){
     const n=move[at++]||0
-    sprite.style.backgroundPosition=(n%4)*100/3+'% '+(n<4?0:100)+'%'
-    if(at<move.length)sprite.step=setTimeout(next,67/pref.speed)
+    const cell=catalog.rig?.cells?.[sprite.dataset?.sheet]?.[n]
+    if(cell){
+      const [x,y,w,h]=cell
+      sprite.style.backgroundSize=100/w+'% '+100/h+'%'
+      sprite.style.backgroundPosition=100*x/(1-w)+'% '+100*y/(1-h)+'%'
+      const grip=catalog.rig.items?.[sprite.dataset.sheet]?.frames[n]
+      if(grip){
+        sprite.style.setProperty('--grip-x',100*grip[0]+'%')
+        sprite.style.setProperty('--grip-y',100*grip[1]+'%')
+        sprite.style.setProperty('--tilt',grip[2]+'rad')
+        if(sprite.dataset.sheet==='ruined_king')sprite.style.setProperty('--item-h',n<=2?'77%':'107%')
+      }
+    }else sprite.style.backgroundPosition=(n%4)*100/3+'% '+(n<4?0:100)+'%'
+    if(at<move.length){
+      const dt=at<=3?67*(contact-168)/212:67+(at===6?hold:0)
+      sprite.step=setTimeout(next,dt/speed)
+    }
     else sprite.style.removeProperty('--flip')
   }
   next()
@@ -771,46 +837,117 @@ function defense(res){
 function battleCall(text,caster,name){
   const el=$('#battle-call')
   if(!el)return
-  const actor=caster?.hero
+  const actor=catalog.enemies?.[caster?.char_id]?.sprite||caster?.hero
   clearTimeout(el.hideTimer)
   el.textContent=text
-  if(actor&&catalog.icons?.[actor]?.[name]&&(catalog.limited?.includes(name)||name==='八门遁甲')){
+  if(actor&&catalog.icons?.[actor]?.[name]&&(catalog.tiers?.[name]===4||catalog.limited?.includes(name)||name==='八门遁甲')){
     const [headline,destination]=text.split(' → ')
     el.innerHTML=thumb(actor,name)+'<span>'+esc(headline)+(destination?'<br>→ '+esc(destination):'')+'</span>'
-    const id=actor==='mightgai'&&caster.gate_count>=8?'mightgai_gate':actor
+    const id=catalog.itemCuts?.[name]||(actor==='mightgai'&&caster.gate_count>=8?'mightgai_gate':actor)
     const kind=catalog.signatures?.[name]||catalog.elements?.[name]
-    globalThis.Court3D?.signature(actor,catalog.labels?.[name]||name,catalog.portraits?.[id],catalog.colors?.[kind]||'#f39646',pref.speed)
+    globalThis.Court3D?.signature(actor,catalog.labels?.[name]||name,catalog.portraits?.[id],catalog.tints?.[name]||catalog.colors?.[kind]||'#f39646',pref.speed,catalog.cuts?.[id],catalog.contacts?.[name])
   }
   el.hideTimer=setTimeout(()=>el.textContent='',1250/pref.speed)
 }
-function cueHit(source,target,kind,name,slot,damage,remaining,primary,rush=false){
-  const hit=(catalog.impact||380)/1000, lag=slot*(catalog.interval||118)/1000
-  const shot=globalThis.Court3D?.cast(source,target.id,kind,pref.speed,hit,lag,{primary,rush,name,round:frame.round,heavy:catalog.heavy?.includes(name)})
-  const ms=(hit+lag)*1000
-  if(damage>0){
+function hitOffset(index,count){
+  const regular=index*(catalog.interval||118)
+  return index&&count>=3?regular-14*(index-1)+(index===count-1?63:0):regular
+}
+function cueHit(source,target,kind,name,offset,hurt,remaining,primary,rush,contact,heavy=false){
+  const shot=globalThis.Court3D?.cast(source,target.id,kind,pref.speed,contact/1000,offset/1000,{primary,rush,name,round:frame.round,heavy})
+  const ms=contact+offset
+  game.impactUntil=Math.max(game.impactUntil||0,performance.now()+ms/pref.speed)
+  if(hurt||kind==='heal'){
     holdHealth(target,remaining,ms)
     if(shot&&remaining<=0)(game.strikes??=new Map()).set(target.id,shot)
   }
   return ms
 }
+function summon(row){
+  const id=row.target_id
+  if(!player(id)){(game.summons??=new Map()).set(id,row);return}
+  globalThis.Court3D?.cast(row.attacker_id,id,'charge',pref.speed,.38)
+  animate(id,'revive',row.attacker_id)
+}
+function remainingImpact(){
+  return Math.max(0,((game.impactUntil||0)-performance.now())*pref.speed)
+}
+function atImpact(ms,show){
+  if(ms<=0){show();return}
+  const match=game,floor=game.floor,revision=game.rewind
+  setTimeout(()=>{
+    if(game===match&&!game.ending&&page==='battle'&&game.floor===floor&&game.rewind===revision)show()
+  },ms/pref.speed)
+}
+function casterHealth(caster,changes){
+  // 吸血和招架反击可能交叉。按触点累计显示值，不回写服务端的生命。
+  let hp=game.heldHP?.get(caster.id)?.end??caster.hp,gain=0,healAt=0
+  for(const [ms,delta] of [...changes].sort((a,b)=>a[0]-b[0])){
+    hp+=delta
+    if(delta)holdHealth(caster,Math.min(caster.max_hp,Math.max(0,hp)),ms)
+    if(delta>0){gain+=delta;healAt=ms}
+    else{
+      if(delta<0)game.impactUntil=Math.max(game.impactUntil||0,performance.now()+ms/pref.speed)
+      atImpact(ms,()=>{
+        sound(delta?'hit':'dodge')
+        float(caster.id,'<label>'+(delta?'反击 −'+(-delta):'免疫反击')+'</label>',2)
+      })
+    }
+  }
+  if(gain)atImpact(healAt,()=>float(caster.id,'<label>+'+gain+'</label>',1))
+}
 function effect(d){
   const p=player(d.player_id)
   if(d.type==='skill'){
-    const counts=new Map(), match=game, impact=catalog.impact||380, dFloor=game.floor, revision=game.rewind
-    const first=d.logs[0],stopped=new Set()
-    const takingDamage=new Set(d.logs.filter(e=>e.result?.damage_dealt!=null).map(e=>e.target_id))
-    let close=false,primary=true
-    if(first){
-      sound(skillCue(d.logs))
+    const counts=new Map(), match=game, dFloor=game.floor, revision=game.rewind
+    const first=d.logs[0],stopped=new Set(),changes=new Map()
+    const name=first?.skill_name||(first?.effect_type===46?'神大罚':first?.effect_type===1?'神盾':'普攻')
+    const tier=catalog.tiers?.[name]||2
+    let contact=catalog.contacts?.[name]||catalog.impact||380
+    const serial=catalog.chain?.includes(name),damageLogs=d.logs.filter(e=>e.result?.damage_dealt!=null)
+    const takingDamage=new Set(damageLogs.map(e=>e.target_id))
+    const previous=name==='须佐能乎·九十九'&&$('#p'+first.attacker_id+' .sprite')?.motion
+    const elapsed=previous?(performance.now()-previous.start)*previous.speed:0
+    const prefix=previous?.skill_name==='日晕舞'&&elapsed<previous.contact?previous.segments:0
+    let close=false,primary=!d.follow_up&&!prefix,segment=prefix
+    if(prefix){
+      contact=previous.contact-elapsed
+      previous.segments+=damageLogs.length
+      previous.hold=damageLogs.at(-1)?.result?.damage_dealt>0?62:0
+    }else if(d.follow_up){
+      contact=remainingImpact()+(name==='吸血'?0:152)
+      if(name==='破败王者之刃'){
+        const move=$('#p'+first.attacker_id)?.rush?.effect
+        if(move){
+          const span=move.getTiming().duration,extra=152/pref.speed
+          const keys=move.getKeyframes().map(({translate,computedOffset,easing},i)=>({
+            translate,easing,offset:(span*computedOffset+(i>=3?extra:0))/(span+extra)
+          }))
+          move.setKeyframes(keys)
+          move.updateTiming({duration:span+extra})
+        }
+      }
+    }else if(first){
+      if(tier>=3&&globalThis.Court3D?.enabled){
+        sound('charge')
+        setTimeout(()=>{if(game===match&&page==='battle'&&game.floor===dFloor&&game.rewind===revision)sound(skillCue(d.logs))},(contact-210)/pref.speed)
+      }else sound(skillCue(d.logs))
       if(player(first.attacker_id)?.is_zeus_boss&&first.skill_name==='神罚')line('zeus','cast')
       else if(first.attacker_id===game.seat&&first.skill_name&&first.skill_name!=='普攻')line(player(game.seat)?.hero,'cast')
       if(first.skill_name==='漂泊九尾')return
       const hit=d.logs.find(e=>e.attacker_id===first.attacker_id && e.target_id!==first.attacker_id && player(e.target_id))
-      close=catalog.rush?.includes(first.skill_name)||(first.skill_name==='螺旋丸'&&player(first.attacker_id)?.hero==='minato')
-      animate(first.attacker_id,!first.skill_name||first.skill_name==='普攻'?'attack':close?'rush':'cast',hit?.target_id)
+      const caster=player(first.attacker_id)
+      const heroId=catalog.enemies?.[caster?.char_id]?.sprite||caster?.hero
+      close=catalog.rush?.includes(name)||(name==='螺旋丸'&&heroId==='minato')||(name==='普攻'&&catalog.melee?.includes(heroId))
+      let move=name==='普攻'?'attack':close?'rush':'cast'
+      if(tier===4)move=close?'ultimate_rush':'ultimate'
+      if(!hit&&first.effect_type===4)move='pose'
+      if(!hit&&[1,7,51].includes(first.effect_type)&&name!=='Around Caliburn')move='guard'
+      const pause=(serial?damageLogs.at(-1):hit)?.result?.damage_dealt>0?[0,18,32,62,104][tier]:0
+      animate(first.attacker_id,move,hit?.target_id,name,['pose','guard'].includes(move)?380:contact,pause,close,serial?damageLogs.length:1)
       const victims=new Set(d.logs.filter(e=>e.target_id!==first.attacker_id).map(e=>e.target_id))
       const suffix=victims.size>1?' · '+victims.size+' 人':hit?' → '+who(hit.target_id):''
-      battleCall(who(first.attacker_id)+' · '+(catalog.labels?.[first.skill_name]||first.skill_name||'普攻')+suffix,player(first.attacker_id),first.skill_name)
+      battleCall(who(first.attacker_id)+' · '+(catalog.labels?.[name]||name)+suffix,player(first.attacker_id),name)
     }
     for(const e of d.logs){
       const dmg=e.result?.damage_dealt||0
@@ -822,35 +959,64 @@ function effect(d){
         if(shield!=null)target.shield=shield
         else if(e.result.shield_gained)target.shield+=e.result.shield_gained
       }
-      skillRecord(e)
+      skillRecord(e.skill_name?e:{...e,skill_name:name})
       const r=e.result||{},id=e.target_id
+      if(r.summon_id!=null){summon(e);continue}
+      if(target&&catalog.contactBadges?.includes(e.effect_type)&&globalThis.Court3D?.enabled){
+        const flags=$('#p'+id+' .flags')
+        if(flags?.items&&!flags.pending){
+          flags.pending={revision,floor:dFloor}
+          atImpact(contact,()=>{flags.pending=null;drawField()})
+        }
+      }
       const slot=counts.get(id)||0
-      const damage='damage_dealt' in r
+      const damage='damage_dealt' in r||r.hp_set_to!=null
       if(!target||stopped.has(id)||!damage&&(slot||takingDamage.has(id)))continue
       counts.set(id,slot+1)
-      const family=e.skill_name==='飞雷神'?'seal':e.effect_type===4?'heal':e.effect_type===7?'clone':e.effect_type===1?'shield':catalog.signatures?.[e.skill_name]||catalog.elements?.[e.skill_name]||'strike'
-      const kind=damage&&!dmg?'ward':family
-      const ms=cueHit(e.attacker_id,target,kind,e.skill_name,slot,dmg,r.remaining_hp,primary,close)
+      const family=['飞雷神','飞雷神聚','飞雷神拔除'].includes(name)?'seal':e.effect_type===4?'heal':e.effect_type===7?'clone':[1,51].includes(e.effect_type)?'shield':catalog.signatures?.[name]||catalog.elements?.[name]||'strike'
+      const hurt=dmg>0||r.hp_set_to!=null
+      const parry=r.counter_stance_triggered||r.uchiha_counter_triggered
+      const kind=damage&&!hurt?(r.invincible||r.immune_next_attack?'immune':parry?'parry':'ward'):family
+      const n=serial&&damage?segment++:slot,count=serial?damageLogs.length+prefix:damageLogs.filter(v=>v.target_id===id).length
+      const strong=hurt&&(count>1?n===count-1:tier>=3&&primary)
+      const remaining=r.hp_set_to??r.remaining_hp
+      const ms=cueHit(e.attacker_id,target,kind,name,hitOffset(n,count),hurt,remaining,primary,close,contact,strong)
+      const gain=(r.total_heal||0)+(r.lifesteal_heal||0)
+      if(gain)changes.set(ms,(changes.get(ms)||0)+gain)
+      if(parry&&globalThis.Court3D?.enabled){
+        const reply=(r.counter_damage||0)+(r.uchiha_counter_damage||0)
+        changes.set(ms+94,(changes.get(ms+94)||0)-reply)
+        if(reply)Court3D.cast(id,e.attacker_id,'counter',pref.speed,.094,ms/1000,{primary:false})
+      }
+      if(serial&&takingDamage.size>1){
+        const sprite=$('#p'+e.attacker_id+' .sprite'),prior=sprite?.motion
+        const to=$('#p'+id)
+        if(prior&&to)(prior.directions??=[])[n]=Math.sign(parseFloat(to.style.left)-parseFloat(sprite.parentElement.style.left))
+        if(n>0)setTimeout(()=>{
+          if(sprite&&sprite.motion===prior&&game===match&&game.rewind===revision&&!game.ending)face(sprite,sprite.parentElement,$('#p'+id))
+        },(ms-63)/pref.speed)
+      }
       primary=false
-      target.hp=r.remaining_hp??target.hp
+      target.hp=remaining??target.hp
       if(dmg>0&&target.hp<=0)stopped.add(id)
-      const caption=dmg?'−'+Number(dmg):damage?defense(r):family==='heal'?'+'+Number(r.heal_amount||0):family==='shield'?'护盾':family==='clone'?'分身':''
+      const caption=r.hp_set_to!=null?'生命降至 '+remaining:r.instant_kill?'即死':dmg?'−'+Number(dmg):damage?defense(r):family==='heal'?'+'+Number(r.heal_amount||0):family==='shield'?'护盾':family==='clone'?'分身':''
       if(caption){
         setTimeout(()=>{
-          if(game!==match||game.ending||page!=='battle'||game.floor!==dFloor||game.rewind!==revision)return
-          animate(id,dmg?'hit':family==='heal'?'pose':'guard')
-          float(id,'<label>'+caption+'</label>',slot)
+          if(game!==match||page!=='battle'||game.floor!==dFloor||game.rewind!==revision)return
+          if(parry&&globalThis.Court3D?.enabled)sound('shield')
+          else if(hurt&&(n||!damageLogs.length||damageLogs[0]===e))sound('hit')
+          if(game.ending)return
+          if(id!==e.attacker_id&&kind!=='immune')animate(id,hurt&&!parry?(remaining<=target.max_hp*.25?'wound':'hit'):family==='heal'?'pose':damage?'block':'guard',e.attacker_id)
+          float(id,'<label>'+(parry&&hurt?'招架 ':'')+caption+'</label>',slot+prefix+(d.follow_up?1:0))
         },ms/pref.speed)
       }
     }
+    const caster=player(first?.attacker_id)
+    if(changes.size&&caster)casterHealth(caster,changes)
     drawField()
-    if(d.logs.some(e=>e.result?.damage_dealt>0)){
-      const battle=game
-      setTimeout(()=>{if(game===battle&&page==='battle')sound('hit')},impact/pref.speed)
-    }
   }else if((d.type==='charge'||d.type==='hp_payment') && p){
     p.energy=d.energy
-    if(d.type==='hp_payment')p.hp=d.hp
+    if(d.type==='hp_payment'){game.heldHP?.delete(p.id);p.hp=d.hp}
     drawField()
     if(p.id===game.seat)controls()
   }else if(d.type==='gather' && p){
@@ -897,41 +1063,71 @@ function effect(d){
     if(swap)game.order=game.order.map(id=>id===d.swapper_id?d.swapped_id:id===d.swapped_id?d.swapper_id:id)
     drawField(swap);sound(swap?'teleport':'dodge')
   }else if(d.type==='counter_triggered'){
+    const attacker=player(d.attacker_id)
+    // 主机先报反击后的总生命，随后才发出各段结果。回合末独立反击仍即时提示。
+    if(attacker&&d.attacker_hp!=null&&frame.phase===9&&globalThis.Court3D?.enabled){
+      healthBar(attacker)
+      attacker.hp=d.attacker_hp
+      return
+    }
     globalThis.Court3D?.cast(d.target_id,d.attacker_id,'flash',pref.speed,.24)
     float(d.target_id,'<label>招架</label>')
-    const attacker=player(d.attacker_id)
     if(attacker && d.attacker_hp!=null){attacker.hp=d.attacker_hp;drawField()}
     sound('shield')
   }else if((d.type==='burn_damage'||d.type==='delayed_damage') && p){
+    const prior=remainingImpact(),ms=prior?prior+135:0
+    if(ms&&d.damage>0){
+      holdHealth(p,d.hp,ms)
+      game.impactUntil=performance.now()+ms/pref.speed
+    }
     p.hp=d.hp
-    if(d.damage>0){sound('hit');float(p.id,'<label>−'+Number(d.damage)+'</label>')}
+    atImpact(ms,()=>{
+      sound(d.damage>0?'hit':'shield')
+      float(p.id,'<label>'+(d.damage>0?'−'+Number(d.damage):'抵挡')+'</label>')
+      if(d.damage>0&&d.type==='delayed_damage')animate(p.id,'hit')
+    })
     drawField()
   }else if(d.type==='phantom_evade'){
     globalThis.Court3D?.cast(d.player_id,d.player_id,'blink',pref.speed,0)
     animate(d.player_id,'evade');float(d.player_id,'<label>幻影闪避</label>')
   }else if(d.type==='nine_tails_attack'){
     globalThis.Court3D?.darken()
-    animate(d.player_id,'cast')
-    const match=game, floor=game.floor, revision=game.rewind
-    battleCall('九尾 · '+['','咆哮','大爪','尾兽玉'][d.stage]+' · '+d.target_ids.length+' 人',p,d.stage===1?'漂泊九尾':'')
+    const queued=d.stage>1?remainingImpact():0
+    const delay=queued?queued+280:[0,catalog.contacts?.['漂泊九尾']||1140,490,780][d.stage]
+    atImpact(queued,()=>{
+      animate(d.player_id,d.stage===1?'ultimate':'cast',d.player_id,'漂泊九尾',delay-queued)
+      battleCall('九尾 · '+['','咆哮','大爪','尾兽玉'][d.stage]+' · '+d.target_ids.length+' 人',p,d.stage===1?'漂泊九尾':'')
+    })
+    const healed=d.hp_updates?.[d.player_id]
+    if(p&&healed>p.hp){
+      casterHealth(p,new Map([[delay,healed-p.hp]]))
+      p.hp=healed
+    }
     for(const id of d.target_ids){
       const target=player(id), hp=d.hp_updates?.[id]
       if(!target||hp==null)continue
       const loss=target.hp-hp
-      cueHit(d.player_id,target,['','ember','phase','nova'][d.stage],'漂泊九尾',0,loss,hp,id===d.target_ids[0])
+      const immune=target.invincible_turns>0||target.nine_tails_invincible
+      const kind=loss>0?['','ember','phase','nova'][d.stage]:immune?'immune':'ward'
+      cueHit(d.player_id,target,kind,'漂泊九尾',0,loss>0,hp,id===d.target_ids[0]&&!queued,false,delay,d.stage===3&&loss>0)
       target.hp=hp
-      if(loss>0)setTimeout(()=>{
-        if(game!==match||game.ending||page!=='battle'||game.floor!==floor||game.rewind!==revision)return
-        animate(id,'hit')
-        float(id,'<label>−'+Number(loss.toFixed(2))+'</label>')
-      },(catalog.impact||380)/pref.speed)
+      atImpact(delay,()=>{
+        if(kind!=='immune')animate(id,loss>0?'hit':'block',d.player_id)
+        float(id,'<label>'+(loss>0?'−'+Number(loss.toFixed(2)):immune?'无敌':'抵挡')+'</label>')
+      })
     }
     drawField()
   }else if(d.type==='tiebreak_winner'){
     log(who(d.player_id)+' 加赛胜出',{source:d.player_id,kind:'win',move:'加赛',result:'胜出'})
   }else if(d.type==='tower_blessing_triggered'){
-    if(['免死金牌','涅槃'].includes(d.blessing_name))game.strikes?.delete(d.player_id)
-    if(['免死金牌','涅槃'].includes(d.blessing_name))sound('revive')
+    if(['免死金牌','涅槃'].includes(d.blessing_name)){
+      game.strikes?.delete(d.player_id)
+      const due=game.heldHP?.get(d.player_id)?.until||0
+      atImpact((due-performance.now())*pref.speed,()=>{
+        sound('revive')
+        float(d.player_id,'<label>'+d.blessing_name+' 生效</label>',1)
+      })
+    }
     if(p && d.blessing_name==='免死金牌')p.immortal_medal=false
     if(p && d.blessing_name==='涅槃')p.niepan_active=false
     log(who(d.player_id)+' 发动 '+d.blessing_name)
@@ -943,11 +1139,12 @@ function effect(d){
       globalThis.Court3D?.cast(p.id,p.id,'comet',pref.speed,0)
     }
     drawField()
+    if(d.type==='eighth_gate')animate(p.id,'transform')
   }else if(d.type==='skill_unlocked'&&d.player_id===game.seat)sound('charged')
   else{
     if(d.type==='backtrack_performed'){
       game.rewind=(game.rewind||0)+1
-      game.heldHP=null;game.strikes=null
+      game.heldHP=null;game.strikes=null;game.impactUntil=0;game.summons=null
       globalThis.Court3D?.rewind()
       battleCall('回溯 · 恢复上轮战况')
     }
@@ -960,7 +1157,9 @@ function effect(d){
 }
 function portraitFace(p){
   const crop=catalog.portraits?.[p.gate_count>=8?'mightgai_gate':p.hero]
-  let paint='background-image:url(face-'+p.hero+'.webp);background-size:cover'
+  const enemy=catalog.enemies?.[p.char_id]
+  let paint='background-image:url(face-'+(enemy?.id||p.hero)+'.webp);background-size:cover'
+  if(enemy?.sprite&&!enemy.portrait)paint='background-image:url('+enemy.sprite+'.webp);background-size:687.6% auto;background-position:7.26% .64%'
   if(crop){
     const [file,x,y,span]=crop, side=span*1.13
     const coord=x=>Math.max(0,Math.min(100,100*x/(1-side)))+'%'
@@ -969,7 +1168,7 @@ function portraitFace(p){
   return '<i class="portrait-face" style="'+paint+'"></i>'
 }
 function ticket(m){
-  const hp=game.heldHP?.get(m.id)??m.hp
+  const hp=game.heldHP?.get(m.id)?.hp??m.hp
   const mode=!m.alive?'应援':m.delegated?'取回操作':modes[m.control]
   const arrow=mode==='手动'?'<svg width="16" height="14" viewBox="0 0 16 14" aria-hidden="true"><path d="M5 1L1 5H15M1 9H15L11 13" fill="none" stroke="#ffcf62" stroke-width="1.6"/></svg>':''
   const variant=m.gate_count>=8?'八门全开':catalog.heroes?.[m.hero]?.name.match(/（(.+?)）/)?.[1]
@@ -1269,7 +1468,7 @@ function receive([type,d]){
       reward=null
       game.choosingRewards=!!d.choosing_rewards
       deadline=0
-      game.floor=d.floor;game.buffs=d.buffs_per_player;game.initial=0;game.heldHP=null;game.strikes=null
+      game.floor=d.floor;game.buffs=d.buffs_per_player;game.initial=0;game.heldHP=null;game.strikes=null;game.impactUntil=0;game.summons=null
       log(`第 ${d.floor} 层　${d.enemy_name}`)
       game.saveError=d.save_error
       if(type==='62'){closeDialog();toast(game.saveError||'第 '+d.floor+' 层 · '+d.enemy_name)}

@@ -19,8 +19,7 @@ var _combined := false
 static func _person(pid:int) -> Dictionary:
 	var p := GameManager.get_player(pid) if pid>=0 else null
 	if not p or not p.character:return {}
-	var id := CharacterRegistry.id_for(p.character)
-	if id=="mightgai" and p.gate_count>=8:id="mightgai_gate"
+	var id := ProfileArt.portrait_id(p)
 	return {"seat":pid+1,"name":CharacterRegistry.short_name(p.character),"id":id,"art":p.character.portrait}
 
 static func action(pid:int,move:String,mark:int,result:String,target:=-1,hand:=0) -> Dictionary:
@@ -141,9 +140,7 @@ func _actor(person:Dictionary,x:float,y:float,w:float,muted:bool) -> void:
 		person.crop=Rect2(0,0,1,1)
 		if sheet:
 			var face:Vector3=SkyRoster.PortraitTile.FACES.get(person.id,Vector3(904,250,448))
-			var span:=face.z*1.13
-			var origin:=Vector2(face.x-span*.55,maxf(0,face.y-span*.31))
-			person.crop=Rect2(origin/sheet.get_size(),Vector2.ONE*span/sheet.get_size())
+			person.crop=ProfileArt.portrait_region(face) if person.id in ProfileArt.IDS else ProfileArt.TOWER_FACE
 			person.art=sheet
 	var center:=Vector2(x+15,y)
 	var radius:=12. if muted else 14.

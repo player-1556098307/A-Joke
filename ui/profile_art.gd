@@ -4,6 +4,9 @@ extends Control
 
 const S = preload("res://ui/sky_theme.gd")
 const C = preload("res://ui/menu/selection_style.gd")
+# 立绘的脸、鞋底与分界共用原图坐标。Web Lite 压缩后仍按同一组 UV 取样。
+const SHEET_SIDE:=1254.
+const TOWER_FACE:=Rect2(110./1774.,4./887.,258./1774.,258./887.)
 const IDS := ["mightgai","emiya","hashirama","caster","naruto","sasuke","sakura","sasuke2",
 	"minato","xiye","edohashirama","izuna","shisui","shisui_new","sakura_fy","mightgai_gate","naruto_fy","herta",
 	"big_herta","oberon"]
@@ -16,9 +19,27 @@ var _form: Button
 var _reach: String
 
 static func sheet_for(id: String) -> Texture2D:
+	if id in SkyActor.TOWER_CAST.values():
+		var path:="res://assets/sky/cast/"+id+".png"
+		return load(path) if ResourceLoader.exists(path) else null
 	var index := IDS.find(id)
 	if index < 0: return null
-	return load("res://assets/sky/profiles/stand_%02d.png" % (1+index/2))
+	return load(stand_path(id))
+
+static func stand_path(id:String) -> String:
+	return "res://assets/sky/profiles/stand_%02d.png" % (1+IDS.find(id)/2)
+
+static func portrait_region(face:Vector3) -> Rect2:
+	var span:=face.z*1.13
+	var origin:=Vector2(face.x-span*.55,maxf(0,face.y-span*.31))
+	return Rect2(origin/SHEET_SIDE,Vector2.ONE*span/SHEET_SIDE)
+
+static func portrait_id(p:PlayerState) -> String:
+	var id:=CharacterRegistry.id_for(p.character)
+	if id=="mightgai" and p.gate_count>=8:return "mightgai_gate"
+	if id.is_empty() and not p.character.portrait:
+		return SkyActor.TOWER_CAST.get(CharacterRegistry.tower_id(p.character),"")
+	return id
 
 # 名册头像的裁切边缘淡入卡面。
 static func feather(canvas: Control, tex: Texture2D, area: Rect2, region: Rect2, tint: Color, edges: Vector4) -> void:
@@ -49,7 +70,7 @@ static func _slice(id: String, lower := false) -> Vector2:
 
 static func draw_actor(canvas: Control, tex: Texture2D, id: String, rect: Rect2, full := false) -> void:
 	if not tex or not rect.has_area(): return
-	var dims := tex.get_size()
+	var dims := Vector2.ONE*SHEET_SIDE
 	var center := 940.5 if IDS.find(id)%2 else 313.5
 	var unit := minf(rect.size.x/627.0,rect.size.y/(dims.y if full else 796.0))
 	var bottom := minf(dims.y,rect.size.y/unit)

@@ -235,4 +235,33 @@ check(run('logs.length===4 && logs[3].gestures.length===3 && logs[3].result==="�
 check(run('makeBook(0).includes("未晋级") && !makeBook(1).includes("未晋级") && logs.at(-1).text.includes("2 号 波风水门")'),'filtered throw belongs to the selected seat, even with duplicate names')
 run('catalog.markCosts={"飞雷神":1}')
 check(run('costLabel({name:"飞雷神",cost:0})==="1标记" && costLabel({name:"普通技能",cost:2})==="2 气"'),'targeting and skill cards identify the mark resource independently of energy')
+
+// 增量事件和权威帧可同批到达。只推移画面上的生命，票号、实际生命立即生效。
+now=0
+timers.clear()
+run(`game={seat:0,floor:1,players:[{id:0,hp:2,max_hp:8},{id:1,hp:10,max_hp:10}]}
+  page="battle";frame={phase:9,round:1};pref.speed=1;controls=battleCall=()=>{}
+  Court3D.cast=()=>({});catalog.contacts={"魔法":660};catalog.tiers={"魔法":3}
+  const shown=id=>game.heldHP?.get(id)?.hp??player(id).hp`)
+receive('12',{type:'counter_triggered',target_id:1,attacker_id:0,attacker_hp:3})
+const castRow={attacker_id:0,target_id:1,skill_name:'魔法',effect_type:0}
+receive('12',{type:'skill',logs:[
+  {...castRow,result:{damage_dealt:1,remaining_hp:9,lifesteal_heal:1,counter_stance_triggered:true,counter_damage:1}},
+  {...castRow,result:{damage_dealt:2,remaining_hp:7,lifesteal_heal:1}}]})
+receive('10',{phase:12,round:1,ticket:92,players:[{id:0,hp:3,max_hp:8},{id:1,hp:7,max_hp:10}]})
+check(run('shown(0)===2 && shown(1)===10 && player(0).hp===3 && frame.ticket===92'),'a full frame preserves pending health without delaying the new ticket')
+for(const [ms,hp0,hp1] of [[660,3,9],[754,2,9],[778,3,7]]){
+  now=ms
+  for(const [id,event] of [...timers])if(event.ms<=ms){timers.delete(id);event.fn()}
+  check(run(`shown(0)===${hp0} && shown(1)===${hp1}`),'drain and counter land in order at '+ms)
+}
+check(run('game.heldHP.size===0'),'last contact clears displayed health')
+run('holdHealth(player(1),6,274)')
+receive('10',{phase:12,round:1,ticket:93,players:[{id:0,hp:3,max_hp:8},{id:1,hp:4,max_hp:10}]})
+check(run('shown(1)===4 && !game.heldHP.has(1) && frame.ticket===93'),'authoritative bonus damage corrects a missing follow-up packet')
+run('holdHealth(player(1),0,274)')
+receive('10',{phase:12,round:1,ticket:94,players:[{id:0,hp:3,max_hp:8},{id:1,hp:1,max_hp:10}]})
+check(run('shown(1)===4 && player(1).hp===1'),'survival does not reveal the rescue before contact')
+for(const [id,event] of [...timers])if(event.ms<=274){timers.delete(id);event.fn()}
+check(run('shown(1)===1 && game.heldHP.size===0'),'a corrected old timer never overwrites the rescue')
 if(!process.exitCode)console.log('Browser events OK')

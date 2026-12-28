@@ -126,7 +126,7 @@ func _ready() -> void:
 		check(arena.stage.finish(-1,0)==null,"nonlethal cannot finish")
 		arena.rewind()
 		await frames(2)
-		check(not is_instance_valid(arena._cutin) and arena.stage.fx.shots.is_empty() and not arena.cards[1].has_pending_hp(),"rewind clears visual and HP queues")
+		check(arena._cutin==null and arena.stage.fx.shots.is_empty() and not arena.cards[1].has_pending_hp(),"rewind clears portrait references and HP queues")
 
 	await setup(["minato","sasuke","sakura"])
 	GameManager.get_player(0).energy=2

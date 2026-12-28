@@ -2,10 +2,44 @@
 class_name ArenaFX
 extends Control
 
-# 普通施法第 4 个姿势伸手。弹道、音效、受击和数字共用命中时刻。
+# 0.38 是动画源轨的接触点和常规施法默认值。表现时间一律使用 1× 秒数。
 const IMPACT := .38
 const INTERVAL := .118
 const TRAVEL := .223
+const CHAIN:=["日影舞","日晕舞","宇智波流·日晕舞","须佐能乎·螺旋","须佐能乎·九十九"]
+const SIGNATURE_TIMES:={
+	"千鸟":.50,"千鸟锐枪":.54,"螺旋手里剑":.68,"日影舞":.46,"日晕舞":.45,
+	"宇智波流·日晕舞":.45,"须佐能乎·螺旋":.52,"须佐能乎·九十九":.58,
+	"火遁·豪龙火":.63,"魔法":.66,"无限剑制":.62,"昼虎":.58,
+	"怪力":.57,"原理血戒·断头台":.64,"仙法·真数千手":.74,"仙法·木龙覆花海":.69,
+	"圣剑锻造":.54,"仙法·超大玉螺旋丸":.63,"须佐能乎·斩":.51
+}
+const ULTIMATE_TIMES:={
+	"夜凯":1.18,"双龙戏珠":1.26,"明神门":1.10,"于彼方点缀的梦之童话":1.32,
+	"漂泊九尾":1.14,"神大罚":1.04,"第七圣典·断罪死":1.26,"麒麟":1.12
+}
+
+static func tier(key:String,skill:SkillData=null) -> int:
+	if key in ["","普攻"]:return 1
+	if key in ULTIMATE_TIMES or (skill and skill.is_limited):return 4
+	if key in SIGNATURE_TIMES or (skill and skill.energy_cost>=4):return 3
+	return 2
+
+static func contact(key:String,rank:int) -> float:
+	match rank:
+		1:return .274
+		3:return SIGNATURE_TIMES.get(key,.61)
+		4:return ULTIMATE_TIMES.get(key,1.06)
+	match key:
+		"飞雷神","夕象","相位滑剑":return .31
+		"治疗","恢复","影分身","分身","仲夏夜之梦":return .26
+		"豪火球之术","火遁·豪火球","木龙之术·豪","铁锤":return .46
+	return IMPACT
+
+static func segment(first:float,index:int,count:int) -> float:
+	# 连招中段逐步加快，末段在重音前留出一点空隙。
+	if index==0 or count<3:return first+INTERVAL*index
+	return first+INTERVAL*index-.014*maxi(0,index-1)+(.063 if index==count-1 else 0.)
 
 static func defense(result:Dictionary) -> String:
 	if result.get("invincible",false):return "无敌"
@@ -21,14 +55,28 @@ const ELEMENTS := {
 	"bloom":["仙法·木龙覆花海","仙法·花树界降临","木龙之术·豪","木龙之术","木人之术","仙法·树界降诞","仙法·真数千手"],
 	"ember":["夜凯","双龙戏珠","夕象","豪火球之术","火遁·豪火球","火遁·豪龙火","伪·螺旋剑","斩魂","自爆"],
 	"flash":["飞雷神","飞雷神聚","砸钟","明神门","无限剑制","铁锤","圣剑锻造","Around Caliburn"],
-	"phase":["日影舞","日晕舞","宇智波流·日晕舞","相位滑剑","怪力","须佐能乎·斩","重劈","破败王者之刃","蛙组手"],
-	"nova":["魔法","第七圣典·断罪死","原理血戒·断头台","于彼方点缀的梦之童话","地狱魔杀","仲夏夜之梦"]
+	"phase":["日影舞","日晕舞","宇智波流·日晕舞","宇智波流","相位滑剑","怪力","须佐能乎·斩","重劈","破败王者之刃","蛙组手"],
+	"nova":["魔法","送你砖石","第七圣典·断罪死","原理血戒·断头台","于彼方点缀的梦之童话","地狱魔杀","仲夏夜之梦"]
 }
 # 同系技能仍共用音效，专用造型只覆盖画面。
 const SIGNATURES:={"昼虎":"pressure","夜凯":"comet","无限剑制":"arsenal","螺旋手里剑":"pinwheel"}
 const COLORS := {"vortex":Color("#57c6ff"),"spark":Color("#9382ff"),"bloom":Color("#35ba71"),
 	"pressure":Color("#a8ecff"),"comet":Color("#ff372b"),"arsenal":Color("#ffc35c"),"pinwheel":Color("#4ddcff"),
 	"ember":Color("#ff4422"),"flash":Color("#ffbf33"),"phase":Color("#31df9f"),"nova":Color("#df71fe")}
+const THROWS:={"gargoyle":["stone","#e5ab63"],"sima_yi":["shuttle","#c888ff"]}
+const TINT:={
+	"飞雷神":Color("#ffcf55"),"日晕舞":Color("#ff913b"),"宇智波流·日晕舞":Color("#ff913b"),
+	"原理血戒·断头台":Color("#ff4082"),"麒麟":Color("#70d2ff"),"神大罚":Color("#87bfff"),
+	"相位滑剑":Color("#8f8aff"),"怪力":Color("#ff6f88"),"仙法·真数千手":Color("#96e496"),
+	"蛙组手":Color("#ffcf64"),"重劈":Color("#ff5329"),"须佐能乎·斩":Color("#65ffe5"),
+	"飞雷神聚":Color("#ffd34d"),"飞雷神拔除":Color("#ffc875"),
+	"斩魂":Color("#b062fc"),"地狱魔杀":Color("#b942b9"),
+	"双龙戏珠":Color("#ff6539"),"于彼方点缀的梦之童话":Color("#ac94ff"),"明神门":Color("#ff9d5d")
+}
+
+static func cast_color(key:String,fallback:=Color("#ffbc54")) -> Color:
+	if key in TINT:return TINT[key]
+	return COLORS.get(visual(key),fallback)
 
 static func element(name_: String) -> String:
 	for family in ELEMENTS:
@@ -39,7 +87,7 @@ static func element(name_: String) -> String:
 static func visual(skill:String) -> String:
 	return SIGNATURES[skill] if SIGNATURES.has(skill) else element(skill)
 
-const SUPPORT:=["aura","heal","shield","bell","clone","charge","parry","counter","ward","blink","arsenal"]
+const SUPPORT:=["aura","heal","shield","bell","clone","charge","parry","counter","ward","immune","blink","arsenal"]
 var start:Vector2
 var end:Vector2
 var tone:Color
@@ -186,6 +234,10 @@ func _support(k:float) -> void:
 			var p:=end+Vector2.from_angle(i*TAU/5.+.36)*Vector2(66.,21.)
 			_tip(p,p-Vector2(16.,76.)*fade,6.*fade,c)
 			draw_line(p-Vector2(26.,23.)*fade,p+Vector2(11.,-28.)*fade,c,3.)
+	elif kind=="immune":
+		for i in 3:
+			var a:=TAU*i/3.+k*1.5
+			draw_arc(end,radius*(1.+k*.6),a,a+1.54,16,c,2.)
 	elif kind in ["shield","bell","ward"]:
 		draw_circle(end,radius,Color(tone,.22*fade))
 		draw_arc(end,radius,0.,TAU,7,Color(.03,.13,.31,.67*fade),5.)

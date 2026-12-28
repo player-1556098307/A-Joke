@@ -640,10 +640,11 @@ static func _apply_single_effect(
 			var md_shield: int = int(effect.value)
 			if target.shield < 0:
 				target.shield = 0
+			var gained := maxi(0,md_shield-target.shield)
 			# 不可叠加：取较大值（已有护盾>=3时不增加，否则设为3）
 			if target.shield < md_shield:
 				target.shield = md_shield
-			return { "shield_value": md_shield, "total_shield": target.shield }
+			return { "shield_value": md_shield, "total_shield": target.shield, "shield_gained": gained }
 
 		SkillEffect.EffectType.FAIRY_TALE:
 			# 于彼方点缀的梦之童话（限定技）：3伤+麻痹+免疫下次攻击

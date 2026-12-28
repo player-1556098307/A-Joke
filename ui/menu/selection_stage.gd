@@ -16,14 +16,16 @@ class Panorama extends "res://ui/menu/cover_sky.gd":
 			_stairs = NinePatchRect.new()
 			_stairs.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			_stairs.texture = _subject.texture
-			_stairs.patch_margin_top = 470
+			_stairs.patch_margin_top = roundi(470/_pixel[_subject].y)
 			_subject.hide()
 			add_child(_stairs)
 		var unit := lerpf(.54,.245,framing)/scale.y
 		_halo.position = Vector2(478-lerpf(64,110,framing)/scale.y,48+header/scale.y)
 		_stairs.position = _halo.position-Vector2(1440,398)*unit
-		_stairs.scale = Vector2.ONE*unit
-		_stairs.size = Vector2(2880,(434-_stairs.position.y)/unit)
+		# 九宫格的切线只能取整，用实际切线回算倍率，让门仍落在原画的 470 像素处。
+		var pixel := Vector2(_pixel[_subject].x,470.0/_stairs.patch_margin_top)
+		_stairs.scale = pixel*unit
+		_stairs.size = Vector2(2880,(434-_stairs.position.y)/unit)/pixel
 
 	func _pose() -> void:
 		super._pose()
@@ -37,15 +39,15 @@ class Panorama extends "res://ui/menu/cover_sky.gd":
 				# 一只水母在上方浮动，其余水母照常上升。
 				var bell: Sprite2D = _jellies.back()
 				bell.position = Vector2(478,50)+Vector2(-71+9*sin(_time*.28),header+7*cos(_time*.55))/scale.y
-				bell.scale = Vector2.ONE*.29/scale.y
+				bell.scale = _pixel[bell]*.29/scale.y
 			ThemeId.ECLIPSE:
 				_subject.position = focus
 				_front.position = focus
 				_halo.position = focus
 				_cover.position = focus+(_cover.position-Vector2(505,231))*.55
 				var unit := lerpf(1.0,.74,framing)/scale.y
-				_subject.scale = Vector2.ONE*.30*unit
-				_front.scale = Vector2.ONE*.32*unit
+				_subject.scale = _pixel[_subject]*.30*unit
+				_front.scale = _pixel[_front]*.32*unit
 				_halo.scale *= .72*unit
 				_cover.scale *= .72*unit
 			ThemeId.STAIRS:

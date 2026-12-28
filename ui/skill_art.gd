@@ -36,6 +36,13 @@ const SIGILS := {
 }
 const FEATURED := {"怪力":0,"日影舞":1,"飞雷神":2,"夜凯":3}
 const RELICS := {"夜之帷幕":0,"回溯":3}
+const ITEM_CUTS := {"回春":"spring","斩魂":"soul_slash"}
+const SPIRE := [
+	"神罚","神盾","神大罚","变异军团",
+	"地狱魔杀","壳","暗杀","石化皮肤",
+	"麻痹术","举盾","重劈","自爆",
+	"仙法·超大玉螺旋丸","蛙组手","破败王者之刃","治疗"
+]
 const BLESSINGS := [
 	"blade_power","charge_bonus","clone","swift",
 	"protect","vitality","blade_power_2","shield_wall",
@@ -85,14 +92,16 @@ static func icon(cd: CharacterData, skill: SkillData = null, awakened := false) 
 	return named(cd,skill.rule_name() if skill else "聚气",awakened,CharacterRegistry.skill_owner(cd,skill))
 
 static func named(cd: CharacterData, key: String, awakened := false, id := "") -> Texture2D:
+	if key in SPIRE and CharacterRegistry.tower_id(cd):
+		return _cell(DIR+"spire_skills.png",SPIRE.find(key),4,4)
 	if id.is_empty():
 		id = CharacterRegistry.id_for(cd)
 	if awakened and id == "mightgai" and key in ["普攻","聚气","昼虎","分身"]:
 		return _cell(DIR+"gate_skills.png",["普攻","聚气","昼虎","分身"].find(key),2,2)
 	if key in FEATURED:
 		return _cell(DIR+"featured_skills.png",FEATURED[key],2,2)
-	if key in ["回春","斩魂"]:
-		return blessing("spring" if key=="回春" else "soul_slash")
+	if key in ITEM_CUTS:
+		return blessing(ITEM_CUTS[key])
 	if key in RELICS:
 		return _cell(DIR+"relic_skills.png",RELICS[key],2,2)
 	if id in TWINS and key in TWINS[id]:

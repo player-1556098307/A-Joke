@@ -31,6 +31,8 @@ signal round_resolved(result: Dictionary)
 signal action_required(player_id: int)
 ## 技能效果全部应用后发射，传递效果日志数组
 signal skill_applied(logs: Array[Dictionary])
+## 已结算的被动追击。仅通知表现端，不重放主技能或重复记账。
+signal bonus_hits(logs: Array[Dictionary])
 ## 玩家充能后发射
 signal player_charged(player_id: int, new_energy: int)
 signal energy_gathered(player_id: int, amount: int)
@@ -1357,6 +1359,7 @@ func _apply_zeus_action(action: SkillAction) -> void:
 		var shield_logs: Array[Dictionary] = [{
 			"attacker_id": winner.player_id,
 			"target_id": winner.player_id,
+			"skill_name": skill.skill_name,
 			"effect_type": SkillEffect.EffectType.SHIELD,
 			"value": 1.0,
 			"result": {"shield_gained": 1, "shield_value":1, "total_shield":winner.shield},
@@ -1384,6 +1387,7 @@ func _apply_zeus_action(action: SkillAction) -> void:
 		var judge_logs: Array[Dictionary] = [{
 			"attacker_id": winner.player_id,
 			"target_id": judge_target.player_id,
+			"skill_name": skill.skill_name,
 			"effect_type": SkillEffect.EffectType.ZEUS_JUDGEMENT,
 			"value": 3.0,
 			"result": {"hp_set_to": 1, "paralyzed": 0 if immune else judge_target.paralyze_turns, "counter_immune": immune},
@@ -1867,6 +1871,10 @@ func _process_susanoo_slash(winner: PlayerState, target: PlayerState, skill: Ski
 	var damage := 2.0
 	target.delayed_damages.append({ "damage": damage, "trigger_in": 1, "attacker_id": winner.player_id })
 	susanoo_slash_used.emit(winner.player_id, damage)
+	# 这里只报出手。实际掉血仍由回合末 delayed_damage_triggered 发出。
+	var slash: Array[Dictionary] = [{"attacker_id":winner.player_id,"target_id":target.player_id,
+			"skill_name":skill.skill_name,"effect_type":SkillEffect.EffectType.SUSANOO_SLASH,"result":{"damage":damage}}]
+	skill_applied.emit(slash)
 	_record_action(winner,skill,[{"target_id":target.player_id,"effect_type":SkillEffect.EffectType.DELAYED_DAMAGE,"result":{"damage":damage}}])
 
 ## ── 须佐能乎·螺旋：3段1伤 + 本回合无敌 + 目标本回合封技 + 解锁九十九 ─────
@@ -2525,8 +2533,12 @@ func _apply_late_hit(target: PlayerState, damage: float, attacker: PlayerState, 
 func _apply_delayed_damage(player: PlayerState, damage: float, attacker_id: int = -1) -> void:
 	if player.hp <= 0:
 		return
-	var dealt := _apply_late_hit(player,damage,get_player(attacker_id),"延迟伤害")
+	var attacker := get_player(attacker_id)
+	var before := attacker.hp if attacker else 0.
+	var dealt := _apply_late_hit(player,damage,attacker,"延迟伤害")
 	delayed_damage_triggered.emit(player.player_id, dealt, player.hp)
+	if attacker and attacker.hp > before:
+		_report_recovery(attacker,before,"吸血")
 
 func finish_watching(pid: int) -> void:
 	var p := get_player(pid)
@@ -2997,6 +3009,10 @@ func _process_herta_passives(winner: PlayerState, logs: Array[Dictionary], hp_be
 			herta_diamond_triggered.emit(winner.player_id, aoe_target_ids)
 		# 连锁：AOE伤害继续触发 genjutsu + 砖石（每玩家每链至多一次）
 		if not aoe_logs.is_empty():
+			var wave: Array[Dictionary] = []
+			for row in aoe_logs:
+				wave.append(row.merged({"skill_name":"送你砖石"}))
+			bonus_hits.emit(wave)
 			recorded_hits.append_array(aoe_logs)
 			_process_herta_passives(winner, aoe_logs, aoe_hp_before, triggered_ids, recorded_hits)
 		# 黑塔砖石AOE伤害也触发大黑塔的格局打开（【解】玩家受伤回气）
@@ -3193,7 +3209,16 @@ func _apply_basic_bonus(attacker: PlayerState, target: PlayerState, effect: Skil
 		"target_id":target.player_id, "effect_type":effect.effect_type, "result":result
 	}]
 	_match_record.record_effects(attacker.player_id,logs,cast)
+	var key := "反馈" if effect.effect_type == SkillEffect.EffectType.TRUE_DAMAGE else "破败王者之刃"
+	var extra: Array[Dictionary] = [logs[0].merged({"skill_name":key, "attacker_id":attacker.player_id})]
+	bonus_hits.emit(extra)
 	_process_hit_effects(attacker,logs)
+
+func _report_recovery(actor: PlayerState, before: float, key: String) -> void:
+	var recovered: Array[Dictionary] = [{"attacker_id":actor.player_id,"target_id":actor.player_id,
+			"skill_name":key,"effect_type":SkillEffect.EffectType.HEAL,
+			"result":{"heal_amount":actor.hp-before,"remaining_hp":actor.hp}}]
+	bonus_hits.emit(recovered)
 
 ## 破败王者之刃（锁定技）：普攻命中后按阶段触发
 ## 阶段1（第1次普攻）：附带目标现有生命值（普攻结算前）50%的伤害
@@ -3225,6 +3250,8 @@ func _process_blade_of_the_fallen(attacker: PlayerState, target: PlayerState, hp
 			var cap := attacker.get_max_hp()
 			attacker.hp = minf(cap, attacker.hp + cap * 0.5)
 			_match_record.record_healing(attacker.player_id,attacker.hp-before)
+			if attacker.hp > before:
+				_report_recovery(attacker,before,"破败王者之刃")
 		2:
 			# 获得2个气
 			attacker.add_energy(2)

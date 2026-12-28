@@ -23,7 +23,9 @@ static func paint(unit:Control, over:bool) -> void:
 	var hot:bool=unit.selection and unit.valid
 	var stage:String=unit.court.scene_id
 	var accent:=Print.accent(stage)
-	if (me or unit.focus or hot or over or unit.advancing) and not unit.get_parent().portrait_visible:
+	var field:=unit.get_parent()
+	var close:bool=field.stage.framing.isolated
+	if not field.stage.active and not field.portrait_visible and unit.marker()!=0.:
 		var origin:=unit.size*Vector2(.5,1.)
 		var scale:float=unit.size.x/118.
 		var ring:=Rect2(origin-Vector2(61,19)*scale,Vector2(122,44)*scale)
@@ -31,6 +33,12 @@ static func paint(unit:Control, over:bool) -> void:
 		Ink.piece(unit,ring,Rect2(122,216,122,44),Color("#ff7958") if unit.marked else Color.WHITE)
 
 	var plate:Rect2=unit.plate_rect()
+	if close:
+		var shot:Dictionary=field.stage.framing.cue
+		if p.player_id!=shot.actor and p.player_id!=shot.target:return
+		var safe:=Print.S.safe_area(field.size)
+		var left:bool=(shot.actor==p.player_id)==(shot.sign_x>0.)
+		plate.position=Vector2(safe.position.x+24. if left else safe.end.x-24.-plate.size.x,safe.position.y+82.)-unit.position
 	var flag:="我" if me else ("友" if unit.ally else ("敌" if p.team_id else ""))
 	var title:=CharacterRegistry.short_name(p.character)
 	var a:=plate.position
@@ -53,6 +61,7 @@ static func paint(unit:Control, over:bool) -> void:
 	grid.health(Rect2(width-12-room,22,room,18),life,maximum)
 	if life<=maximum*.25:grid.art(Rect2(-7,22,18,18),Rect2(208,216,18,18))
 	grid.finish()
+	if close:return
 	var text:=_intent(unit,me,hot)
 	unit.intent_box=_intent_box(unit,a,text)
 	if text:

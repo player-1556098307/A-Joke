@@ -6,7 +6,8 @@ void vertex(){
 	if(family==1){
 		vec3 v=VERTEX;
 		float rolling=sin(v.x*6.+v.y*5.+phase*17.)*sin(v.z*7.-phase*9.);
-		VERTEX*=1.+rolling*.061;
+		VERTEX*=1.+rolling*.089;
+		VERTEX.y+=.09*v.y*v.y*(.6+rolling);
 	}
 }
 void fragment(){
@@ -15,15 +16,16 @@ void fragment(){
 	float radius=length(n.xy);
 	float a=atan(n.y,n.x+.00001);
 	float rim=1.-face;
-	float edge=smoothstep(.63,.97,rim);
+	float edge=smoothstep(.57,.86,rim);
 	float twist=phase*8.4;
 	if(family==1){
-		float flow=sin(n.y*7.-twist+sin(n.z*11.+twist*.7)*.75);
-		float fold=sin(n.x*8.+n.z*4.+flow*2.+twist*.47);
-		float heat=face*.78+flow*.12+fold*.145;
-		vec3 coal=mix(vec3(.72,.07,.025),vec3(1.,.32,.035),smoothstep(.1,.33,heat));
-		vec3 gold=mix(vec3(1.,.64,.08),vec3(1.,.97,.65),smoothstep(.6,.95,heat));
-		ALBEDO=mix(coal,gold,smoothstep(.38,.42,heat))+edge*vec3(.27,.21,.03);
+		// 升温的条带在球面上回卷，保留暗红轮廓和浅色火核。
+		float flow=sin(n.y*7.-twist+sin(n.z*9.+twist*.7)*.9);
+		float fold=sin(n.x*7.+n.z*4.+flow*2.+twist*.47);
+		float heat=face*.75+flow*.15+fold*.115-n.y*.09;
+		vec3 coal=mix(vec3(.57,.018,.036),vec3(.98,.153,.018),smoothstep(.22,.27,heat));
+		vec3 gold=mix(vec3(1.,.57,.025),vec3(1.,.94,.53),smoothstep(.72,.78,heat));
+		ALBEDO=mix(mix(coal,gold,smoothstep(.46,.50,heat)),vec3(.65,.03,.017),edge*.81);
 	}else if(family==5){
 		float ring=.5+.5*cos(a*4.+radius*11.+twist);
 		vec3 inner=mix(vec3(.047,.02,.16),vec3(.34,.045,.71),.5*ring+.5*rim);
@@ -33,9 +35,9 @@ void fragment(){
 	}else{
 		float swirl=sin(a*3.+radius*10.+twist+.5*sin(radius*18.-twist));
 		float crossing=sin(a*5.-radius*21.+twist*1.28);
-		float flow=pow(.5+.5*swirl,6.)+pow(.5+.5*crossing,18.)*.66;
-		float energy=smoothstep(.22,1.,flow+pow(face,8.)*.91);
-		vec3 ice=mix(vec3(.05,.24,.96),vec3(.066,.74,1.),face);
-		ALBEDO=mix(ice,vec3(.92,1.,1.),energy)+edge*vec3(.45,.87,1.);
+		float flow=pow(.5+.5*swirl,4.)+pow(.5+.5*crossing,12.)*.66;
+		float energy=smoothstep(.31,.59,flow+pow(face,8.)*.77);
+		vec3 ice=mix(vec3(.034,.095,.53),vec3(.012,.67,.88),.18+.78*face);
+		ALBEDO=mix(mix(ice,vec3(.89,1.,1.),energy),vec3(.56,.96,1.),edge);
 	}
 }

@@ -45,6 +45,15 @@ func _ready() -> void:
 		done[id] = unique.size()
 	var p := PlayerState.new(0,"P",CharacterRegistry.get_character("mightgai"),true)
 	check(atlas_count == 99,"all nineteen characters have distinct skill illustrations")
+	var tower_slots:={}
+	for tower in SkyActor.TOWER_CAST:
+		var template:=load(CharacterRegistry.TOWER_DIR+tower+".tres") as CharacterData
+		for sk in template.skills:
+			if sk.skill_name not in SkillArt.SPIRE:continue
+			var icon:=SkillArt.icon(template,sk)
+			check(icon is AtlasTexture and icon.atlas.resource_path.ends_with("/spire_skills.png"),tower+" "+sk.skill_name)
+			tower_slots[_identity(icon)]=true
+	check(tower_slots.size()==16,"tower commands occupy distinct cells")
 	for item in [preload("res://resources/characters/skills/回春.tres"),preload("res://resources/characters/skills/斩魂.tres")]:
 		check(SkillArt.icon(p.character,item) is AtlasTexture,"tower relic " + item.skill_name)
 	var normal := SkillArt.icon(p.character,p.character.skills[0])

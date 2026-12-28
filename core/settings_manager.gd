@@ -2,6 +2,8 @@
 ## 使用 ConfigFile 存储到 user://settings.cfg，在 _ready 时加载并应用
 extends Node
 
+signal animation_speed_changed(rate:float)
+
 ## 默认手势超时（秒）
 const DEFAULT_GESTURE_TIMEOUT: int = 60
 ## 默认AI决策速度
@@ -19,7 +21,11 @@ var gesture_timeout: int = DEFAULT_GESTURE_TIMEOUT
 var ai_speed: String = DEFAULT_AI_SPEED
 var ai_difficulty := "normal"
 ## 只改变演出，回合时钟保持真实秒数。
-var anim_speed: float = DEFAULT_ANIM_SPEED
+var anim_speed: float = DEFAULT_ANIM_SPEED:
+	set(value):
+		if value==anim_speed:return
+		anim_speed=value
+		animation_speed_changed.emit(value)
 var reduced_fx := false
 var menu_theme := 0
 const DEFAULT_VOLUMES := {"music":0.60, "effects":0.75, "ambience":0.44, "voice":0.45}

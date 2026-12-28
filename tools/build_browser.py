@@ -19,10 +19,11 @@ out.mkdir(exist_ok=True, parents=True)
 catalog = cache / "catalog.json"
 meshes = [cache/"garden.bin",cache/"sanctum.bin",cache/"motion.bin"]
 if not catalog.exists() or not all(p.exists() for p in meshes) or any(p.stat().st_mtime > catalog.stat().st_mtime
-                               for d in ("data", "resources", "ui", "tools/browser_catalog.gd", "tools/court_mesh.gd", "tools/court_motion.gd",
+                               for d in ("data", "resources", "ui", "assets/sky/heroes/actions", "assets/sky/profiles/cuts",
+                                         "tools/browser_catalog.gd", "tools/court_mesh.gd", "tools/court_motion.gd",
                                          "core/sfx_manager.gd", "core/soundscape.gd")
                                for p in ([root/d] if d.endswith(".gd") else (root/d).rglob("*"))
-                               if p.suffix in (".gd", ".tres") or p.name=="battle_status.json"):
+                               if p.suffix in (".gd", ".tres", ".png") or p.name=="battle_status.json"):
     subprocess.run([args.godot, "--headless", "--path", args.project, "--log-file",
                     cache/"catalog.log", "--quit-after", "30", "res://tools/browser_catalog.tscn",
                     "--", catalog, cache], check=True)
@@ -51,6 +52,8 @@ shutil.copyfile(sky/"interface/duelist-cards.svg",out/"duelist-cards.svg")
 image(sky/"interface/cloud_bridge.png","cloud-bridge",1536,92)
 for key, width in [("slate",1024),("peaks",1920),("cloud",1280),("maple",1024)]:
     image(sky/"court"/(key+".png"),"court-"+key,width,90)
+for key in ("invocations","rites","accents","techniques"):
+    image(sky/"court"/(key+".png"),"fx-"+key,1024,91)
 for src, name, width in [("atlas_land","sky",1152), ("nexus_icon","icon",96), ("tower_entry","tower",1152),
                          ("interface/celestial_title","title",576), ("interface/celestial_seals","seals",280),
                          ("gesture_icons","hands",624), ("interface/cel_chamber","chamber",1152),
@@ -64,14 +67,22 @@ for folder, width in [("heroes",928),("cast",928),("profiles",780),("stages",128
             continue
         if folder == "stages" and (f.parent/"four"/f.name).exists():
             continue
-        image(f, f.stem, width)
+        image(f, f.stem, 400 if f.stem=="ruined_blade" else width)
     if folder in ("stages", "heroes"):
         for f in (sky/folder/"four").glob("*.png"):
             image(f, f.stem, width)
+for actor_id, action in data["rig"]["actions"].items():
+    image(sky/"heroes/actions"/(actor_id+".png"), action["image"], 1024, 92)
+for sheet in {v[0] for v in data["rig"]["victors"].values()}:
+    image(sky/"heroes/actions"/(sheet+".png"), sheet, 1024, 92)
+for cut in (sky/"profiles/cuts").glob("*.png"):
+    image(cut, "cut-"+cut.stem, 1440, 91)
 for key, entry in [*data["heroes"].items(), *((v["id"],v) for v in data["enemies"].values())]:
     path = entry.pop("portrait")
     if path:
         image(path.removeprefix("res://"), "face-"+key, 208)
+        if key.startswith("enemy"):
+            entry["portrait"] = True
 for src in (root/"assets/audio/sfx").glob("*.wav"):
     if src.stem != "clockwork":
         convert(src, out/(src.stem+".mp3"), "-ar","32000","-ac","1","-b:a","80k")

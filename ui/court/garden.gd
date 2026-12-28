@@ -32,6 +32,8 @@ var rng:=RandomNumberGenerator.new()
 var clock:=0.
 var fabric:=ShaderMaterial.new()
 var mobile:=OS.has_feature("mobile")
+var _spill:=false
+var _exposure:=0.
 
 func _ready() -> void:
 	rng.seed=7026
@@ -115,6 +117,18 @@ func skip_time() -> void:
 	seek=floorf(time_of_day)+(period()+1.)*.25
 	if seek<=time_of_day:seek+=1.
 
+# 天色更新后再压暗环境光。石板和角色共用当前技能的光源和衰减。
+func update_source(point:Vector3,hue:Color,strength:float,exposure:float) -> void:
+	light.light_energy*=1.-.42*exposure
+	env.ambient_light_energy*=1.-.48*exposure
+	if _exposure!=exposure:
+		_exposure=exposure
+		if not temple:sun_mat.set_shader_parameter("exposure",exposure)
+	if strength>0. or _spill:
+		_spill=strength>0.
+		floor_mat.set_shader_parameter("spill",Vector4(point.x,point.z,point.y,strength))
+		if _spill:floor_mat.set_shader_parameter("spill_tint",hue)
+
 func advance(dt: float, vortex: Vector3, shock: Vector3, pulse: Vector3) -> void:
 	clock+=dt
 	if seek>=0.:
@@ -154,14 +168,16 @@ func advance(dt: float, vortex: Vector3, shock: Vector3, pulse: Vector3) -> void
 		sun_mat.set_shader_parameter("warmth",warm)
 		sun_mat.set_shader_parameter("night",night)
 		sun_mat.set_shader_parameter("clock",clock)
-		var cloud_color:=Color.WHITE.lerp(Color("#ffba93"),warm).lerp(Color("#7881c8"),night)
+		var cloud_color:=Color("#fff7ea").lerp(Color("#ffbd98"),warm).lerp(Color("#7881c8"),night)
+		cloud_color*=1.-.19*_exposure
+		var distant:=cloud_color*Color("#d7e7ff")
 		for i in clouds.size():
 			var c:=clouds[i]
 			var initial: Vector3=c.get_meta("origin")
 			var speed:=.89 if initial.z< -40 else 1.48
 			c.position.x=wrapf(initial.x+clock*speed,-62.,62.)
 			c.position.y=initial.y+.27*sin(clock*.28+i)
-			c.material_override.albedo_color=Color(cloud_color,.84 if initial.z< -40 else .68)
+			c.material_override.albedo_color=Color(distant,.7) if initial.z< -40 else Color(cloud_color,.82)
 		lantern_mat.emission_energy_multiplier=.52+1.65*night+.11*sin(clock*2.2)
 	light.look_at(Vector3.ZERO)
 	wind=.14+.09*sin(clock*1.36)+.1*sin(clock*.64)+.4*pow(.5+.5*sin(clock*.92),6.)

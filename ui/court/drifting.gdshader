@@ -7,6 +7,7 @@ uniform int barrier=0;
 uniform vec4 pulses[32];
 uniform vec2 flow;
 uniform vec4 swirl;
+uniform vec3 viewer;
 
 float rnd(float x){
 	return fract(sin(x*91.231+53.818)*1421.287);
@@ -76,6 +77,9 @@ void process(){
 	}
 	CUSTOM.xyz=mod(CUSTOM.xyz+PI,TAU)-PI;
 	float s=(cinders?.019:.048)+rnd(i+156.)*(cinders?.032:.074);
+	// 贴近镜头的叶片缩至不可见，避免比眼睛更大的前景碎片切过脸部。
+	s*=max(.001,smoothstep(1.75,5.3,distance(viewer,p)));
+	if(sky&&!cinders)s*=1.-.62*smoothstep(.21,.64,p.y)*smoothstep(1.15,2.7,p.z);
 	vec3 a=sin(CUSTOM.xyz),b=cos(CUSTOM.xyz);
 	TRANSFORM[0].xyz=vec3(b.y*b.z+a.y*a.x*a.z,b.x*a.z,-a.y*b.z+b.y*a.x*a.z)*s;
 	TRANSFORM[1].xyz=vec3(-b.y*a.z+a.y*a.x*b.z,b.x*b.z,a.y*a.z+b.y*a.x*b.z)*s;

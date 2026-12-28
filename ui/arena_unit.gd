@@ -29,6 +29,7 @@ var marks := Label.new()
 static var _ink_material: ShaderMaterial
 var badge_canvas := Node2D.new()
 var badges := []
+var holding_badges:=false
 var badge_order := PackedInt32Array()
 var badge_widths := PackedFloat32Array()
 var visible_badges := 0
@@ -287,11 +288,17 @@ func _draw() -> void:
 	if player and size.x>=10:
 		Tags.paint(self,_inside)
 
+func marker() -> float:
+	if not player.is_alive or _faded:return 0.
+	if player.player_id==self_id or focus or (selection and valid) or _inside or advancing:
+		return -1. if marked else 1.
+	return 0.
+
 # 战场与左下角的生命槽共用命中时刻，结算与读屏仍读取实时数据。
-func queue_hp(remaining:float,delay:float) -> bool:
+func queue_hp(remaining:float,delay:float,healing:=false) -> bool:
 	var before:float=_hits[-1].y if _hits else (trail_hp if trail_age>TRAIL_SECONDS else last_hp)
 	var after:=maxf(0.,remaining)
-	if after>=before:return false
+	if (after<=before if healing else after>=before):return false
 	if SettingsManager.reduced_fx or delay<=0.:
 		_clear_hits()
 		last_hp=after
@@ -307,6 +314,12 @@ func queue_hp(remaining:float,delay:float) -> bool:
 
 func has_pending_hp() -> bool:
 	return not _hits.is_empty() and _display_hp>0. and not SettingsManager.reduced_fx
+
+func health_delay() -> float:
+	return maxf(0.,_hits[-1].x-_hit_time) if _hits else 0.
+
+func settled_hp() -> float:
+	return _hits[-1].y if _hits else last_hp
 
 func _clear_hits() -> void:
 	_hits.clear()
@@ -335,6 +348,14 @@ func shown_hp() -> float:
 func trailing_hp() -> float:
 	return lerpf(shown_hp(),trail_hp,smoothstep(0.,TRAIL_SECONDS,trail_age)) if not SettingsManager.reduced_fx else player.hp
 
+# 结算值已经生效。飞行中的控制技只保留上一帧可见印记，命中时读取最新权威值。
+func release_badges() -> void:
+	holding_badges=false
+	badges=Tags.badges_for(player)
+	badge_order=PackedInt32Array()
+	Tags.place_badges(self)
+	queue_redraw()
+
 func refresh() -> void:
 	var me := GameManager.get_player(self_id)
 	ally = me != null and me.team_id != 0 and me.team_id == player.team_id
@@ -356,7 +377,8 @@ func refresh() -> void:
 	elif player.hp>last_hp:
 		trail_age=0.
 	last_hp=player.hp
-	badges=Tags.badges_for(player)
+	if not holding_badges:
+		badges=Tags.badges_for(player)
 	badge_order=PackedInt32Array()
 	var effects:=statuses(false)
 	marks.text = " · ".join(mark_labels())
@@ -422,6 +444,7 @@ func set_intent(text_: String) -> void:
 	queue_redraw()
 
 func reset_pose() -> void:
+	if holding_badges:release_badges()
 	if _pose_tween:
 		_pose_tween.kill()
 		_pose_tween = null
@@ -439,21 +462,25 @@ func reset_pose() -> void:
 		actor.reset_motion()
 	queue_redraw()
 
-func dash(direction: Vector2, speed: float) -> void:
+func dash(direction: Vector2, speed: float, contact:=ArenaFX.IMPACT) -> void:
 	if _pose_tween:
 		_pose_tween.kill()
-	actor.position = Vector2(0,ACTOR_TOP)
+	var base:=Vector2(0,ACTOR_TOP)
+	actor.position = base
+	var drive:=minf(.132,contact*.45)
 	_pose_tween = create_tween().set_speed_scale(speed)
-	_pose_tween.tween_property(actor,"position",actor.position-direction*.22+Vector2(0,3),.08).set_trans(Tween.TRANS_QUAD)
-	_pose_tween.tween_property(actor,"position",actor.position+direction,.129).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
-	_pose_tween.tween_interval(.142)
-	_pose_tween.tween_property(actor,"position",Vector2(0,ACTOR_TOP),0.19).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+	_pose_tween.tween_property(actor,"position",base-direction*.24,contact-drive).set_trans(Tween.TRANS_QUAD)
+	_pose_tween.tween_property(actor,"position",base+direction,drive).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+	_pose_tween.tween_interval(.042)
+	_pose_tween.tween_property(actor,"position",base-direction*.08,.154).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_pose_tween.tween_property(actor,"position",base,.093).set_trans(Tween.TRANS_SINE)
 
-func recoil(impulse:Vector2,speed:float) -> void:
+func recoil(impulse:Vector2,speed:float,pause:=0.) -> void:
 	if (_faded and not has_pending_hp()) or SettingsManager.reduced_fx:return
 	if _pose_tween:_pose_tween.kill()
 	var base:=Vector2(0,ACTOR_TOP)
 	_pose_tween=create_tween().set_speed_scale(speed)
+	if pause>0.:_pose_tween.tween_interval(pause)
 	_pose_tween.tween_property(actor,"position",base+impulse,.068).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	_pose_tween.tween_property(actor,"position",base,.235).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 

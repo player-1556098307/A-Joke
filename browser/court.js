@@ -33,17 +33,25 @@ void main(){
     world=forwardAxis+(.394/lens.z)*((p.x-lens.x)*aspect*rightAxis+(p.z-lens.y)*upAxis);
     return;
   }
-  float wind=.19+.15*sin(clock*1.21)+.48*pow(.5+.5*sin(clock*.92),6.);
-  float pulse=wave*sin(clock*8.-length(p.xz-center)*1.25)*exp(-.13*length(p.xz-center));
+  float wind=.14+.09*sin(clock*1.36)+.1*sin(clock*.64)+.4*pow(.5+.5*sin(clock*.92),6.);
   if(kind==1){
+    float dist=length(p.xz-center);
+    float pulse=wave*sin(clock*8.-dist*1.6)*exp(-.17*dist);
     float phase=p.x*1.04+p.z*.68;
     float sway=(.09+wind*.3)*(sin(clock*1.75+phase)+.44*sin(clock*2.6+phase*2.3+p.y*1.43));
     p.x+=sway;
     p.y+=.066*sin(phase*2.1+clock*2.4)+sway*.37+pulse*.48;
     p.xz+=(p.xz-center)*.108*pulse;
   }else if(kind==2){
-    p.x+=uv.y*((.18+wind*.54)*sin(clock*3.5-p.x*1.4+uv.y*4.2)+.2*wind+pulse);
-    p.z+=uv.y*(.125+wind*.24)*cos(clock*2.28+uv.y*8.);
+    float phase=clock*2.63-p.x*.73+p.z*.44-uv.y*4.16;
+    float sway=sin(phase)+.28*sin(phase*1.74-uv.x);
+    float force=wave*exp(-length(p.xz-center)*.186);
+    float fold=sin(uv.x*10.+sway*.84-uv.y*2.4);
+    float bend=uv.y*(.38+.62*uv.y);
+    p.x+=bend*((.126+wind*.4)*sway+.22*wind+force*sign(p.x-center.x));
+    p.z+=uv.y*(.053*fold+(.095+wind*.189)*cos(phase-uv.y*1.4));
+    p.y+=bend*.055*sway*sway;
+    albedo=vec3(.89+.13*fold);
   }else if(kind==4){
     float a=clock*.14;
     p.xy=mat2(cos(a),sin(a),-sin(a),cos(a))*(p.xy-vec2(0.,3.32))+vec2(0.,3.32);
@@ -65,7 +73,7 @@ uniform sampler2D skyTex, cloudTex, slate, maple;
 uniform highp sampler2DShadow shade;
 out vec4 outColor;
 float stroke(float d,float w){
-  float edge=max(.001,fwidth(d)*.65);
+  float edge=clamp(fwidth(d)*.65,.002,.041);
   return 1.-smoothstep(w-edge,w+edge,abs(d));
 }
 vec3 sky(){
@@ -76,25 +84,36 @@ vec3 sky(){
     return mix(texture(skyTex,pos).rgb,texture(cloudTex,pos).rgb,eclipse);
   }
   vec3 day=texture(skyTex,q).rgb;
-  vec3 dusk=mix(day*vec3(.46,.33,.68)+vec3(.19,.041,.036),day*vec3(1.31,.57,.39)+vec3(.48,.114,.032),smoothstep(.03,.42,q.y));
+  float skyline=smoothstep(.03,.42,q.y);
+  day=mix(day*vec3(.965,.96,.978),vec3(.63,.76,.89),.064+.125*skyline);
+  day=mix(day,vec3(.105,.184,.405),smoothstep(.11,.48,ray.y)*.71);
+  vec3 dusk=mix(day*vec3(.46,.33,.68)+vec3(.19,.041,.036),day*vec3(.91,.62,.46)+vec3(.31,.108,.026),skyline);
   vec3 dark=day*vec3(.114,.15,.4)+vec3(.011,.017,.058);
   vec2 cell=q*vec2(460.,140.);
   float noise=fract(sin(dot(floor(cell),vec2(127.45,53.8)))*5318.11);
-  dark+=vec3(.8,.9,1.)*step(.91,noise)*(1.-smoothstep(0.,.19,length(fract(cell)-.5)))*(.65+.35*sin(clock+noise*820.));
+  dark+=vec3(.8,.9,1.)*step(.91,noise)*(1.-smoothstep(0.,.19,length(fract(cell)-.5)))*(.65+.35*sin(clock+noise*820.))*(1.-skyline);
   vec3 rgb=mix(mix(day,dusk,warm),dark,night);
   float dist=length((q-vec2(.47+.13*sun.x,.22+.22*(1.-sun.y)))*vec2(3.,1.));
-  rgb+=mix(vec3(1.,.86-.38*warm,.43),vec3(.45,.6,1.),night)*(.64*exp(-dist*6.)+.61*exp(-dist*27.))*(1.-night*.75);
+  float haze=(.28+warm*.25)*exp(-dist*4.)+.62*exp(-dist*16.);
+  rgb+=mix(vec3(1.,.86-.38*warm,.43),vec3(.55,.73,1.),night)*max(vec3(0.),1.-rgb)*haze*(1.-night*.69);
   rgb=mix(rgb,mix(vec3(1.,.99,.88),vec3(.68,.86,1.),night),1.-smoothstep(.023,.026,dist));
   for(int i=0;i<2;i++){
     float index=float(i);
     vec2 c=vec2(fract(q.x*(3.65-index*1.6)-clock*(.016+index*.012)),(q.y-.214-index*.107)*(10.-index*3.)+.5);
     vec4 bank=texture(cloudTex,clamp(c,0.,1.));
-    rgb=mix(rgb,bank.rgb*mix(vec3(1.,1.-.29*warm,1.-.46*warm),vec3(.4,.45,.75),night),bank.a*.82*step(abs(c.y-.5),.5));
+    vec3 light=mix(vec3(1.,.97-.23*warm,.92-.33*warm),vec3(.47,.51,.78),night);
+    if(i==0)light*=vec3(.84,.91,1.);
+    rgb=mix(rgb,bank.rgb*light,bank.a*(.7+.12*index)*step(abs(c.y-.5),.5));
   }
   return rgb;
 }
 vec3 paving(vec2 p){
-  vec3 tile=texture(slate,p/vec2(7.8,9.)).rgb*vec3(.79,.862,.955);
+  vec3 stone=texture(slate,p/vec2(7.8,9.)).rgb;
+  float fleck=smoothstep(.65,.912,dot(stone,vec3(.25,.61,.14)));
+  float drift=sin(p.x*.71+p.y*.37-clock*.17)+.67*sin(p.y*.86-p.x*.295+clock*.11);
+  float light=smoothstep(-.56,.52,drift+.51*fleck)*(1.-night);
+  vec3 tile=(stone*1.18-.148)*mix(vec3(.649,.741,.845),vec3(.756,.793,.83),light);
+  tile*=1.-.13*smoothstep(.68,1.12,max(abs(p.x)*.11,abs(p.y)*.141));
   float d=length(p);
   float a=atan(p.y,p.x+.0001);
   float outer=max(abs(p.x)-8.7,abs(p.y)-6.4);
@@ -107,11 +126,14 @@ vec3 paving(vec2 p){
   float ink=max(stroke(d-1.47,.033),stroke(d-(1.24-2.1*centerline),.065)*smoothstep(.3,.7,d));
   ink=max(ink,stroke(d-.34,.061));
   if(tower){
-    tile*=mix(vec3(.37,.28,.48),vec3(.57,.26,.335),eclipse);
-    tile+=vec3(.12,.04,.18)*pow(.5+.5*cos(p.x*3.4+p.y*.82),5.);
+    tile*=mix(vec3(.42,.322,.532),vec3(.594,.277,.38),eclipse);
+    float aisle=p.x+.296*p.y;
+    float glass=smoothstep(.05,.91,cos(aisle*1.82))*(1.-smoothstep(2.,7.6,abs(aisle)));
+    tile+=glass*(.36+.37*fleck)*mix(vec3(.081,.068,.126),vec3(.144,.047,.042),eclipse);
   }
-  tile=mix(tile,vec3(.16,.23,.34),.91*band+.38*ink);
-  return mix(tile,vec3(1.,.737,.26),gold);
+  tile=mix(tile,vec3(.102,.162,.225)+stone*.14,.81*band+.31*ink);
+  vec3 brass=mix(vec3(.49,.345,.219),vec3(.899,.677,.354),fleck);
+  return mix(tile,brass,gold*(.58+.28*fleck));
 }
 void main(){
   vec3 rgb=albedo;
@@ -119,14 +141,15 @@ void main(){
   if(kind==1){
     vec4 leaf=texture(maple,uv);
     if(leaf.a<.47)discard;
-    rgb*=leaf.rgb;
+    rgb=mix(rgb*leaf.rgb*.946,vec3(.3,.42,.566),smoothstep(11.,28.,length(world-eye))*.16);
   }
   if(shadowPass){outColor=vec4(1.);return;}
   if(kind==2){
     vec2 p=(uv-.5)*vec2(1.,3.);p.y+=.16;
     float gold=max(stroke(length(p)-.292,.024),stroke(abs(p.x)-.42,.015));
-    gold=max(gold,step(abs(p.x)+abs(p.y)*.53,.115));
-    rgb=mix(vec3(.034,.084,.24),vec3(.99,.74,.33),gold);
+    gold=max(gold,stroke(abs(p.x)+abs(p.y)*.53,.113));
+    gold=max(gold,stroke(abs(uv.y-.5)-.462,.008));
+    rgb=mix(vec3(.034,.084,.24),vec3(.93,.69,.32),gold)*albedo;
   }
   if(kind==5)rgb=paving(world.xz);
   vec3 shadow=lightSpace(world)*.5+.5;
@@ -145,7 +168,7 @@ void main(){
   if(kind==3)rgb=vec3(1.,.85,.44);
   if(kind==4)rgb+=vec3(.38,.197,.02);
   float reach=length(world-lamp);
-  rgb+=tint*(.82*exp(-reach*1.26)+.29*exp(-reach*reach*.16));
+  rgb+=tint*max(vec3(0.),1.-rgb*.72)*(.72*exp(-reach*1.26)+.27*exp(-reach*reach*.16));
   outColor=vec4(rgb,1.);
 }`
 
@@ -155,8 +178,9 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
   const up=[0,1,0],tau=2*Math.PI
   const clamp=x=>Math.max(0,Math.min(1,x))
   const smooth=x=>clamp(x)**2*(3-2*clamp(x))
+  const lightColor=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255)
   const palette={seal:'#ffd25b',flash:'#ffbd32',vortex:'#40daff',spark:'#a68cff',bloom:'#69e291',ember:'#ff6029',
-    phase:'#56fadb',nova:'#dc7fff',heal:'#6affa9',shield:'#68cfff',blink:'#ffe470',charge:'#ffe183',ward:'#fad578',strike:'#ffbf60'}
+    phase:'#56fadb',nova:'#dc7fff',heal:'#6affa9',shield:'#68cfff',blink:'#ffe470',charge:'#ffe183',ward:'#fad578',immune:'#9edbff',parry:'#ffd45b',strike:'#ffbf60'}
   let scene=null
   function compile(gl,vertex,fragment){
     const program=gl.createProgram()
@@ -186,6 +210,7 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
       this.clearance=0
       this.eclipse=0
       this.events=[]
+      this.stamps=[]
       this.drift=[]
       this.mask=0
       this.enabled=false
@@ -207,6 +232,7 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
       this.unavailable=unavailable
       this.enabled=false
       this.events=[]
+      this.cinema.portrait=null
       this.mask=0
       this.canvas.hidden=true
       this.ctx.canvas.hidden=true
@@ -284,6 +310,10 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
         cursor+=4*m
       }
       this.loaded=true
+      // 演出图集异步解码，首帧和低配模式不等待。缺图时继续用笔触和网格。
+      if(catalog.runes)for(const [i,id] of ['invocations','rites','accents','techniques'].entries()){
+        prepareArt('fx-'+id).then(img=>{this.stamps[i]=img})
+      }
       if(this.enabled)this.render()
     }
     start(){
@@ -356,16 +386,38 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
       ctx.save()
       ctx.translate(dx,dy)
       ctx.scale(zoom,zoom)
-      let lamp=[0,1,0],tint=[0,0,0],wave=0,center=[0,0]
+      let lamp=[0,1,0],tint=[0,0,0],wave=0,center=[0,0],power=0
       const reactions=[]
       this.events=this.events.filter(e=>{
         e.t=e.hit+(this.last-e.at)*.001*e.speed
         if(e.t<0||!e.primary&&e.t<e.hit-.168)return true
+        // 反击在突进收势前命中，跟随真实身体到击中帧才锁定。
+        if(!e.spent&&e.reply?.isConnected){
+          const area=this.canvas.getBoundingClientRect(),rect=e.reply.getBoundingClientRect(),s=w/area.width
+          if(rect.width>0)e.b=[(rect.left-area.left+rect.width*.5)*s,(rect.bottom-area.top-rect.width*.44)*s-2]
+        }
+        const anchored=e.rush&&!e.glow&&['strike','crush','drawcut'].includes(e.form)
+        if(e.sprite?.isConnected&&!e.released&&(e.t<e.hit||anchored&&!e.spent)){
+          // 跨过离手帧时精确采样松手姿态，避免倍速下把弹道锁在上一帧的肘边。
+          const release=e.at-Math.min(168,e.hit*1000)/e.speed
+          const hand=this.actors?.palm(e.sprite,Math.min(this.last,e.rush?e.at:release))
+          if(hand){
+            const area=this.canvas.getBoundingClientRect(),rect=e.sprite.getBoundingClientRect(),s=w/area.width
+            const facing=this.actors.contactDir||Number(e.sprite.style.getPropertyValue('--flip'))||e.dir
+            if(rect.width>0){
+              const reach=e.sprite.dataset.sheet==='ruined_king'?0:.058
+              e.hand=[(rect.left-area.left+rect.width*(.5+facing*(hand[0]+reach)))*s,(rect.bottom-area.top-hand[1]*rect.width)*s-2]
+              e.released=!e.rush&&this.last>=release
+            }
+          }
+        }
         const {point,intensity}=paintImpact(ctx,e)
-        if(intensity>Math.hypot(...tint)*.72){
+        const light=intensity*(e.primary?1:.52)
+        if(light>power){
+          power=light
           const p=pick(point[0],point[1]+e.h*.4)
           lamp=[p[0],1,p[2]]
-          tint=e.rgb.map(x=>x*intensity)
+          tint=(e.t<e.hit&&e.chargeRGB||e.rgb).map(x=>x*light)
           wave=clamp(1.-Math.abs(e.t-e.hit)*1.6)
           center=[p[0],p[2]]
         }
@@ -436,7 +488,7 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
         ctx.translate(p.x,p.y-p.z)
         ctx.rotate(p.i+(flying?this.age*1.82:0))
         ctx.fillStyle=this.tower?'#ffd087':['#d84e26','#f09d2c','#c1311e'][p.i%3]
-        const r=this.tower?1.85:2.3+p.i%3
+        const r=this.tower?1.85:(2.3+p.i%3)*(flying?.62:1)
         ctx.beginPath()
         ctx.moveTo(0,-r);ctx.lineTo(r*.64,-r*.66);ctx.lineTo(0,r);ctx.lineTo(-r*.83,0)
         ctx.fill();ctx.restore()
@@ -450,11 +502,27 @@ const normalize=v=>{const len=Math.hypot(...v);return v.map(x=>x/len)}
       const w=this.canvas.parentNode.clientWidth
       const mid=node=>[parseFloat(node.style.left)*w/100,parseFloat(node.style.top)*5.4-parseFloat(node.style.getPropertyValue('--w'))*.44]
       const a=mid(from),b=mid(to),h=parseFloat(to.style.getPropertyValue('--w'))
+      if(!w||!(h>0)||![...a,...b].every(Number.isFinite))return
+      const dir=Math.sign(b[0]-a[0])||1
       if(source!==target)a[0]+=Math.sign(b[0]-a[0])*parseFloat(from.style.getPropertyValue('--w'))*.32
-      const color=catalog.colors?.[kind]||palette[kind]||palette.strike
-      const rgb=[1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255)
-      const result={from,to,a,b,h,kind,color,rgb,speed,hit,at:performance.now()+(hit+lag)*1000/speed,
+      const intercept=['immune','ward','parry'].includes(kind)
+      const flight=intercept?(catalog.signatures?.[options.name]||catalog.elements?.[options.name]||'strike'):kind
+      const form=catalog.motifs?.[options.name]||flight
+      const rune=['木龙之术','木龙之术·豪','仙法·木龙覆花海'].includes(options.name)?3:catalog.runes?.[form]
+      const art=options.name==='普攻'&&from.querySelector('[data-sheet]')?.dataset.sheet
+      const item=catalog.rig.items?.[art],missile=catalog.throws?.[art]
+      const color=(!intercept&&(missile?.[1]||item?.tint||catalog.tints?.[options.name]))||catalog.colors?.[kind]||palette[kind]||palette.strike
+      const rgb=lightColor(color)
+      const result={from,to,a,b,h,kind,flight,form,rune,missile:missile?.[0],stamps:this.stamps,color,rgb,speed,hit,at:performance.now()+(hit+lag)*1000/speed,
         t:-lag,spent:false,primary:true,source,target,...options}
+      if(source!==target)result.sprite=from.querySelector('[data-sheet]')
+      if(kind==='counter')result.reply=to.querySelector('[data-sheet]')
+      if(result.rush)result.rushDir=result.sprite?.motion?.rushDir
+      result.dir=result.rushDir||(source===target?Number(from.style.getPropertyValue('--idle'))||1:dir)
+      if(intercept){
+        result.glow=missile?.[1]||catalog.tints?.[result.name]||catalog.colors?.[flight]||color
+        result.chargeRGB=lightColor(result.glow)
+      }
       this.events.push(result)
       return result
     }

@@ -5,20 +5,21 @@ class CourtCinema {
     this.canvas=canvas
     this.ctx=ctx
   }
-  signature(name,label,info,color,speed) {
-    if(!info||this.finish)return
-    const [file,x,y,span]=info
-    const cue={label,name,x,y,span,color,speed,start:performance.now()}
+  signature(name,label,info,color,speed,panel,contact) {
+    const wide=panel&&contact>800
+    if((!info&&!wide)||this.finish)return
+    const [file,x,y,span]=info||[]
+    const cue={label,name,x,y,span,color,speed,start:performance.now(),panel:wide,contact}
     this.portrait=cue
-    prepareArt(file).then(img=>{cue.img=img})
+    prepareArt(cue.panel?panel:file).then(img=>{cue.img=img})
   }
   begin(hit,name,callback) {
     const root=this.canvas.parentElement
     if(this.finish||!hit.from.isConnected||!hit.to.isConnected)return false
-    this.portrait=null
+    if(!this.portrait?.panel)this.portrait=null
     hit.finisher=true
     const actor=hit.from.querySelector('[data-sheet]'), target=hit.to.querySelector('[data-sheet]')
-    this.finish={hit,name,actor,target,phase:-hit.hit,dir:hit.b[0]>=hit.a[0]?1:-1}
+    this.finish={hit,name,actor,target,phase:-hit.hit,dir:hit.rushDir||(hit.b[0]>=hit.a[0]?1:-1)}
     root.classList.add('finish')
     const done=event=>{
       if(event){event.preventDefault();event.stopImmediatePropagation()}
@@ -32,10 +33,11 @@ class CourtCinema {
       window.removeEventListener('keydown',skip,true)
       clearTimeout(this.timer)
       this.finish=null
+      this.portrait=null
     }
     root.addEventListener('click',done,true)
     window.addEventListener('keydown',skip,true)
-    this.timer=setTimeout(done,Math.max(0,hit.at-performance.now())+1430/hit.speed)
+    this.timer=setTimeout(done,Math.max(0,hit.at-performance.now())+2040/hit.speed)
     return true
   }
   lens(w,now){
@@ -49,21 +51,24 @@ class CourtCinema {
     const ax=parseFloat(hit.from.style.left)*w/100,ay=parseFloat(hit.from.style.top)*5.4
     const h=parseFloat(hit.from.style.getPropertyValue('--w'))
     const bx=hit.b[0],by=hit.b[1]
-    const destX=hit.rush?bx-dir*h*.75:ax
+    const longBlade=actor?.dataset?.sheet==='ruined_king'
+    const reach=longBlade?1.1:.66
+    const destX=hit.rush?bx-dir*hit.h*reach:ax
     const destY=hit.rush?by+hit.h*.44:ay
     if(phase>=0&&!f.contact){
       f.contact=true
       for(const [s,name] of [[actor,'finish'],[target,'fall']]){
         if(!s)continue
-        s.motion={name,speed:hit.speed,start:hit.at}
+        s.motion={name,speed:hit.speed*(s===actor ? .72 : 1),start:hit.at,skill_name:hit.name}
         s.getAnimations().forEach(a=>a.cancel())
       }
     }
     if(f.contact&&actor)actor.style.translate='calc(-50% + '+(destX-ax)+'px) '+(destY-ay)+'px'
     const size=Math.max(hit.h,h)
     const impactZoom=Math.min(3.25,267/h,.93*w/(Math.abs(bx-destX)+size),431/(Math.abs(by-destY+h*.45)+size))
-    const zoom=1+approach*(impactZoom-1)+(Math.min(3.45,318/h)-impactZoom)*victory
-    const x=(bx+destX)*.5*(1-victory)+(destX+dir*.61*h)*victory
+    const poseZoom=Math.min(3.45,(longBlade?Math.min(274,w*.28):318)/h)
+    const zoom=1+approach*(impactZoom-1)+(poseZoom-impactZoom)*victory
+    const x=(bx+destX)*.5*(1-victory)+(destX+dir*(longBlade?.56:.61)*h)*victory
     const y=(by+destY-.45*h)*.5*(1-victory)+(destY-.5*h)*victory
     const shake=phase<0?0:Math.max(0,1-phase/.26)*Math.sin(phase*120)*5
     return [(w*.5-x*zoom)*approach+shake,(270-y*zoom)*approach,zoom]
@@ -71,7 +76,30 @@ class CourtCinema {
   draw(w,now) {
     const ctx=this.ctx
     const p=this.portrait
-    if(p?.img){
+    ctx.canvas.classList.toggle('cutin',!!(p?.img&&p.panel&&(now-p.start)*p.speed>98))
+    if(p?.img&&p.panel){
+      const t=((now-p.start)*p.speed-98)/(p.contact-400)
+      if(t>=1)this.portrait=null
+      else if(t>0){
+        ctx.save()
+        const anim=Math.min(1,t*5,(1-t)*5)
+        ctx.globalAlpha=anim
+        ctx.translate(w*.5,251)
+        ctx.rotate(-.029)
+        ctx.beginPath();ctx.rect(-w,-158,w*2,316);ctx.clip()
+        const width=Math.max(w+18,323*p.img.width/p.img.height)*(1+t*.04)
+        const height=width*p.img.height/p.img.width
+        ctx.drawImage(p.img,-width*.5,-height*.5,width,height)
+        ctx.fillStyle=p.color;ctx.fillRect(-w,-158,w*2,3);ctx.fillRect(-w,155,w*2,3)
+        ctx.translate(w*.236+(1-anim)*52,0);ctx.rotate(-.071)
+        ctx.textAlign='center';ctx.strokeStyle='#080c1b';ctx.lineWidth=7
+        ctx.font='900 '+Math.min(93,Math.floor(330/p.label.length))+'px "Songti SC",serif'
+        ctx.strokeText(p.label,0,27,w*.37)
+        ctx.fillStyle=p.color;ctx.fillText(p.label,-3,31,w*.37)
+        ctx.fillStyle='#fff6dc';ctx.fillText(p.label,0,27,w*.37)
+        ctx.restore()
+      }
+    }else if(p?.img){
       const t=(now-p.start)*p.speed/375
       const k=Math.max(0,Math.min(1,t*5,(1-t)*5))
       const count=document.querySelectorAll('#field .unit').length

@@ -5,8 +5,8 @@ uniform float intensity=0.;
 void fragment(){
 	vec2 p=(UV-.5)*2.;
 	float d=length(p);
-	float flare=exp(-abs(p.y+p.x*.056)*64.-abs(p.x)*2.65);
-	float glow=exp(-d*3.4)+exp(-d*d*18.)*.7;
-	ALBEDO=mix(hue,vec3(1.),.36*flare);
-	ALPHA=(1.-smoothstep(.68,1.,d))*(glow+.61*flare)*intensity;
+	float flare=exp(-abs(p.y+p.x*.056)*72.-abs(p.x)*3.1);
+	float glow=exp(-d*d*7.)*.54+exp(-d*5.)*.39;
+	ALBEDO=mix(hue,vec3(1.),.4*flare);
+	ALPHA=(1.-smoothstep(.65,1.,d))*(glow+.41*flare)*intensity;
 }

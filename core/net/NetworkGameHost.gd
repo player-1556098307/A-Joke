@@ -52,6 +52,8 @@ func _connect_signals() -> void:
 	_game_manager.odd_even_submitted.connect(_on_gesture_submitted)
 	_game_manager.round_resolved.connect(_on_round_resolved)
 	_game_manager.skill_applied.connect(_on_skill_applied)
+	_game_manager.bonus_hits.connect(func(logs: Array[Dictionary]):
+		_broadcast_action({"type":"skill","logs":logs,"follow_up":true}))
 	_game_manager.player_paralyzed.connect(_status_cleared.bind("paralyze"))
 	_game_manager.player_knocked_down.connect(_status_cleared.bind("knockdown"))
 	_game_manager.player_charged.connect(_on_player_charged)
@@ -473,6 +475,9 @@ func _on_nine_tails_stage_changed(player_id: int, stage: int) -> void:
 
 func _on_nine_tails_attack(player_id: int, stage: int, damage: float, target_ids: Array[int]) -> void:
 	var hp_updates: Dictionary = {}
+	var caster:=_game_manager.get_player(player_id)
+	if caster and caster.lifesteal_per_hit>0.:
+		hp_updates[str(player_id)]=caster.hp
 	for tid in target_ids:
 		var tp := _game_manager.get_player(tid)
 		if tp:

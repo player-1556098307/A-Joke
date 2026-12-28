@@ -1,0 +1,816 @@
+[
+  {
+    "path": "assets/sky/heroes/actions/berserker.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1792341,
+    "sha256": "3cede9c8bd65e39ff6402d8b772611d87e748c78bd558cac3b8059c4013a810f",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/big_herta.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 2090550,
+    "sha256": "a701215d588508eea3be303b3fa6666f5dfcfa47d7fb6f4c968e41c7ef8c7938",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/bloom.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1655104,
+    "sha256": "ed0868a9c2a77da91da384f64832df09f3fd992ef1e960074262028f7fa4080e",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/caster.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1583427,
+    "sha256": "abddb7554c33896bc1279ba8faf96bb83150c95c7700abbba3cc7d945f026b34",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/courier.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1297020,
+    "sha256": "5a7a403a48ee9a76f48987258a9be253f707c42cf8c046248997488a48989a4e",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/edohashirama.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1502448,
+    "sha256": "8b45bcb2602254cc8b83b9cfdb14302ca3d242bce0fff9e170b28ff6d8361827",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/emiya.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1161503,
+    "sha256": "c21cd68c5a1c6de8088d4daa2a29964b42d556c858db6a4bd9b07e3b170c2711",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/gargoyle.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1486222,
+    "sha256": "373e5ce2e565148653c178bc809e7bce8f13bec4b58fd5099654b2ace1b3f17e",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/hashirama.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1543990,
+    "sha256": "05bea6d35a18bcc3c732d11b54ebbb61973f43773d5cf6bd813f30c41cf2a94d",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/herta.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1459010,
+    "sha256": "d313054aace3b43c18373fbb5a1adc6233a1bbd6cf007ef807629d39bc0b7fc0",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/izuna.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1141418,
+    "sha256": "9a598458bff6ce4b5424d27e0a528a32e1e7d16b797229d1319b73e1300f6a89",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/medic.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1557025,
+    "sha256": "b1760ebf38936fb20fc6ea23818814ae375aa17840b44842bc3c4a8bac3f2dc3",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/mightgai.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1150791,
+    "sha256": "dc2ca6ee3d8b10cda97219778e43edd0292ccad9237b6a21b5ab552651d43aa3",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/mightgai_gate.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1145426,
+    "sha256": "1c97df8f4d74513b66c06b9d3ede57bc3894a3852166d51e6fadfa9398252426",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/minato.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1533993,
+    "sha256": "3aeed330a59ce0d516d9c7b241848cf9ab330be73ea39dd688fa333cacdc6632",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/naruto.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1233016,
+    "sha256": "ef1dc7d609fbc5c33ce2a89c69e7a4e048d1a901667a8b59fe0d2b3a5637ab34",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/naruto_fy.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1336775,
+    "sha256": "05f49649dfae701842eec1b9aec6a26d5436bb8e8b3f39180360cc10b8ae4fca",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/naruto_sage.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1294932,
+    "sha256": "0fd98842fe59ec6e8ecc424cbb9d8d0d40fc5f9ffec8ab9466272b8d0ca334c2",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/oberon.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 2252244,
+    "sha256": "a6bfe0b8faa90ffdddb8870b8f99a8aae32894a7a5d28204d87758698be1a5a4",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/ruined_king.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1589950,
+    "sha256": "2a0c4bf28ec3e4db3f657fd9dfb9cbe557e4c7967651540d9a42bf9483b7aca2",
+    "origin": "本轮修正后的破败王者 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/sakura.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1319855,
+    "sha256": "87b88140d122ee307162792aa54ff281f1e477d2f98ee849b533d00aaaba863a",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/sakura_fy.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1318442,
+    "sha256": "d4e2ff3a6d740bda88a29244169d1ede67db970f53a76ed643e9d776edc67797",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/sasuke.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1151320,
+    "sha256": "2c38ca1df0786af7b5cfc5aa02f55ce919a628553e9feee4796cfd8036fb7d66",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/sasuke2.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1170203,
+    "sha256": "ddb0fa74af86408fc335c60d6f04cdfa28c2581701e8fc47f4b503836efb913e",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/seer.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1623526,
+    "sha256": "5f4f0f212661543b5a1c914896745dcdf4939327b4fd3a35378df5c9b82ac2d0",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/shade.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1399686,
+    "sha256": "5427b7807d1fcd3d649cefb1d1a1fe87d45d0c10beced97b83ef243752c54be9",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/shisui.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1156568,
+    "sha256": "569e19f0e577b6f97a5e62ef7341a561524ca4e182e4ce3627f40e8f0a54ea1a",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/shisui_new.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1234059,
+    "sha256": "8ee5acd20af963fb0fe703c1cf2100722073ed8359d23efaa3e0c34545854a23",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/sima_yi.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1566381,
+    "sha256": "28e188b20b4c5da998641c1501e248a008332b7ea5732de182ca888dde28039a",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/sorcerer.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1582156,
+    "sha256": "e76c9457d56f7697145e899fba139016d588827fb5b28600abd365f33c05de5c",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/sunrunner.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1499510,
+    "sha256": "52b8116b07f322dccf98e78e08f89cfd8d69c3e4396d4bc26eee4c635332974f",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/victors_1.png",
+    "kind": "胜姿图页",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1222840,
+    "sha256": "ba1f7843193cbc37b36cad67aa9f72d55083ed6b7c8a11cc2207521292f4a350",
+    "origin": "工程内同角色的 Q 版图集，配合胜姿分格表。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/victors_2.png",
+    "kind": "胜姿图页",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1133891,
+    "sha256": "bd9d327ec3112e15080fdc05ad573f3580e67c040c42f3dea14a31cf94a05375",
+    "origin": "工程内同角色的 Q 版图集，配合胜姿分格表。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/victors_3.png",
+    "kind": "胜姿图页",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1381656,
+    "sha256": "4babc9d4ff22e6b326f7040e5e7581f764faed0a41516c8793f423541c269c03",
+    "origin": "工程内同角色的 Q 版图集，配合胜姿分格表。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/victors_4.png",
+    "kind": "胜姿图页",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1164733,
+    "sha256": "d0222b724ab63942f8aac96ad35515974413159bb16d93a7d71451fbb2181008",
+    "origin": "工程内同角色的 Q 版图集，配合胜姿分格表。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/victors_5.png",
+    "kind": "胜姿图页",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1989627,
+    "sha256": "295ce1fd016c82abca66947d22bb766b2164b519b30c55b7e8466162c6ca14e5",
+    "origin": "工程内同角色的 Q 版图集，配合胜姿分格表。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/victors_6.png",
+    "kind": "胜姿图页",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1690651,
+    "sha256": "05a42b0f1e311dd00d4e2a27513f5611221de9ec7fe59109f233c951c2516f60",
+    "origin": "工程内同角色的 Q 版图集，配合胜姿分格表。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/victors_7.png",
+    "kind": "胜姿图页",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1844771,
+    "sha256": "6b04a0b36f41a0e2827d18c37246bfb909cc55ef4c0b117b29d9916337f6b2de",
+    "origin": "工程内同角色的 Q 版图集，配合胜姿分格表。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/victors_8.png",
+    "kind": "胜姿图页",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1663180,
+    "sha256": "e7396d5a6b670ce9936627899ec590cda4e11ddabe17f8fd4f4e43b5f52a0c59",
+    "origin": "工程内同角色的 Q 版图集，配合胜姿分格表。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/victors_9.png",
+    "kind": "胜姿图页",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1720994,
+    "sha256": "84cc2b9ec2f71307909931f0aef8c6741975f7322d7662444420b5a2cecd4386",
+    "origin": "工程内同角色的 Q 版图集，配合胜姿分格表。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/warden.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1755346,
+    "sha256": "f28531b922c7fd1a8312583310cc8b66112b1b8f24189ae9b466f49a6be2ce44",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/xiye.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1278175,
+    "sha256": "fe7ed5cd32ac99b0acf89b934be5b1dd149c9023200008ad7c07ce38e871ef37",
+    "origin": "同名 Q 版八格，来自工程英雄图集。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/zeus_phase1.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1974707,
+    "sha256": "490b07c46275569435a3c25812d7d1531d012cda2463ad40561475c8920b5b60",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/heroes/actions/zeus_phase2.png",
+    "kind": "动作补帧",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1990063,
+    "sha256": "364fb15ddf853e44196a8bf09fe497e5e58132c5e326ae08ebb0bc3d6a446255",
+    "origin": "工程尖塔同名 Q 版八格。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/edohashirama.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 2621311,
+    "sha256": "344f3611444fde6b1e8f98a5336093e9bba33f0c9fe6932e2d240e3949ebd533",
+    "origin": "工程同角色立绘、头像或动作图。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/hashirama.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 2127711,
+    "sha256": "001313d019c4be9ce176bb4a5baffb490e108a5eb060c556c47db938f3876108",
+    "origin": "工程同角色立绘、头像或动作图。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/mightgai_gate.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 2283925,
+    "sha256": "5906b8facf0a0b1d29183bd096f1b93e46c7cee375e627ea975c8bb7b497f639",
+    "origin": "工程同角色立绘、头像或动作图。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/minato.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 2272037,
+    "sha256": "49f407fb88cda15dcb3fb546fe30a3a718df60e27229c92686ae0b799d783d68",
+    "origin": "工程同角色立绘、头像或动作图。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/oberon.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 2571438,
+    "sha256": "3ad4c5e0d58138366188158eb4fa5c38c01cfce030c1e5dac970e45e0d530e71",
+    "origin": "工程同角色立绘、头像或动作图。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/sasuke2.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 2311903,
+    "sha256": "d186bcc04c9c357b18a8a300b3669a9a8b63765d027a9bb7d8432de22ca1b2b5",
+    "origin": "工程同角色立绘、头像或动作图。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/soul_slash.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 1934358,
+    "sha256": "969ae7506a25719a107ecc97bde49d2c9dfca2f794e8b16e9ed55908ec943cee",
+    "origin": "根据技能含义原创。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/spring.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 1881630,
+    "sha256": "5624dbe6aa0eaba61bdbcde17d406aa83d95b4ce34dd4f8c2693d64781e11757",
+    "origin": "根据技能含义原创。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/xiye.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 2175770,
+    "sha256": "4e18ffea01a3ede9849694e30af44d589ea3b6c03403aeb6e3988b61e9531e05",
+    "origin": "工程同角色立绘、头像或动作图。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/zeus_phase1.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 2389461,
+    "sha256": "75c286d8f08aeb661156565a9ab1f5b806e6ad66670235eadd98f3453f07a0ca",
+    "origin": "工程同角色立绘、头像或动作图。"
+  },
+  {
+    "path": "assets/sky/profiles/cuts/zeus_phase2.png",
+    "kind": "宽幅特写",
+    "dimensions": [
+      1983,
+      793
+    ],
+    "bytes": 2509886,
+    "sha256": "6270f2aaa8b75ead023f2e689a9644c8a6d165ff048272f15ae0d61757c52bfe",
+    "origin": "工程同角色立绘、头像或动作图。"
+  },
+  {
+    "path": "assets/sky/court/accents.png",
+    "kind": "特效图集",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 893929,
+    "sha256": "f467d4aa403275d2582e222675580670460d4e6a0487fcbc47689daf7f5e8edd",
+    "origin": "为本工程原创，按四格独立采样。"
+  },
+  {
+    "path": "assets/sky/court/invocations.png",
+    "kind": "特效图集",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 2033294,
+    "sha256": "ba264d20f693dd2f1eb593a6b799cece629f5056ef89866760799abf7d5b287b",
+    "origin": "为本工程原创，按四格独立采样。"
+  },
+  {
+    "path": "assets/sky/court/rites.png",
+    "kind": "特效图集",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1536721,
+    "sha256": "13d456a1472a65b6f413c96a3bdde69fdd7b3a67c347d74e8cb30b0b8489a7f5",
+    "origin": "为本工程原创，按四格独立采样。"
+  },
+  {
+    "path": "assets/sky/court/techniques.png",
+    "kind": "特效图集",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 1575481,
+    "sha256": "81e18a8a383798cb887db639ec1125ee2c0a8884ee1bb1ca71d1d82e14afbf57",
+    "origin": "为本工程原创，按四格独立采样。"
+  },
+  {
+    "path": "assets/sky/cast/berserker.png",
+    "kind": "尖塔新增八格",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 2013894,
+    "sha256": "60511af4fd6acc200eb08f9cf118c99c9e300cf7e8aac597334f7e9192ba2de2",
+    "origin": "工程内本角色形象，部分为沿用上一轮生成稿继续修正。"
+  },
+  {
+    "path": "assets/sky/cast/gargoyle.png",
+    "kind": "尖塔新增八格",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 1773902,
+    "sha256": "985cafb25d3570237778627cd85bb54827730595b292c66b44f4cb337ddaa2c9",
+    "origin": "工程内本角色形象，部分为沿用上一轮生成稿继续修正。"
+  },
+  {
+    "path": "assets/sky/cast/medic.png",
+    "kind": "尖塔新增八格",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 1761652,
+    "sha256": "92d45c94e25ae570d18ba16dff9e1e5196c85329b9a037c6593648ceebf3e460",
+    "origin": "工程内本角色形象，部分为沿用上一轮生成稿继续修正。"
+  },
+  {
+    "path": "assets/sky/cast/naruto_sage.png",
+    "kind": "尖塔新增八格",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 1602085,
+    "sha256": "de0f18891159209339749acd9de9c5cd66ab91d9221ac5d72db875dfb64f6c26",
+    "origin": "工程内本角色形象，部分为沿用上一轮生成稿继续修正。"
+  },
+  {
+    "path": "assets/sky/cast/ruined_king.png",
+    "kind": "尖塔新增八格",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 1682750,
+    "sha256": "be7c269b6418ba89e23cf535de1cdc18036e32e53989474f0e244ef4de5018ec",
+    "origin": "工程内本角色形象，部分为沿用上一轮生成稿继续修正。"
+  },
+  {
+    "path": "assets/sky/cast/shade.png",
+    "kind": "尖塔八格修正",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 1569252,
+    "sha256": "700b7bc979815b56e3a4e936c717af280e57b719d8f41e313de9c9c21c882428",
+    "origin": "原有同名 Q 版八格的局部修正。"
+  },
+  {
+    "path": "assets/sky/cast/sima_yi.png",
+    "kind": "尖塔新增八格",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 1941363,
+    "sha256": "b639175351b74ca145db52acae2b429176c62ff10644ae17685662c41e8a2d27",
+    "origin": "工程内本角色形象，部分为沿用上一轮生成稿继续修正。"
+  },
+  {
+    "path": "assets/sky/cast/sorcerer.png",
+    "kind": "尖塔新增八格",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 1794636,
+    "sha256": "5bf3a0d75ff0d4746983cbfa82f8e5fe826c110a149e6cf4c2f37c0cf65c421f",
+    "origin": "工程内本角色形象，部分为沿用上一轮生成稿继续修正。"
+  },
+  {
+    "path": "assets/sky/cast/sunrunner.png",
+    "kind": "尖塔八格修正",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 1487596,
+    "sha256": "164ed11e4e211d013584934285970cd8b98c7abaca44e49a068057f4459fef41",
+    "origin": "原有同名 Q 版八格的局部修正。"
+  },
+  {
+    "path": "assets/sky/cast/warden.png",
+    "kind": "尖塔八格修正",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 1842857,
+    "sha256": "92f75e2df70ff93a28e4dd36c7bfc3f0d33eab2baafc4dc2d15e75e9125f9519",
+    "origin": "原有同名 Q 版八格的局部修正。"
+  },
+  {
+    "path": "assets/sky/cast/zeus_phase1.png",
+    "kind": "尖塔新增八格",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 2237028,
+    "sha256": "94d361b64aa2e71cd7a57eb49450c619c6ab7939ee1a776314f2748409d2e0d6",
+    "origin": "工程内本角色形象，部分为沿用上一轮生成稿继续修正。"
+  },
+  {
+    "path": "assets/sky/cast/zeus_phase2.png",
+    "kind": "尖塔新增八格",
+    "dimensions": [
+      1774,
+      887
+    ],
+    "bytes": 2321220,
+    "sha256": "354082d75f718af662a2c13a3fd3d6c0fb3554d2770aa91424ac83d00f5ea2b3",
+    "origin": "工程内本角色形象，部分为沿用上一轮生成稿继续修正。"
+  },
+  {
+    "path": "assets/sky/cast/ruined_blade.png",
+    "kind": "独立武器",
+    "dimensions": [
+      724,
+      2172
+    ],
+    "bytes": 664220,
+    "sha256": "f68f8faadd62815f4884b12cd36ddcfaff872b93857beb116774c577938939ea",
+    "origin": "工程破败王者头像中的剑身和护手。"
+  },
+  {
+    "path": "assets/sky/cast/staves.png",
+    "kind": "独立武器",
+    "dimensions": [
+      1024,
+      1536
+    ],
+    "bytes": 1594609,
+    "sha256": "8b08698c2440b61b0b1c83a150ae73307b3c4e74e62c03ac98e62300c9f0275f",
+    "origin": "工程医疗兵与术师头像中的杖。"
+  },
+  {
+    "path": "assets/sky/arts/spire_skills.png",
+    "kind": "技能图标",
+    "dimensions": [
+      1254,
+      1254
+    ],
+    "bytes": 3036393,
+    "sha256": "dd9979eb7142de7dc69eaa8dce36d49d07fe996f2cd2654ed53a888c6261c20f",
+    "origin": "依照尖塔技能含义创作。"
+  }
+]

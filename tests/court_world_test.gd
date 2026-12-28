@@ -130,7 +130,7 @@ func _ready() -> void:
 		check(stage.fx.shots.is_empty() and stage.fx.pulses.back().kind==kind and stage.fx.field.get_surface_count()>0,"impact geometry for "+kind)
 		stage.fx.reset()
 	var old_character:=target.character
-	target.character=load("res://resources/characters/tower/术师.tres")
+	target.character=load("res://resources/characters/tower/术师.tres").duplicate()
 	marked.refresh()
 	await frames(2)
 	var model:MeshInstance3D=stage.figures[1].get_child(0)

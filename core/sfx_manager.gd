@@ -80,7 +80,6 @@ func _connect_signals() -> void:
 		if p and p.is_human: _play(KEY_GESTURE))
 	gm.energy_gathered.connect(func(_p: int, _e: int): _play(KEY_CHARGE))
 	gm.player_shielded.connect(func(_p: int, _s: float): _play(KEY_SHIELD))
-	gm.player_eliminated.connect(func(_p: int): _play(KEY_ELIMINATE))
 	gm.bell_gained.connect(func(_p: int, _c: int): _play(KEY_BELL))
 	gm.player_invincible.connect(func(_p: int, _t: int): _play(KEY_GATE))
 	gm.eighth_gate_opened.connect(func(_p: int): _play(KEY_GATE))
@@ -89,30 +88,19 @@ func _connect_signals() -> void:
 	gm.ftg_swap_triggered.connect(func(_a: int, _b: int, _c: int): _play(KEY_TELEPORT))
 	gm.ftg_dodge_triggered.connect(func(_p: int, _a: int): _play(KEY_DODGE))
 	gm.phantom_dodge_triggered.connect(func(_p: int, _a: int): _play(KEY_DODGE))
-	gm.counter_stance_triggered.connect(func(_t: int, _a: int): _play(KEY_SHIELD))
-	gm.skill_applied.connect(_on_skill_applied)
 
 ## 联机镜像不重发本地战斗信号。能量同步不等于主动聚气。
 func on_network_event(data: Dictionary) -> void:
 	match data.get("type",""):
 		"gather": _play(KEY_CHARGE)
-		"eliminated": _play(KEY_ELIMINATE)
-		"counter_triggered", "shield", "pilgrimage_shield_gained": _play(KEY_SHIELD)
+		"shield", "pilgrimage_shield_gained": _play(KEY_SHIELD)
 		"ftg_swap": _play(KEY_TELEPORT)
 		"ftg_dodge": _play(KEY_DODGE)
 		"bell_gained": _play(KEY_BELL)
 		"invincible", "eighth_gate": _play(KEY_GATE)
 		"burning", "berserker": _play(KEY_ROAR)
-		"tower_blessing_triggered":
-			if data.get("blessing_name","") in ["免死金牌","涅槃"]: _play("revive")
-		"skill": _on_skill_applied(data.get("logs",[]))
 
-## 施放跟随技能特效。伤害撞击由战场在动作落点触发。
-func _on_skill_applied(logs: Array) -> void:
-	if logs.is_empty():
-		return
-	_play(skill_cue(logs))
-
+## 本地和联机技能均由 SkyArena 在离手时播放，避免结算信号抢在蓄力前响起。
 func skill_cue(logs: Array) -> String:
 	for entry in logs:
 		var result: Dictionary = entry.get("result",{})
@@ -121,6 +109,7 @@ func skill_cue(logs: Array) -> String:
 	var first: Dictionary = logs[0]
 	var skill_name: String = first.get("skill_name", "")
 	match first.get("effect_type",-1):
+		SkillEffect.EffectType.ZEUS_JUDGEMENT:return "spark"
 		SkillEffect.EffectType.HEAL: return KEY_HEAL
 		SkillEffect.EffectType.SHIELD,SkillEffect.EffectType.CLONE_SHIELD: return KEY_SHIELD
 	if skill_name in ["","普攻"]:

@@ -91,6 +91,7 @@ class PortraitTile extends Button:
 		_sheet = ProfileArt.sheet_for(id) if id in FACES else cd.portrait
 		if _sheet:
 			_face = FACES.get(id,Vector3(_sheet.get_width()*.5,_sheet.get_height()*.5,_sheet.get_width()))
+			if id in FACES:_face*=_sheet.get_width()/ProfileArt.SHEET_SIDE
 		mouse_filter=MOUSE_FILTER_STOP
 		tooltip_text="" if OS.has_feature("mobile") else cd.character_name
 		accessibility_name=cd.character_name
