@@ -15,6 +15,7 @@ var is_tower := false
 var checked_support := false
 var hash_count := 0
 var curtain_offers := 0
+var voice_cues: Array[String] = []
 var before_drop := []
 
 func fail(msg: String) -> void:
@@ -26,6 +27,8 @@ func _ready() -> void:
 	if args.size() < 3:
 		get_tree().quit()
 		return
+	# 多实例同时载入资源时，首帧的真实时间包含启动耗时。等该帧结束再计连接超时。
+	await get_tree().create_timer(0.0).timeout
 	tag = args[0]
 	seat = int(args[1])
 	code = args[2]
@@ -108,6 +111,9 @@ func _start(config: Dictionary) -> void:
 	if tag=="N":
 		client.curtain_received.connect(_curtain)
 		client.dream_end_received.connect(func(pid,_choices): client.submit_dream_end(pid,pid))
+		client.action_result.connect(func(data: Dictionary):
+			if data.type=="voice" and data.player_id==seat:
+				voice_cues.append(data.actor+"_"+data.cue))
 	if tag=="P":
 		client.odd_even_received.connect(_palm_result)
 	client.phase_changed.connect(_phase)
@@ -173,6 +179,9 @@ func _phase(phase: int, data: Dictionary) -> void:
 	if tag=="N":
 		var caster := GameManager.get_player(0)
 		if phase==BattleSession.GamePhase.GESTURE_INPUT and total>=3:
+			if seat==0 and voice_cues != ["oberon_curtain","oberon_wake"]:
+				fail("missing or repeated curtain/dream voice "+str(voice_cues))
+				return
 			if GameManager.get_player(1).hp!=4 or caster.damage_double_next or caster.night_curtain_active or (seat==0 and curtain_offers!=3):
 				fail("offensive turn did not deal exactly two damage")
 			else:

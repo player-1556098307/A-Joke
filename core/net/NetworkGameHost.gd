@@ -52,6 +52,8 @@ func _connect_signals() -> void:
 	_game_manager.odd_even_submitted.connect(_on_gesture_submitted)
 	_game_manager.round_resolved.connect(_on_round_resolved)
 	_game_manager.skill_applied.connect(_on_skill_applied)
+	_game_manager.voices.requested.connect(func(pid: int, actor: String, cue: String):
+		_broadcast_action({"type":"voice","player_id":pid,"actor":actor,"cue":cue}))
 	_game_manager.bonus_hits.connect(func(logs: Array[Dictionary]):
 		_broadcast_action({"type":"skill","logs":logs,"follow_up":true}))
 	_game_manager.player_paralyzed.connect(_status_cleared.bind("paralyze"))
@@ -406,7 +408,7 @@ func _targeted_event(caster_id: int, target_id: int, kind: String) -> void:
 	_broadcast_action({"type": kind, "caster_id": caster_id, "target_id": target_id})
 
 func _on_skill_applied(logs: Array[Dictionary]) -> void:
-	_broadcast_action({"type": "skill", "logs": logs})
+	_broadcast_action({"type": "skill", "logs": logs, "voiced":true})
 
 func _on_player_charged(player_id: int, new_energy: int) -> void:
 	_broadcast_action({"type": "charge", "player_id": player_id, "energy": new_energy})

@@ -243,6 +243,19 @@ func _audio() -> void:
 		_slider(row,key,roundf(SettingsManager.volumes[key]*100),100,1,"%",func(v):
 			SettingsManager.volumes[key] = v/100
 			Soundscape.apply_levels())
+	var story := _row("尖塔配音")
+	var keeper := Style.button(story,"神官用短句",Style.option)
+	keeper.toggle_mode = true
+	keeper.button_pressed = SettingsManager.short_keeper_voice
+	keeper.toggled.connect(func(on: bool):
+		SettingsManager.short_keeper_voice = on
+		SettingsManager.save_settings())
+	var sage := Style.button(story,"仙人鸣人日语",Style.option)
+	sage.toggle_mode = true
+	sage.button_pressed = SettingsManager.sage_voice_ja
+	sage.toggled.connect(func(on: bool):
+		SettingsManager.sage_voice_ja = on
+		SettingsManager.save_settings())
 	var controls := _row("试听")
 	for type in ["确认","聚气","护盾","语音"]:
 		var b := Style.button(controls,type,Style.option)
@@ -320,6 +333,8 @@ func _defaults() -> void:
 	match _index:
 		0:
 			SettingsManager.volumes = SettingsManager.DEFAULT_VOLUMES.duplicate()
+			SettingsManager.short_keeper_voice = false
+			SettingsManager.sage_voice_ja = false
 			SettingsManager.sfx_enabled = true
 			SFXManager.set_enabled(true)
 			Soundscape.apply_levels()

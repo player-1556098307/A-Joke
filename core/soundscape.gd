@@ -6,7 +6,8 @@ const TRACKS := {
 	"main":"arena","tower_battle":"spire","tower_select":"spire","tower_gate":"spire",
 	"tower_result":"spire"
 }
-const CAST := {"sakura_fy":"sakura","edohashirama":"hashirama","shisui_new":"shisui"}
+## 只共用通用施法及胜败，登场和专属招式优先找本形态。
+const CAST := {"edohashirama":"hashirama","shisui_new":"shisui"}
 var current := ""
 var _bed: AudioStreamPlayer
 var _pulse: AudioStreamPlayer
@@ -17,6 +18,8 @@ var _boss_phase := 0
 var _last_tick := 0
 var _last_line := 0
 var _voice: AudioStreamPlayer
+var _dialogue_owner := 0
+var _pending_dialogue := ""
 var _duck: Tween
 var _attenuation := 0.0
 var _enabled := false
@@ -29,7 +32,7 @@ func _ready() -> void:
 	_voice = AudioStreamPlayer.new()
 	_voice.bus = "Voice"
 	add_child(_voice)
-	_voice.finished.connect(_duck_music.bind(false))
+	_voice.finished.connect(_on_voice_finished)
 	apply_levels()
 	if DisplayServer.get_name() == "headless" or OS.has_feature("dedicated_server"):
 		return
@@ -127,6 +130,9 @@ func select(track: String) -> void:
 	_pressure = -1
 
 func stop_audio() -> void:
+	_dialogue_owner = 0
+	_pending_dialogue = ""
+	_last_line = 0
 	if _rise: _rise.kill()
 	if _duck: _duck.kill()
 	for stream in get_children():
@@ -183,21 +189,57 @@ func _set_duck(db: float) -> void:
 	AudioServer.set_bus_volume_db(AudioServer.get_bus_index("Music"),linear_to_db(maxf(.001,SettingsManager.volumes.music))+db)
 
 func stop_voice() -> void:
+	_pending_dialogue = ""
 	if _voice and _voice.playing:
 		_voice.stop()
 		_duck_music(false)
 	_last_line = 0
 
+func _on_voice_finished() -> void:
+	if not _pending_dialogue.is_empty():
+		var key := _pending_dialogue
+		_pending_dialogue = ""
+		if _play_voice(key, true): return
+	_duck_music(false)
+
+func dialogue_line(box: Node, key: String) -> void:
+	# 翻页时只打断上一句。纯动作页保留宙斯换阶段的短句。
+	if _dialogue_owner and _pending_dialogue.is_empty():
+		stop_voice()
+	_dialogue_owner = box.get_instance_id()
+	_pending_dialogue = ""
+	if key.is_empty() or not _enabled or SettingsManager.volumes.voice <= 0: return
+	if _voice.playing and _voice.stream.resource_path.ends_with("/zeus_lose.ogg"):
+		_pending_dialogue = key
+	else:
+		_play_voice(key, true)
+
+func end_dialogue(box: Node) -> void:
+	if _dialogue_owner != box.get_instance_id(): return
+	_dialogue_owner = 0
+	if _pending_dialogue.is_empty():
+		stop_voice()
+	else:
+		_pending_dialogue = ""
+
 func line(id: String, cue: String, priority := false) -> bool:
-	if not _enabled or not id or SettingsManager.volumes.voice <= 0:
+	if _dialogue_owner or id.is_empty() or cue.is_empty():
 		return false
 	# 首领阵亡和整局胜利可能同帧到达，让落败台词说完。
 	if cue == "win" and _voice.playing and _voice.stream.resource_path.ends_with("/zeus_lose.ogg"):
 		return false
+	var key := id + "_" + cue
+	if cue in ["cast","win","lose"] and CAST.has(id) and not ResourceLoader.exists("res://assets/audio/voice/%s.ogg" % key):
+		key = CAST[id] + "_" + cue
+	return _play_voice(key, priority)
+
+func _play_voice(key: String, priority: bool) -> bool:
+	if not _enabled or SettingsManager.volumes.voice <= 0 or not key.is_valid_ascii_identifier():
+		return false
 	var now := Time.get_ticks_msec()
 	if not priority and (_voice.playing or (_last_line > 0 and now-_last_line < 4000)):
 		return false
-	var path := "res://assets/audio/voice/%s_%s.ogg" % [CAST.get(id,id),cue]
+	var path := "res://assets/audio/voice/%s.ogg" % key
 	if not ResourceLoader.exists(path):
 		return false
 	_voice.stream = load(path)
@@ -207,5 +249,13 @@ func line(id: String, cue: String, priority := false) -> bool:
 	return true
 
 func greet(player: PlayerState) -> void:
-	if player:
-		line(CharacterRegistry.id_for(player.character),"intro")
+	if not player or not player.is_alive: return
+	var id := CharacterRegistry.id_for(player.character)
+	var opening: Dictionary = GameManager.voices.OPENERS.get(id,{})
+	if not opening.is_empty():
+		for other in GameManager.get_alive_players():
+			if other == player or CharacterRegistry.id_for(other.character) not in opening.others: continue
+			var ally := player.team_id != 0 and player.team_id == other.team_id
+			if opening.ally == ally and not _boss_phase:
+				if line(id,opening.cue,true): return
+	line(id,"intro")

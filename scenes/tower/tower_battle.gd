@@ -655,7 +655,6 @@ func _on_tower_victory() -> void:
 	_finish_checkpoint()
 	_phase = "result"
 	Soundscape.select("spire")
-	SFXManager.result(true,GameManager.get_player(_my_player_index))
 	if fast_mode:
 		_go_to_victory_result()
 		return
@@ -672,6 +671,7 @@ func _on_victory_dialogue_finished() -> void:
 	_go_to_victory_result()
 
 func _go_to_victory_result() -> void:
+	SFXManager.result(true,GameManager.get_player(_my_player_index))
 	SceneManager.pending_game_result = {
 		"tower_victory": true,
 		"floors_cleared": tower_mgr.get_current_floor(),
@@ -715,21 +715,21 @@ func _show_enemy_low_hp_narrative(enemy: PlayerState) -> void:
 			"speaker": "",
 			"lines": [
 				{ "text": "（铁甲裂纹中渗出暗红色的光——那不是血，是怨恨本身在燃烧）" },
-				{ "text": "不……这不可能！我才是——" },
+				{ "voice": "tower_b718", "text": "不……这不可能！我才是——" },
 			]
 		},
 		"漩涡鸣人（仙人模式）": {
 			"speaker": "",
 			"lines": [
 				{ "text": "（仙人模式的金光开始溃散，少年终于从梦中惊醒）" },
-				{ "text": "我……我还是不够强吗……" },
+				{ "voice": "tower_b725", "voice_ja": "tower_b725_ja", "text": "我……我还是不够强吗……" },
 			]
 		},
 		"司马懿（狂）": {
 			"speaker": "",
 			"lines": [
 				{ "text": "（司马懿的笑容没有变，但眼底的算计终于出现了裂痕）" },
-				{ "text": "雕虫小技……（他的声音在抖）" },
+				{ "voice": "tower_b732", "text": "雕虫小技……（他的声音在抖）" },
 			]
 		},
 	}
@@ -752,7 +752,7 @@ func _on_player_eliminated(player_id: int) -> void:
 	var data := {
 		"speaker": "旁白",
 		"lines": [
-			{ "text": "又一个人倒下了。塔的墙壁似乎在收缩。" },
+			{ "voice": "tower_b755", "text": "又一个人倒下了。塔的墙壁似乎在收缩。" },
 		]
 	}
 	_dialogue_box.visible = true

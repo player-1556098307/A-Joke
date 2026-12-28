@@ -264,4 +264,29 @@ receive('10',{phase:12,round:1,ticket:94,players:[{id:0,hp:3,max_hp:8},{id:1,hp:
 check(run('shown(1)===4 && player(1).hp===1'),'survival does not reveal the rescue before contact')
 for(const [id,event] of [...timers])if(event.ms<=274){timers.delete(id);event.fn()}
 check(run('shown(1)===1 && game.heldHP.size===0'),'a corrected old timer never overwrites the rescue')
+const clips=[]
+context.Audio=class {
+  constructor(file){this.src='https://example.invalid/'+file;clips.push(file)}
+  play(){return Promise.resolve()}
+  pause(){}
+}
+run(`stopVoice();pref.voice=55
+  catalog.lines=['sakura_fy_lose','edohashirama_intro','hashirama_win','naruto_vs_sasuke','naruto_intro','naruto_shadow_clone','zeus_lose']
+  catalog.cast={edohashirama:'hashirama'}
+  catalog.openers={naruto:{cue:'vs_sasuke',ally:false,others:['sasuke']}}
+  game.seat=0;game.choosingRewards=false;game.players=[{id:0,hero:'naruto',team:1,alive:true},{id:1,hero:'sasuke',team:2,alive:true}]
+  line('sakura_fy','lose',true);line('edohashirama','intro',true);line('edohashirama','win',true)
+  greet(player(0),game.players,null)`)
+check(clips.join(',')==='vo_sakura_fy_lose.mp3,vo_edohashirama_intro.mp3,vo_hashirama_win.mp3,vo_naruto_vs_sasuke.mp3','form-specific, shared and opponent voices')
+receive('12',{type:'voice',player_id:0,actor:'naruto',cue:'shadow_clone'})
+check(clips.length===4,'a skill does not interrupt a greeting')
+run('speech.onended()');now+=4100
+receive('12',{type:'voice',player_id:1,actor:'naruto',cue:'shadow_clone'})
+check(clips.length===4,'a remote actor does not claim the local voice channel')
+receive('12',{type:'voice',player_id:0,actor:'naruto',cue:'shadow_clone'})
+check(clips.at(-1)==='vo_naruto_shadow_clone.mp3','plays the resolved move')
+run("line('zeus','lose',true);line('edohashirama','win',true)")
+check(clips.at(-1)==='vo_zeus_lose.mp3','boss loss has priority')
+run("stopVoice();pref.voice=0;line('sakura_fy','lose',true)")
+check(clips.length===6,'muted voice stays silent')
 if(!process.exitCode)console.log('Browser events OK')

@@ -21,7 +21,7 @@ meshes = [cache/"garden.bin",cache/"sanctum.bin",cache/"motion.bin"]
 if not catalog.exists() or not all(p.exists() for p in meshes) or any(p.stat().st_mtime > catalog.stat().st_mtime
                                for d in ("data", "resources", "ui", "assets/sky/heroes/actions", "assets/sky/profiles/cuts",
                                          "tools/browser_catalog.gd", "tools/court_mesh.gd", "tools/court_motion.gd",
-                                         "core/sfx_manager.gd", "core/soundscape.gd")
+                                         "core/sfx_manager.gd", "core/soundscape.gd", "core/battle_voices.gd")
                                for p in ([root/d] if d.endswith(".gd") else (root/d).rglob("*"))
                                if p.suffix in (".gd", ".tres", ".png") or p.name=="battle_status.json"):
     subprocess.run([args.godot, "--headless", "--path", args.project, "--log-file",

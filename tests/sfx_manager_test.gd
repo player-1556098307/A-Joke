@@ -22,13 +22,6 @@ func _ready() -> void:
 	for key in ["crossing","arena","spire","zeus","arena_rise","spire_rise","breeze","hall"]:
 		var music := load("res://assets/audio/score/%s.ogg" % key) as AudioStreamOggVorbis
 		_assert(music != null and music.get_length() >= 29, "循环曲 " + key)
-	for entry in CharacterRegistry.ENTRIES:
-		var actor: String = Soundscape.CAST.get(entry.id,entry.id)
-		var cues := ["intro","cast","win"]
-		if actor != "sakura": cues.append("lose")
-		for cue in cues:
-			var voice := load("res://assets/audio/voice/%s_%s.ogg" % [actor,cue]) as AudioStreamOggVorbis
-			_assert(voice != null and voice.get_length() > .15 and not voice.loop, entry.id + " " + cue)
 	_assert(sm.skill_cue([{"skill_name":"千鸟"}]) == "spark","雷系特效匹配")
 	_assert(sm.skill_cue([{"effect_type":SkillEffect.EffectType.CLONE_SHIELD}]) == "shield","分身盾")
 	_assert(sm.skill_cue([{"skill_name":"普攻","result":{"knockdown_turns":1}}]) == "knockdown","击飞生效")
@@ -39,6 +32,15 @@ func _ready() -> void:
 	Soundscape._enabled = true
 	SettingsManager.volumes.voice = .5
 	Soundscape.apply_levels()
+	for entry in CharacterRegistry.ENTRIES:
+		for cue in ["intro","cast","win","lose"]:
+			var actor: String = entry.id
+			if cue != "intro" and actor in ["edohashirama","shisui_new"]:
+				actor = "hashirama" if actor == "edohashirama" else "shisui"
+			var ok := Soundscape.line(entry.id,cue,true)
+			var voice := Soundscape._voice.stream as AudioStreamOggVorbis
+			_assert(ok and voice.resource_path.ends_with("/%s_%s.ogg" % [actor,cue])
+				and voice.get_length() > .15 and not voice.loop, entry.id + " " + cue)
 	Soundscape.select("spire")
 	var boss := PlayerState.new(0,"测试",CharacterRegistry.get_character("naruto"),false)
 	GameManager._players.append(boss)

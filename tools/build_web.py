@@ -109,6 +109,7 @@ packed = {key: [] for key in media}
 files = subprocess.check_output(["git", "ls-files", "-z", "--", "assets", "core", "scenes", "ui",
                                  "server", "data", "resources", "addons/com.heroiclabs.nakama"], cwd=root)
 files = set(files.decode().strip("\0").split("\0"))
+files.add("core/battle_voices.gd")
 # Local art previews can precede git add. Include only runtime files for existing hero sheets.
 heroes = {Path(name).stem for name in files if name.startswith("assets/sky/heroes/") and name.endswith(".png")}
 art = effects + tower_art + [f"{folder}/{hero}.png" for folder in ("assets/sky/heroes/actions", "assets/sky/profiles/cuts")

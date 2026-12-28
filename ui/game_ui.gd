@@ -96,6 +96,7 @@ func _ready() -> void:
 	GameManager.round_resolved.connect(_on_round_resolved)
 	GameManager.action_required.connect(_on_action_required)
 	GameManager.skill_applied.connect(_on_skill_applied)
+	GameManager.voices.requested.connect(_on_voice_requested)
 	GameManager.bonus_hits.connect(_on_skill_applied.bind(true))
 	GameManager.player_charged.connect(_refresh_player_card.unbind(1))
 	GameManager.energy_gathered.connect(_on_energy_gathered)
@@ -1515,14 +1516,11 @@ func _submit_skill_action(skill_index: int, skill: SkillData, target_id: int) ->
 	elif not GameManager.submit_action(_current_action_player_id,PlayerState.ActionType.USE_SKILL,skill_index,target_id,hp_paid):
 		_on_action_required(_human_player_id)
 
+func _on_voice_requested(pid: int, actor: String, cue: String) -> void:
+	if pid == _human_player_id or actor == "zeus":
+		Soundscape.line(actor,cue)
+
 func _on_skill_applied(logs: Array[Dictionary],follow_up:=false) -> void:
-	if logs and not follow_up:
-		var caster := GameManager.get_player(logs[0].get("attacker_id",-1))
-		var move_name: String = logs[0].get("skill_name","")
-		if caster and caster.is_zeus_boss and move_name == "神罚":
-			Soundscape.line("zeus","cast")
-		elif caster and caster.player_id == _human_player_id and move_name not in ["","普攻"]:
-			Soundscape.line(CharacterRegistry.id_for(caster.character),"cast")
 	if logs.any(func(entry): return entry.get("result",{}).has("summon_id")):
 		_refresh_all_cards()
 		if not _player_cards.has(logs[0].target_id):
@@ -2179,10 +2177,14 @@ func _on_action_result(data: Dictionary) -> void:
 	var target_id:=int(data.get("target_id",-1))
 	var caster_id:=int(data.get("caster_id",-1))
 	match data.get("type",""):
+		'voice': _on_voice_requested(pid, data.actor, data.cue)
 		'eliminated': _on_player_eliminated(pid)
 		'skill':
 			var typed_logs: Array[Dictionary] = []
 			typed_logs.assign(data.get("logs",[]))
+			# 兼容还没有独立语音事件的房间服务端。
+			if not data.get("voiced",false) and not data.get("follow_up",false):
+				GameManager.voices.hits(typed_logs)
 			_on_skill_applied(typed_logs,data.get("follow_up",false))
 		'gather': _on_energy_gathered(pid,data.amount)
 		'charge', 'paralyze', 'knockdown', 'shield', 'ftg_marks_changed', 'nine_tails_stage', 'phantom_changed':

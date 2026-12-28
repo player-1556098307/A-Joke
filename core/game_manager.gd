@@ -2,6 +2,8 @@
 class_name BattleSession
 extends Node
 
+var voices := preload("res://core/battle_voices.gd").new()
+
 ## 游戏阶段枚举：驱动整个游戏主循环的状态机
 enum GamePhase {
 	SETUP,               ## 初始化
@@ -374,6 +376,7 @@ signal zeus_phase_transition_required(zeus_id: int)
 signal zeus_action_points_changed(player_id: int, points: int)
 
 func _ready() -> void:
+	voices.bind(self)
 	controls = BattleControl.new(self)
 	_ai_controller = AIController.new()
 	_resolve_timer = Timer.new()
@@ -411,6 +414,7 @@ func _on_resolve_timer_timeout() -> void:
 
 ## 初始化游戏：创建玩家状态、距离系统、对局记录，进入首次出拳阶段
 func end_session() -> void:
+	voices.reset()
 	_invalidate_pending()
 	_current_phase = GamePhase.SETUP
 	tower_dialogue_paused = false
@@ -437,6 +441,7 @@ func _invalidate_pending() -> void:
 		pending.clear()
 
 func setup_game(config: Dictionary) -> void:
+	voices.reset()
 	_invalidate_pending()
 	_ai_controller = AIController.new(config.get("ai_difficulty",SettingsManager.ai_difficulty) == "doomsday",
 		config.get("tower_mode",false))
@@ -747,6 +752,8 @@ func _apply_round_result(result: Dictionary) -> void:
 	for player in _players:
 		if player.is_alive and player.paralyze_turns <= 0 and player.force_win_next_round:
 			force_win_id = player.player_id
+			if player.binding_field_force_win:
+				voices.offer(force_win_id,"emiya","forced_hand")
 			player.force_win_next_round = false
 			player.binding_field_force_win = false
 			break
@@ -3031,6 +3038,8 @@ func _on_damage_taken(attacker: PlayerState, target: PlayerState, amount: float)
 	if amount <= 0 or target == null or not target.is_alive:
 		return
 	if target.stomp_active > 0:
+		if not target.force_win_next_round:
+			voices.offer(target.player_id,"edohashirama","stomp")
 		target.add_energy(1)
 		target.force_win_next_round = true
 		player_charged.emit(target.player_id, target.energy)
@@ -3047,7 +3056,10 @@ func _reward_open_mind(markers: Array[int]) -> void:
 	for mid in markers:
 		var mark_owner := get_player(mid)
 		if mark_owner != null and mark_owner.is_alive and mark_owner.hp > 0:
+			var before := mark_owner.energy
 			mark_owner.add_energy(1)
+			if before < 3 and mark_owner.energy >= 3:
+				voices.offer(mark_owner.player_id,"big_herta","insight",1,true)
 			player_charged.emit(mark_owner.player_id, mark_owner.energy)
 			open_mind_triggered.emit(mark_owner.player_id)
 
@@ -3578,6 +3590,8 @@ func _on_rasengan_counter_made(player_id: int, use_counter: bool) -> void:
 	var attacker: PlayerState = pending.winner
 	if minato and attacker and use_counter:
 		_perform_rasengan_counter(minato,attacker)
+	elif minato and not use_counter:
+		voices.offer(player_id,"minato","evade")
 	_resume_intercept(pending,player_id)
 
 ## 人类玩家飞雷神拦截决策回调（由UI调用）

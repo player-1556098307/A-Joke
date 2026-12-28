@@ -30,6 +30,8 @@ var reduced_fx := false
 var menu_theme := 0
 const DEFAULT_VOLUMES := {"music":0.60, "effects":0.75, "ambience":0.44, "voice":0.45}
 var volumes := DEFAULT_VOLUMES.duplicate()
+var short_keeper_voice := false
+var sage_voice_ja := false
 var server_address := ""
 var room_limits := RoomTurns.DEFAULTS.duplicate()
 ## 是否全屏
@@ -52,6 +54,8 @@ func save_settings() -> void:
 	cfg.set_value("gameplay", "anim_speed", anim_speed)
 	cfg.set_value("display", "fullscreen", fullscreen)
 	cfg.set_value("audio", "sfx_enabled", sfx_enabled)
+	cfg.set_value("audio", "short_keeper_voice", short_keeper_voice)
+	cfg.set_value("audio", "sage_voice_ja", sage_voice_ja)
 	cfg.set_value("display","reduced_fx",reduced_fx)
 	cfg.set_value("display","menu_theme",menu_theme)
 	cfg.set_value("network","server",server_address)
@@ -71,6 +75,8 @@ func load_settings() -> void:
 	anim_speed      = cfg.get_value("gameplay", "anim_speed",      DEFAULT_ANIM_SPEED)
 	fullscreen      = cfg.get_value("display",  "fullscreen",      DEFAULT_FULLSCREEN)
 	sfx_enabled     = cfg.get_value("audio",    "sfx_enabled",     DEFAULT_SFX_ENABLED)
+	short_keeper_voice = cfg.get_value("audio", "short_keeper_voice", false) == true
+	sage_voice_ja = cfg.get_value("audio", "sage_voice_ja", false) == true
 	reduced_fx      = cfg.get_value("display","reduced_fx",false)
 	var theme_id = cfg.get_value("display","menu_theme",0)
 	menu_theme = theme_id if theme_id is int and theme_id in range(4) else 0

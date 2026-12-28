@@ -41,6 +41,11 @@ func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_STOP
 	_build_ui()
 	_hide_all()
+	visibility_changed.connect(func():
+		if not is_visible_in_tree(): Soundscape.end_dialogue(self))
+
+func _exit_tree() -> void:
+	Soundscape.end_dialogue(self)
 
 func _process(delta: float) -> void:
 	if not _typewriter_active:
@@ -61,7 +66,7 @@ func _process(delta: float) -> void:
 
 ## 开始对话，dialogue_data 格式：
 ## { "speaker": "名字", "lines": [
-##     { "text": "台词", "speaker": "可选覆盖", "portrait": "可选路径" },
+##     { "text": "台词", "speaker": "可选覆盖", "portrait": "可选路径", "voice": "语音文件名（不含扩展名）" },
 ##     { "text": "带选项", "choices": [{ "label": "选项1" }, { "label": "选项2" }] },
 ##   ]
 ## }
@@ -70,7 +75,13 @@ func start(data: Dictionary) -> void:
 	_lines.clear()
 	var speaker_name: String = data.get("speaker", "")
 	for line_data: Dictionary in data.get("lines", []):
+		var voice: String = line_data.get("voice", "")
+		if SettingsManager.short_keeper_voice:
+			voice = line_data.get("short_voice", voice)
+		if SettingsManager.sage_voice_ja:
+			voice = line_data.get("voice_ja", voice)
 		var entry: Dictionary = {
+			"voice": voice,
 			"speaker": line_data.get("speaker", speaker_name),
 			"text": line_data.get("text", ""),
 			"portrait": line_data.get("portrait", ""),
@@ -78,7 +89,7 @@ func start(data: Dictionary) -> void:
 		}
 		_lines.append(entry)
 	if _lines.is_empty():
-		dialogue_finished.emit()
+		force_finish()
 		return
 	_index = -1
 	_is_active = true
@@ -119,6 +130,7 @@ func _advance() -> void:
 
 	var entry: Dictionary = _lines[_index]
 	_show_entry(entry)
+	Soundscape.dialogue_line(self, entry.voice)
 	line_shown.emit(entry.get("speaker", ""), entry.get("text", ""), _index)
 
 func _show_entry(entry: Dictionary) -> void:
@@ -262,6 +274,7 @@ func _layout() -> void:
 	S.place(_choices_container,r.get_center().x-220,r.position.y+60,440,y-r.position.y-93)
 
 func _hide_all() -> void:
+	Soundscape.end_dialogue(self)
 	visible = false
 	_bg.visible = false
 	_name_bar.visible = false

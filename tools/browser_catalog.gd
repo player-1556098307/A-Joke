@@ -35,6 +35,8 @@ func _ready() -> void:
 		var eye:=SkillCutin.eye(id)
 		catalog.portraits[id]=["stand_%02d"%(1+ProfileArt.IDS.find(id)/2),eye.x/1254.,eye.y/1254.,eye.z/1254.]
 	catalog.cast = Soundscape.CAST
+	catalog.openers = GameManager.voices.OPENERS
+	catalog.voiceMoves = GameManager.voices.MOVES
 	catalog.impact=roundi(ArenaFX.IMPACT*1000)
 	catalog.interval=roundi(ArenaFX.INTERVAL*1000)
 	catalog.volumes = SFXManager._VOLUMES

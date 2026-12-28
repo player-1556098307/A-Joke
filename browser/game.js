@@ -57,7 +57,8 @@ function stopVoice(){
   lastLine=-Infinity
 }
 function line(id,cue,priority=false){
-  const key=(catalog?.cast?.[id]||id)+'_'+cue
+  let key=id+'_'+cue
+  if(!catalog?.lines?.includes(key)&&catalog?.cast?.[id]&&['cast','win','lose'].includes(cue))key=catalog.cast[id]+'_'+cue
   if(!pref.voice||!catalog?.lines?.includes(key))return
   if(cue==='win'&&speech?.src.endsWith('/vo_zeus_lose.mp3'))return
   if(!priority&&(speech||performance.now()-lastLine<4000))return
@@ -67,6 +68,13 @@ function line(id,cue,priority=false){
   a.volume=pref.voice/100
   a.onended=a.onerror=()=>{if(speech===a)speech=null}
   a.play().catch(a.onerror)
+}
+function greet(p,living,boss){
+  if(!p?.hero||!p.alive)return
+  const opening=catalog?.openers?.[p.hero]
+  const special=!boss&&opening&&living.some(q=>q.id!==p.id&&opening.others.includes(q.hero)&&
+    opening.ally===(!!p.team&&p.team===q.team))
+  line(p.hero,special?opening.cue:'intro',!!special)
 }
 function sound(key) {
   if (!pref.sound) return
@@ -375,7 +383,7 @@ function updateFrame(d) {
     if(!game.choosingRewards&&(key!==theme||tier!==pressure))track(key,tier)
     if(!game.greeted&&d.round===1&&player(game.seat)?.hero){
       game.greeted=true
-      line(player(game.seat).hero,'intro')
+      greet(player(game.seat),living,boss)
     }
     game.order=d.seats??d.players.filter(p=>p.alive).map(p=>p.id)
     if(!game.initial)game.initial=d.players.length
@@ -897,6 +905,10 @@ function casterHealth(caster,changes){
   if(gain)atImpact(healAt,()=>float(caster.id,'<label>+'+gain+'</label>',1))
 }
 function effect(d){
+  if(d.type==='voice'){
+    if(game&&page==='battle'&&!game.choosingRewards&&(d.player_id===game.seat||d.actor==='zeus'))line(d.actor,d.cue)
+    return
+  }
   const p=player(d.player_id)
   if(d.type==='skill'){
     const counts=new Map(), match=game, dFloor=game.floor, revision=game.rewind
@@ -932,8 +944,12 @@ function effect(d){
         sound('charge')
         setTimeout(()=>{if(game===match&&page==='battle'&&game.floor===dFloor&&game.rewind===revision)sound(skillCue(d.logs))},(contact-210)/pref.speed)
       }else sound(skillCue(d.logs))
-      if(player(first.attacker_id)?.is_zeus_boss&&first.skill_name==='神罚')line('zeus','cast')
-      else if(first.attacker_id===game.seat&&first.skill_name&&first.skill_name!=='普攻')line(player(game.seat)?.hero,'cast')
+      if(!d.voiced){
+        const actor=player(first.attacker_id)
+        if(actor?.is_zeus_boss&&first.skill_name==='神罚')line('zeus','cast')
+        else if(first.attacker_id===game.seat&&first.skill_name&&first.skill_name!=='普攻')
+          line(actor?.hero,catalog?.voiceMoves?.[actor?.hero]?.[first.skill_name]||'cast')
+      }
       if(first.skill_name==='漂泊九尾')return
       const hit=d.logs.find(e=>e.attacker_id===first.attacker_id && e.target_id!==first.attacker_id && player(e.target_id))
       const caster=player(first.attacker_id)
